@@ -285,13 +285,15 @@ export function goldToggle(i) {
     const k = t.gold.findIndex(g => g.id === id);
     if (k >= 0) t.gold.splice(k, 1);
     else {
-        t.gold.push({ id, who: speakerOf(i), era: eraId(), tag: A.modesOn?.()[0] || '', text, at: Date.now() });
+        t.gold.push({ id, who: speakerOf(i), era: eraId(), tag: A.modesOn?.()[0] || '', style: (() => { try { return A.pultTag?.() || ''; } catch { return ''; } })(), text, at: Date.now() });
         if (t.gold.length > 40) t.gold.splice(0, t.gold.length - 40);
     }
     A.saveSettings();
     A.updatePrompt();
     return k < 0;
 }
+/** 0.80: золотые посты для Пульта (☆-образец стиля): [{ id, who, era, tag, style, text }]. */
+export function goldList() { return A?.settings ? T().gold.filter(g => !g.off) : []; }
 function goldFor(S) {
     const all = T().gold.filter(g => !g.off && (!g.era || !eraId() || g.era === eraId()));
     let pool = all.filter(g => A.sameName(g.who, S));

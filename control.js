@@ -454,6 +454,7 @@ function renderCC() {
         <button class="cc-tile" data-cc="person">${icon('users')}<span>Персонаж</span></button>
         <button class="cc-tile" data-cc="wardrobe">${icon('shirt')}<span>Гардероб</span></button>
         ${f40 ? '' : `<button class="cc-tile" data-cc="phone">${icon('smartphone')}<span>Телефон</span></button>`}
+        <button class="cc-tile" data-cc="pult">${icon('sliders')}<span>Пульт</span></button>
         <button class="cc-tile" data-cc="director">${icon('scene')}<span>Режиссёр</span></button>
         <button class="cc-tile" data-cc="newch">${icon('feather')}<span>Глава</span></button>
         <button class="cc-tile" data-cc="world">${icon('globe')}<span>Память</span></button>
@@ -461,7 +462,9 @@ function renderCC() {
     </div>
     <div class="cc-chips wrap cc-help"><button class="cc-chip" data-cc="recap">${icon('feather')}Ранее в… — письмо соавтора</button><button class="cc-chip" data-cc="guide">${icon('book')}Что где — гайд по Life и правке постов</button></div>
 
-    ${api.modesHtml ? (() => { const h = api.modesHtml(ttModes()); return h ? `<div class="cc-label">Режимы</div>${h}` : ''; })() : ''}
+    ${api.pultNowHtml ? (() => { const h = api.pultNowHtml(); return h ? `<div class="cc-label">Пульт мастера</div><div class="cc-chips wrap">${h}</div>` : ''; })() : ''}
+
+    ${api.modesHtml ? (() => { const h = api.modesHtml(ttModes()); return h ? `<div class="cc-label">Режимы — тон сцены</div>${h}` : ''; })() : ''}
 
     ${api.twistsHtml ? (() => { const h = api.twistsHtml(); return h ? `<div class="cc-label">Твист — на следующий ответ</div>${h}` : ''; })() : ''}
 
@@ -589,6 +592,7 @@ async function onCCClick(ev) {
         case 'person': goLife('person'); break;
         case 'world': goLife('world'); break;
         case 'director': goLife('scene', api.directorSheet); break;
+        case 'pult': closeCC(); setTimeout(() => api.openPult?.(), 280); break;
         case 'newch': goLife('scene', () => api.newChapterSheet()); break;
         case 'morning': goLife('scene', () => api.newChapterSheet({ title: 'Утро', note: 'Прошла ночь, наступило утро.' })); break;
         case 'wardrobe': {

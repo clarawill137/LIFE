@@ -50,7 +50,7 @@ export function twistArmed() { return A?.hasChat?.() ? M().armed || null : null;
 export function armTwist(kind, text = '', src = 'blind') {
     if (!kindById(kind)) return null;
     const t = M();
-    t.armed = { kind, scale: t.scale, text: String(text || '').trim().slice(0, 600), src: text ? src : 'blind', at: A.chatArr().length };
+    t.armed = { kind, scale: t.scale, who: t.who || '', text: String(text || '').trim().slice(0, 600), src: text ? src : 'blind', at: A.chatArr().length };
     A.onArm?.();
     A.saveMeta();
     A.updatePrompt();
@@ -65,6 +65,16 @@ export function clearTwist() {
     A.saveMeta();
     A.updatePrompt();
 }
+
+/** 0.80: с кем случится твист — '' любой, 'user' — с игроком, иначе имя персонажа. */
+export function setWho(v) {
+    const t = M();
+    t.who = String(v || '').slice(0, 60);
+    if (t.armed) t.armed.who = t.who;
+    A.saveMeta();
+    A.updatePrompt();
+}
+export const twistWho = () => (A?.hasChat?.() ? M().who || '' : '');
 
 export function setScale(v) {
     const t = M();
@@ -81,7 +91,8 @@ function promptOf(x) {
     // код-мозг: твист вслепую без вида — пусть растёт из того, что на самом деле назрело
     let ripe = '';
     try { if (!x.text && x.kind === 'any') ripe = String(globalThis.LifeBrain?.ripe?.() || ''); } catch { /* */ }
-    return `[THIS reply only — TWIST requested by ${U}. Kind: ${k[2]} — ${k[3]} ${scaleById(x.scale)[3]}${x.text ? ` Make exactly this happen: ${x.text}` : ` Choose the concrete event yourself and surprise the player.${ripe ? ` What is actually ripe right now (prefer growing the twist out of it): ${ripe}.` : ''}`} It must have a cause that fits what is already established (history, lorebooks, known people) and leave a consequence that is NOT resolved in this reply. Weave it into the scene naturally, in the preset's language, style and format; do not announce it as a twist and do not break the voices. Never decide ${U}'s actions, words or feelings — show the twist arriving and leave ${U} room to react.]`;
+    const whom = x.who === 'user' ? ` It centres on ${U} — the player's character: it happens to them or comes for them; give them something real to react to, but never decide or speak for ${U}.` : x.who ? ` It centres on ${x.who}: it happens to them or comes from them.` : '';
+    return `[THIS reply only — TWIST requested by ${U}. Kind: ${k[2]} — ${k[3]} ${scaleById(x.scale)[3]}${whom}${x.text ? ` Make exactly this happen: ${x.text}` : ` Choose the concrete event yourself and surprise the player.${ripe ? ` What is actually ripe right now (prefer growing the twist out of it): ${ripe}.` : ''}`} It must have a cause that fits what is already established (history, lorebooks, known people) and leave a consequence that is NOT resolved in this reply. Weave it into the scene naturally, in the preset's language, style and format; do not announce it as a twist and do not break the voices. Never decide ${U}'s actions, words or feelings — show the twist arriving and leave ${U} room to react.]`;
 }
 
 /** Текст для модели. consume — генерация пошла: твист отработал на этом ответе. */
@@ -168,6 +179,7 @@ export async function makeOptions(kind) {
         `Вид твиста: ${k[2]} — ${k[3]}`,
         `${scaleById(t.scale)[3]}`,
         `Игрок пишет за: ${userName()}`,
+        t.who ? `С кем случится: ${t.who === 'user' ? `с ${userName()} (персонаж игрока — за него не решать)` : t.who}` : '',
         present.length ? `В сцене: ${present.join(', ')}` : '',
         st.scene?.location ? `Место: ${st.scene.location}` : '',
         [st.timestamp?.story_date, st.timestamp?.story_time].filter(Boolean).length ? `Время: ${[st.timestamp?.story_date, st.timestamp?.story_time].filter(Boolean).join(' ')}` : '',
@@ -206,9 +218,22 @@ export function twistsHtml(o = {}) {
             <div class="lf-tw-scale">${SCALES.map(([id, emo, label]) => `<button class="${t.scale === id ? 'on' : ''}" ${at}="tw-scale" data-v="${id}">${emo} ${esc(label)}</button>`).join('')}</div>
             ${btn('tw-opts', a?.kind || 'any', false, `👁 Варианты`)}${btn('tw-own', a?.kind || 'any', false, `✍ Свой`)}
         </div>
+        ${whoRow(t, at)}
         ${a ? `<div class="lf-tw-armed"><span>${k ? k[1] : '🎲'}</span><div><small>в следующем ответе · ${esc(scaleById(a.scale)[2].toLowerCase())} · ${SRC[a.src] || 'вслепую'}</small><b>${esc(a.text || (k ? k[2] : ''))}</b></div><button class="lf-tw-x" ${at}="tw-clear" title="Отменить">✕</button></div>` : ''}
         ${o.log && t.log.length ? `<div class="lf-tw-log">${t.log.slice(-4).reverse().map(x => { const kk = kindById(x.kind); return `<span>${kk ? kk[1] : '🎲'} ${esc(A.cut(x.real || x.text || (kk ? kk[2] : ''), 90))}${x.mes != null ? ` <i>#${x.mes}</i>` : ''}</span>`; }).join('')}</div>` : ''}
     </div>`;
+}
+
+/** 0.80: «с кем» — любой / с игроком / с персонажем из сцены. */
+function whoRow(t, at) {
+    const U = userName();
+    let cast = [];
+    try { cast = (A.worldState?.()?.scene?.characters_present || []).map(n => A.canonName?.(n) || n).filter(n => n && !A.sameName?.(n, U)); } catch { /* */ }
+    try { const c = ctx(); if (!c.groupId && c.name2 && !cast.some(n => A.sameName?.(n, c.name2))) cast.unshift(A.canonName?.(c.name2) || c.name2); } catch { /* */ }
+    cast = [...new Set(cast)].slice(0, 6);
+    const cur = t.who || '';
+    const b = (v, label) => `<button class="${cur === v ? 'on' : ''}" ${at}="tw-who" data-v="${esc(v)}">${esc(label)}</button>`;
+    return `<div class="lf-tw-scale lf-tw-who"><small>с кем</small>${b('', 'любой')}${b('user', `с ${A.shortName?.(U) || U}`)}${cast.map(n => b(n, A.shortName?.(n) || n)).join('')}</div>`;
 }
 
 function optsHtml(at) {
@@ -242,6 +267,7 @@ export async function twistClick(act, el, ui) {
             return true;
         }
         case 'tw-scale': setScale(el.dataset.v); ui.rerender(); return true;
+        case 'tw-who': setWho(M().who === el.dataset.v ? '' : el.dataset.v); ui.rerender(); return true;
         case 'tw-clear': clearTwist(); toast('info', 'Твист отменён'); ui.rerender(); return true;
         case 'tw-opts': {
             const kind = el.dataset.v || 'any';

@@ -1,0 +1,880 @@
+// ◆ Пульт мастера (0.80) — один экран для всего, что меняет то, как пишет модель: Мир → Пульт, плитка «Пульт» в
+// язычке. Сверху строка «сейчас в сцене», ниже ровно тот текст, что уйдёт модели, и «как держится» — оценки Летописца.
+//  • Стиль: основа пресета GC («живой пост») всегда; сверху до двух надстроек (52 карточки: 42 автора по мотивам
+//    Story Mode, 🎨 из пресета, «Без фильтра+», «Язык 40-х»), сила фон / заметно / ведёт, на всю сцену или на одного
+//    персонажа (в группе — на его ход). Карточка: что это, ритм, 3–5 проверяемых приёмов, какое правило основы
+//    заменяется, образец по-русски (pult-styles.js, pult-card.js).
+//  • Проверка: Летописец после ответа ставит каждому приёму 0–2 (свой ключ в его же запросе). Просело — в следующий
+//    ответ уходит не повтор инструкции, а разбор: какие приёмы пропали. Два промаха подряд — под постом «☆ образец»
+//    (твой золотой пост в этом стиле) и «✎ в стиле» (новый свайп строго по карточке).
+//  • Жанр (43, pult-genres.js): тема, тон, тропы, фаза из Сюжетки (или по ответам / вручную), «запоминающийся
+//    элемент» как ружьё — подводки мимоходом, выстрел в своей фазе, можно повесить в Сюжетку.
+//  • Тон — восемь ползунков (modes.js: режимы = ползунки на 70+), напряжение — цель/вид/«спокойно» поверх Драмы,
+//    твисты «с кем», «Заказать сцену» из календаря, «куда ведём» (Сюжетка: темп, бит не раньше N, подзадачи,
+//    бит-сюрприз), поведение персонажей, бросок d20, указания на 1/3/5 ходов, ИИ-мастер с замками, пресеты и
+//    пресет эпохи по умолчанию. Пресет таверны не трогаем: строка стиля в ЗАМЕТКИ — только тумблером (выкл).
+// Блок уходит модели в самый конец промпта (ключ режимов, глубина 0), первым в нём; порядок: стиль → жанр → тон → разовое.
+
+import { STYLES, GROUPS, BASE, BASE_RULES, styleById } from './pult-styles.js';
+import { GENRES, PHASES, genreById } from './pult-genres.js';
+import { TONES, toneById } from './pult-tones.js';
+import { styleText, POWERS, powerWord, techLabel } from './pult-card.js';
+import { toneGet, toneSet, toneAll, toneLeading, toneLine, MODE_ON, syncBody, armOnce, onceArmed, modesPrompt } from './modes.js';
+import { dramaPult, dramaPultSet } from './drama.js';
+import { arcPultInfo, arcPultSet, arcGunAdd } from './arcs.js';
+import { twistsHtml } from './twists.js';
+import { calSoon } from './cal.js';
+import { goldList } from './taste.js';
+import { storyYear, eraOf } from './era.js';
+
+let A = null;
+export function initPult(api) { A = api; }
+
+const esc = (v) => A.esc(v);
+const icon = (n, c) => A.icon(n, c);
+const ctx = () => A.ctx();
+const userName = () => A.canonName?.(ctx().name1) || ctx().name1 || 'игрок';
+const U = () => A.shortName?.(userName()) || userName();
+const chat = () => A.chatArr();
+const plural = (n, a, b, c) => (A.plural ? A.plural(n, a, b, c) : c);
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const MAX = 2;   // надстроек на сцене
+
+export const BEH = [
+    ['jealous', 'ревнует', 'ревность прорывается: взгляд, колкость, собственнический жест'],
+    ['protect', 'оберегает', 'встаёт между ней и угрозой, проверяет, заботится делом'],
+    ['closed', 'закрылся', 'отвечает коротко, держит дистанцию, а внутри буря'],
+    ['flirt', 'флиртует', 'дразнит, смотрит, ищет повод коснуться'],
+    ['angry', 'злится', 'злость под кожей: резкость, сжатые кулаки, лишнее слово'],
+    ['guilty', 'виноват', 'вина гложет: избегает взгляда, пытается загладить делом'],
+    ['tease', 'подкалывает', 'подначки и шутки, но с теплом'],
+    ['distrust', 'не верит', 'проверяет, сомневается, ищет подвох'],
+    ['tired', 'вымотан', 'усталость в теле и в словах, всё даётся с трудом'],
+    ['needy', 'тянется', 'ищет близости и касаний, не хочет отпускать'],
+];
+const LVL = ['', 'слегка', 'заметно', 'сильно'];
+
+const DCS = [[8, 'легко'], [12, 'средне'], [16, 'трудно'], [20, 'почти невозможно']];
+const dcWord = (dc) => (DCS.find(d => d[0] === dc) || [0, 'своя'])[1];
+const OUT = {
+    crit: ['крит', 'блестяще — и сверху что-то хорошее сверх задуманного'],
+    ok: ['успех', 'получилось, как задумано'],
+    part: ['частичный успех', 'получилось, но с ценой или осложнением — выбери честное, из сцены'],
+    fail: ['провал', 'не вышло, и это меняет ситуацию — без смягчения'],
+    fumble: ['крит-провал', 'не вышло, и стало хуже: неудача с последствиями'],
+};
+
+export const PRESETS = [
+    { id: 'wedding', n: 'Свадьба — нежность', styles: [['austen', 'bg']], genre: 'wholesome_romance', tone: { tender: 80, humor: 30, life: 30 }, heat: { want: 'smolder', kind: 'romance' } },
+    { id: 'hydra', n: 'Гидра — шпионаж', styles: [['ludlum', 'mid']], genre: 'spy_thriller', tone: { anxiety: 60, action: 30 }, heat: { want: 'burn', kind: 'dread' } },
+    { id: 'front43', n: 'Фронт 1943', styles: [['lang40', 'lead'], ['cornwell', 'mid']], genre: 'historical_fiction', tone: { action: 40, life: 30, longing: 30, humor: 20 }, heat: { want: 'burn', kind: 'conflict' } },
+    { id: 'noir', n: 'Расследование — нуар', styles: [['chandler', 'mid']], genre: 'noir_detective', tone: { anxiety: 40, longing: 30 }, heat: { want: 'smolder', kind: 'dread' } },
+    { id: 'lab', n: 'Лаборатория', styles: [['stephenson', 'mid'], ['adams', 'bg']], genre: 'hard_sci_fi', tone: { humor: 50, life: 20 }, heat: { want: 'smolder', kind: '' } },
+    { id: 'redroom', n: 'Красная комната — жуть', styles: [['king', 'mid']], genre: 'psychological_thriller', tone: { anxiety: 80, mystic: 30 }, heat: { want: 'blaze', kind: 'dread' } },
+    { id: 'home', n: 'Бытовуха и ржака', styles: [['dovlatov', 'mid']], genre: 'slice_of_life', tone: { humor: 80, life: 60 }, heat: { want: 'smolder', kind: '' } },
+    { id: 'mnemo', n: 'Мнемозина — космос', styles: [['lovecraft', 'mid'], ['pkdick', 'bg']], genre: 'isolation_survival_horror', tone: { anxiety: 80, mystic: 60 }, heat: { want: 'blaze', kind: 'dread' } },
+];
+const ERAS = [['40s', '1940-е'], ['hydra', '2013–2016'], ['now', 'остальные годы']];
+
+function cfg() {
+    const s = A.settings();
+    if (!s.pult || typeof s.pult !== 'object') s.pult = {};
+    const c = s.pult;
+    if (c.on === undefined) c.on = true;
+    if (c.check === undefined) c.check = true;
+    if (c.notes === undefined) c.notes = false;
+    if (!Array.isArray(c.presets)) c.presets = [];
+    if (!c.era || typeof c.era !== 'object') c.era = {};
+    return c;
+}
+export const pultOn = () => !!A && A.settings().enabled !== false && cfg().on !== false;
+
+function M() {
+    const cm = A.chatMeta();
+    if (!cm.pult || typeof cm.pult !== 'object') cm.pult = {};
+    const p = cm.pult;
+    if (!Array.isArray(p.styles)) p.styles = [];
+    for (const k of ['lock', 'sent', 'marks', 'gold', 'beh']) if (!p[k] || typeof p[k] !== 'object' || Array.isArray(p[k])) p[k] = {};
+    if (!Array.isArray(p.temp)) p.temp = [];
+    return p;
+}
+const save = () => { A.saveMeta(); A.updatePrompt(); };
+
+// ───────────── кто, когда ─────────────
+
+/** Какой ответ сейчас пишется (как в Драме). */
+function targetOf(type) {
+    const c = chat();
+    const last = c[c.length - 1];
+    return (type === 'swipe' || type === 'continue') && last && !last.is_user && !last.is_system ? c.length - 1 : c.length;
+}
+/** Ответов модели между from и to (оба не считаются). */
+function aiBetween(from, to) {
+    const c = chat();
+    let n = 0;
+    for (let i = Math.max(0, (Number.isFinite(from) ? from : -1) + 1); i < Math.min(to, c.length); i++) if (c[i] && !c[i].is_user && !c[i].is_system) n++;
+    return n;
+}
+const userCount = () => chat().filter(m => m && m.is_user && !m.is_system).length;
+/** В группе — чей сейчас ход ('' — не группа). */
+function speakerNow() { const c = ctx(); return c.groupId ? A.canonName(String(c.name2 || '').trim()) : ''; }
+/** Кто в сцене (без игрока): персонаж чата, участники группы, Horae. */
+function cast() {
+    const c = ctx();
+    const me = userName();
+    const out = [];
+    const add = (n) => { n = A.canonName(String(n || '').trim()); if (n && !A.sameName(n, me) && !out.some(x => A.sameName(x, n))) out.push(n); };
+    if (!c.groupId) add(c.name2);
+    try { for (const n of A.groupMembers?.() || []) add(typeof n === 'string' ? n : n?.name); } catch { /* */ }
+    try { for (const n of A.worldState()?.scene?.characters_present || []) add(n); } catch { /* */ }
+    return out.slice(0, 10);
+}
+
+// ───────────── карточки на сцене ─────────────
+
+function stylesLive() {
+    const sp = speakerNow();
+    return M().styles.map(x => ({ ...x, s: styleById(x.id) })).filter(x => x.s && (!x.who || !sp || A.sameName(x.who, sp)));
+}
+/** Карточка по ключу Летописца: id стиля или «t:ось». */
+function cardByKey(k) {
+    k = String(k || '');
+    if (k.startsWith('t:')) { const t = toneById(k.slice(2)); return t ? { key: k, name: t.mn || t.n, tech: t.tech, tone: t } : null; }
+    const s = styleById(k);
+    return s ? { key: k, name: s.n, tech: s.tech, style: s } : null;
+}
+/** Что сейчас проверяется: надстройки «заметно»/«ведёт» и тон на 70+. */
+function cardsLive() {
+    const out = stylesLive().filter(x => x.power !== 'bg').map(x => cardByKey(x.id));
+    for (const t of toneLeading()) out.push(cardByKey(`t:${t.id}`));
+    return out.filter(Boolean);
+}
+/** Для соседей и золотых постов: id надстроек через запятую. */
+export function pultTag() { return A?.hasChat?.() ? M().styles.map(x => x.id).join(',') : ''; }
+
+// ───────────── оценки Летописца ─────────────
+
+const avg = (a) => a.reduce((s, x) => s + x, 0) / Math.max(1, a.length);
+const missed = (a) => Array.isArray(a) && a.length > 0 && (a.includes(0) || avg(a) < 1.25);
+/** Последние n ответов до t, которые Летописец оценил. */
+function markedBefore(t, n = 2) {
+    const res = [];
+    const c = chat();
+    const mk = M().marks;
+    for (let i = Math.min(t, c.length) - 1; i >= 0 && i >= t - 16 && res.length < n; i--) {
+        const m = c[i];
+        if (!m || m.is_user || m.is_system) continue;
+        if (mk[i]) res.push({ i, mk: mk[i] });
+    }
+    return res;
+}
+/** Ключи, что просели и в ответе i, и в прошлом оценённом. */
+function twiceAt(i) {
+    const mk = M().marks[i];
+    if (!mk) return [];
+    const prev = markedBefore(i, 1)[0];
+    const live = new Set(cardsLive().map(c => c.key));
+    return Object.keys(mk).filter(k => live.has(k) && missed(mk[k]) && prev && missed(prev.mk[k]));
+}
+function feedback(t, cards) {
+    const [p, q] = markedBefore(t, 2);
+    if (!p) return { text: '', twice: [] };
+    const parts = [];
+    const twice = [];
+    for (const c of cards) {
+        const a = p.mk[c.key];
+        if (!missed(a)) continue;
+        const weak = c.tech.map(([, tx], k) => ({ k, tx, v: a[k] })).filter(x => x.v != null && x.v < 2).sort((x, y) => x.v - y.v).slice(0, 3);
+        if (!weak.length) continue;
+        parts.push(`«${c.name}» — ${weak.map(w => `${w.k + 1}) ${techLabel(w.tx)}: ${w.v === 0 ? 'нет' : 'местами'}`).join('; ')}`);
+        if (q && missed(q.mk[c.key])) twice.push(c.key);
+    }
+    return { text: parts.length ? `Как держалось в прошлом ответе (проверил Летописец): ${parts.join('. ')}. В этом ответе верни именно это — по всему посту, а не одной фразой в конце.` : '', twice };
+}
+function goldFor(key) {
+    const own = M().gold[key];
+    if (own) return own;
+    const g = goldList().find(x => String(x.style || '').split(',').includes(key) || (key.startsWith('t:') && x.tag && cardByKey(key)?.tone?.mode === x.tag));
+    return g ? A.cut(g.text, 900) : '';
+}
+function goldText(key) {
+    const t = goldFor(key);
+    const c = cardByKey(key);
+    return t && c ? `Твой ☆-пост — так манера «${c.name}» звучит в этой истории; слова не повторяй, держи ритм и приёмы:\n«${t}»` : '';
+}
+
+export function pultChron(i) {
+    if (!pultOn() || !cfg().check || !A?.hasChat?.()) return null;
+    const keys = M().sent[i]?.cards;
+    const cards = keys ? keys.map(cardByKey).filter(Boolean) : cardsLive();
+    if (!cards.length) return null;
+    return {
+        key: `"pult": {${cards.map(c => `"${c.key}": [${c.tech.map(() => 0).join(', ')}]`).join(', ')}}`,
+        rule: `\n\npult — как держится манера, которую заказал игрок (Пульт мастера). Каждому приёму — оценка по тексту ЭТОГО поста: 0 — приёма нет, 1 — есть местами, 2 — держится по всему посту. Массив — по порядку приёмов. Честно по тексту, не по намерению.\n${cards.map(c => `"${c.key}" — ${c.name}: ${c.tech.map(([, tx], k) => `${k + 1}) ${tx.length <= 160 ? tx : `${techLabel(tx).replace(/…$/, '')}…`}`).join(' ')}`).join('\n')}`,
+        tokens: 16 + cards.length * 16,
+    };
+}
+export function pultAfterPost(i, j) {
+    const r = j?.pult;
+    if (!r || typeof r !== 'object' || Array.isArray(r)) return;
+    const out = {};
+    for (const [k, v] of Object.entries(r)) {
+        if (!Array.isArray(v) || !cardByKey(k)) continue;
+        out[k] = v.slice(0, 6).map(x => clamp(Math.round(Number(x) || 0), 0, 2));
+    }
+    if (!Object.keys(out).length) return;
+    const p = M();
+    p.marks[i] = out;
+    const ks = Object.keys(p.marks).map(Number).sort((a, b) => a - b);
+    for (const k of ks.slice(0, Math.max(0, ks.length - 40))) delete p.marks[k];
+    A.saveMeta();
+    try { A.paintSoon?.(); } catch { /* */ }
+}
+
+// ───────────── текст для модели ─────────────
+
+function genreNow() { const g = M().genre; return g && genreById(g.id) ? g : null; }
+function phaseOf(g, t = chat().length) {
+    const k0 = PHASES.findIndex(p => p[0] === g.phase);
+    if (k0 >= 0) return { k: k0, src: 'вручную' };
+    const a = arcPultInfo();
+    if (a && a.total) { const q = a.done / a.total; return { k: q < 1 / 3 ? 0 : q < 2 / 3 ? 1 : 2, src: `по Сюжетке «${a.title}»: ${a.done} из ${a.total}` }; }
+    const n = aiBetween(g.at, t);
+    const L = g.len || 24;
+    return { k: n < L / 3 ? 0 : n < (2 * L) / 3 ? 1 : 2, src: `ответ ${n + 1} из ~${L}` };
+}
+function genreText(g, t) {
+    const G = genreById(g.id);
+    const ph = phaseOf(g, t);
+    const lines = [`◆ Жанр сцены «${G.n}» — фаза «${PHASES[ph.k][1].toLowerCase()}» (${ph.src}). Тема: ${G.hook} Тон жанра: ${G.tone}. Тропы под рукой, не все сразу: ${G.tropes}.`, `В этой фазе: ${G.ph[ph.k]}`];
+    if (g.el !== false && !g.gun) {
+        const E = G.el;
+        const n = aiBetween(g.at, t);
+        if (ph.k < E.at) { if (n % 3 === 0) lines.push(`Ружьё жанра «${E.n}» пока не стреляет. Мимоходом, одной фразой, без нажима и только если к месту — подводка: ${E.hooks[Math.floor(n / 3) % E.hooks.length]}.`); }
+        else lines.push(`Ружьё жанра «${E.n}»: ${E.d} Эта фаза — для него: не форсируй, но когда сцена готова — пусть выстрелит.`);
+    }
+    return lines.join('\n');
+}
+function behText() {
+    const lines = [];
+    for (const [who, map] of Object.entries(M().beh)) {
+        const items = Object.entries(map || {}).filter(([id, l]) => l > 0 && BEH.some(b => b[0] === id));
+        if (items.length) lines.push(`${who} — ${items.map(([id, l]) => { const b = BEH.find(x => x[0] === id); return `${b[1]} (${LVL[l]}): ${b[2]}`; }).join('; ')}`);
+    }
+    return lines.length ? `Поведение на эту сцену — держать, показывать делом и мыслями, не объявлять: ${lines.join('. ')}.` : '';
+}
+function tempLeft(x, uc = userCount()) { return x.turns > 0 ? x.turns - (x.u0 == null ? 0 : uc - x.u0) : Infinity; }
+function tempText(consume) {
+    const p = M();
+    const uc = userCount();
+    const n0 = p.temp.length;
+    p.temp = p.temp.filter(x => tempLeft(x, uc) > 0);
+    if (!p.temp.length) { if (n0 && consume) A.saveMeta(); return ''; }
+    if (consume) { for (const x of p.temp) if (x.u0 == null) x.u0 = uc; A.saveMeta(); }
+    return `Указания ${U()} на ходы — держать, не объявляя: ${p.temp.map(x => { const l = tempLeft(x, uc); return `«${x.text}»${Number.isFinite(l) ? ` (ещё ${l} ${plural(l, 'ход', 'хода', 'ходов')})` : ' (пока не снимет)'}`; }).join('; ')}.`;
+}
+
+/** Эра чата: у неё может быть свой пресет — встаёт сам в чате, где пульт ещё не трогали. */
+function eraKey() { try { return eraOf(storyYear()) || 'now'; } catch { return 'now'; } }
+function initEra(p) {
+    if (p.init) return;
+    p.init = 1;
+    const pid = cfg().era[eraKey()];
+    const pr = pid ? presetById(pid) : null;
+    if (pr && !p.styles.length && !p.genre) applyPreset(pr, true);
+    A.saveMeta();
+}
+
+/** Голова блока: стиль, жанр, поведение, указания, разбор просадки. Первым в ключе режимов. */
+export function pultPrompt(type, consume = false) {
+    if (!pultOn() || !A?.hasChat?.() || type === 'quiet' || type === 'impersonate') return '';
+    const p = M();
+    initEra(p);
+    const t = targetOf(type);
+    const st = stylesLive();
+    const g = genreNow();
+    const blocks = st.map(x => styleText(x.s, { power: x.power, who: x.who }));
+    if (g) blocks.push(genreText(g, t));
+    const beh = behText();
+    if (beh) blocks.push(beh);
+    const temp = tempText(consume);
+    if (temp) blocks.push(temp);
+    const cards = cardsLive();
+    const fb = cfg().check ? feedback(t, cards) : { text: '', twice: [] };
+    if (fb.text) blocks.push(fb.text);
+    for (const key of fb.twice) { const gt = goldText(key); if (gt) blocks.push(gt); }
+    if (cfg().notes && st.length) blocks.push(`В ЗАМЕТКАХ автора — отдельной строкой перед «Не отпустило»: «Стиль: ${st.map(x => `${x.s.n} — ${x.s.short}`).join('; ')}», и пиши ответ по этой строке.`);
+    if (consume) {
+        p.sent[t] = { cards: cards.map(c => c.key), at: Date.now() };
+        const ks = Object.keys(p.sent).map(Number).sort((a, b) => a - b);
+        for (const k of ks.slice(0, Math.max(0, ks.length - 30))) delete p.sent[k];
+        A.saveMeta();
+    }
+    if (!blocks.length) return '';
+    return `[Пульт мастера — задала ${U()}; держится всю сцену, и на свайпе тоже. Основа пресета («живой пост») остаётся: ${BASE.keep}. Надстройка меняет только то, что в её карточке; где пульт и основа спорят, на эту сцену прав пульт. Порядок важности: стиль → жанр → тон → разовое.\n${blocks.join('\n')}]`;
+}
+
+/** Разовое: бросок d20, заказ сцены, «✎ в стиле». Идёт после тона. */
+export function pultOnce(type, consume = false) {
+    if (!pultOn() || !A?.hasChat?.() || type === 'quiet' || type === 'impersonate' || type === 'continue') return '';
+    const p = M();
+    const t = targetOf(type);
+    const out = [];
+    for (const k of ['roll', 'order']) {
+        const x = p[k];
+        if (!x) continue;
+        // сыграно в ответе x.at: свайп/реген того же ответа — повторить; после нового поста игрока — снять
+        if (x.at != null && t > x.at + 1) { if (consume) { p[k] = null; A.saveMeta(); } continue; }
+        if (x.at != null && t !== x.at) continue;
+        if (consume && x.at == null) { x.at = t; A.saveMeta(); }
+        if (k === 'roll') { const o = OUT[x.out]; out.push(`[Бросок d20 — заказала ${U()}: ${U()} пробует «${x.what}». Сложность ${x.dc} (${dcWord(x.dc)}), выпало ${x.r} — ${o[0]}: ${o[1]}. Сыграй ровно этот исход в этом ответе: что именно и как — реши из сцены, результат не меняй, за ${U()} не решай и не говори.]`); }
+        else out.push(x.text);
+    }
+    const sx = p.strict;
+    if (sx) {
+        const c = cardByKey(sx.key);
+        if (!c || sx.used || t > sx.at + 1) { if (consume) { p.strict = null; A.saveMeta(); } }
+        else if (type === 'swipe' && t === sx.at) {
+            out.push(`[✎ Этот вариант — строго в манере «${c.name}»: прошлый держал её слабо. Тот же ход сцены — те же события и смысл реплик, — но каждый приём карточки виден по всему посту:\n${c.tech.map(([, tx], k) => `${k + 1}) ${tx}`).join('\n')}]`);
+            if (consume) { sx.used = true; A.saveMeta(); }
+        }
+    }
+    return out.join('\n');
+}
+
+/** Для соседей (Реплики, язычок): что держит пульт. */
+export function pultBrief() {
+    if (!A?.hasChat?.()) return null;
+    const p = M();
+    const g = genreNow();
+    return {
+        styles: p.styles.map(x => { const s = styleById(x.id); return s ? { id: s.id, name: s.n, tag: s.tag, short: s.short, power: x.power, who: x.who } : null; }).filter(Boolean),
+        genre: g ? { id: g.id, name: genreById(g.id).n, phase: PHASES[phaseOf(g).k][1] } : null,
+        tone: toneLine(),
+    };
+}
+
+// ───────────── действия ─────────────
+
+function presetById(id) { return PRESETS.find(x => x.id === id) || cfg().presets.find(x => x.id === id) || null; }
+function applyPreset(pr, quiet = false) {
+    const p = M();
+    p.styles = (pr.styles || []).map(([id, power, who]) => ({ id, power: power || 'mid', who: who || '' })).filter(x => styleById(x.id)).slice(0, MAX);
+    p.genre = pr.genre && genreById(pr.genre) ? { id: pr.genre, phase: '', at: A.lastAiIndex(), len: 24 } : null;
+    for (const t of TONES) toneSet(t.id, pr.tone?.[t.id] || 0, true);
+    if (pr.heat) { dramaPultSet('want', pr.heat.want || '', true); dramaPultSet('kind', pr.heat.kind || '', true); }
+    p.preset = pr.id;
+    A.saveMeta();
+    try { syncBody(); } catch { /* */ }
+    if (!quiet) A.updatePrompt();
+}
+function snapshot(n) {
+    const p = M();
+    const d = dramaPult();
+    const tone = {};
+    for (const t of TONES) { const v = toneGet(t.id); if (v) tone[t.id] = v; }
+    return { id: `c${Date.now().toString(36)}`, n: String(n || 'Мой пресет').slice(0, 40), styles: p.styles.map(x => [x.id, x.power, x.who]), genre: p.genre?.id || '', tone, heat: d?.own || d?.kind ? { want: d.own ? d.want : '', kind: d.kind } : null };
+}
+function rollNow(what, dc) {
+    const r = 1 + Math.floor(Math.random() * 20);
+    const out = r === 20 ? 'crit' : r === 1 ? 'fumble' : r >= dc ? 'ok' : r >= dc - 5 ? 'part' : 'fail';
+    M().roll = { what: String(what || '').trim().slice(0, 200), dc, r, out, at: null };
+    save();
+    return M().roll;
+}
+function swipeLast(id) {
+    const el = document.querySelector(`#chat .mes[mesid="${id}"] .swipe_right`) || document.querySelector('#chat .mes.last_mes .swipe_right');
+    if (el) { el.click(); return true; }
+    return false;
+}
+
+// ───────────── ИИ-мастер ─────────────
+
+const MASTER_SYS = () => `Ты мастер сцены длинной литературной ролевой истории на русском (God Complex, MCU AU). У игрока есть Пульт мастера: надстройки стиля поверх основы пресета, жанр сцены, тон (ползунки 0–100), напряжение, поведение персонажей, указания на ходы. Предложи правки пульта под текущую сцену или под просьбу игрока — только то, что правда поможет сцене; блок, который и так хорош, — null. Надстроек стиля не больше двух. Блоки под замком не трогай вообще (null).
+Стили (id — имя · суть): ${STYLES.map(s => `${s.id} — ${s.n} · ${s.tag}`).join('; ')}.
+Жанры (id — имя): ${GENRES.map(g => `${g.id} — ${g.n}`).join('; ')}.
+Тон — оси 0–100 (70+ — ведёт сцену): ${TONES.map(t => `${t.id} (${t.n.toLowerCase()})`).join(', ')}.
+Напряжение: want — smolder (тлеет) | burn (горит) | blaze (пожар); kind — romance | conflict | dread.
+Поведение: ${BEH.map(b => `${b[0]} (${b[1]})`).join(', ')}; lvl 1–3.
+Ответь только JSON: {"style":[{"id":"…","power":"bg|mid|lead","who":""}] или null,"genre":{"id":"…"} или null,"tone":{"ось":0} или null,"heat":{"want":"…","kind":"…"} или null,"beh":[{"who":"имя","id":"…","lvl":2}] или null,"temp":[{"text":"указание 5–15 слов","turns":3}] или null,"why":"2–3 предложения по-русски, почему так"}`;
+
+const styleLine = (list) => (list.length ? list.map(x => { const s = styleById(x.id); return s ? `${s.n} (${powerWord(x.power)}${x.who ? `, ${x.who}` : ''})` : ''; }).filter(Boolean).join(' + ') : '—');
+const toneMapLine = (map) => TONES.filter(t => map[t.id] > 0).map(t => `${t.n.toLowerCase()} ${map[t.id]}`).join(' · ') || 'всё в ноль';
+function stateLine() {
+    const p = M();
+    const d = dramaPult();
+    const g = genreNow();
+    return [`Стиль: основа GC${p.styles.length ? ` + ${styleLine(p.styles)}` : ''}`, `Жанр: ${g ? genreById(g.id).n : '—'}`, `Тон: ${toneLine() || 'как идёт'}`,
+        d ? `Напряжение: ${d.level || 'не размечено'}, цель ${d.want}${d.kind ? `, ${d.kind}` : ''}${d.pause ? ', спокойно' : ''}` : ''].filter(Boolean).join('\n');
+}
+async function askMaster(req) {
+    const c = chat();
+    const last = [];
+    for (let i = c.length - 1; i >= 0 && last.length < 2; i--) { const m = c[i]; if (m && !m.is_system) last.unshift(`${m.is_user ? `Игрок (${U()})` : m.name || 'Персонаж'}: ${A.cut(A.plainText(m.mes), 2200)}`); }
+    const st = A.worldState();
+    const lock = Object.keys(M().lock).filter(k => M().lock[k]);
+    const usr = [`Сейчас на пульте:\n${stateLine()}`, `Под замком (не трогать): ${lock.join(', ') || 'ничего'}`,
+        [st?.scene?.location ? `Место: ${st.scene.location}` : '', st?.timestamp?.story_date ? `Время: ${st.timestamp.story_date} ${st.timestamp.story_time || ''}` : '', `В сцене: ${cast().join(', ') || '—'}`].filter(Boolean).join('\n'),
+        `Последние посты:\n${last.join('\n\n')}`, `Просьба игрока: ${req || 'подстрой пульт под эту сцену'}`].join('\n\n');
+    const ask = A.askDeepJson || A.askJson;
+    const j = await ask([{ role: 'system', content: MASTER_SYS() }, { role: 'user', content: usr }], 1800, { what: 'Мастер' });
+    if (!j || typeof j !== 'object') throw new Error('мастер не прислал правок — попробуй ещё раз');
+    return proposals(j);
+}
+function proposals(j) {
+    const p = M();
+    const L = p.lock;
+    const out = [];
+    const arr = (v) => (Array.isArray(v) ? v : v ? [v] : []);
+    if (j.style != null && !L.style) {
+        const list = arr(j.style).map(x => ({ id: String(x?.id || ''), power: POWERS.some(q => q[0] === x?.power) ? x.power : 'mid', who: String(x?.who || '').slice(0, 60) })).filter(x => styleById(x.id)).slice(0, MAX);
+        const from = styleLine(p.styles); const to = styleLine(list);
+        if (from !== to) out.push({ k: 'style', label: 'Стиль', from, to, v: list });
+    }
+    if (j.genre?.id && !L.genre && genreById(String(j.genre.id)) && String(j.genre.id) !== p.genre?.id) out.push({ k: 'genre', label: 'Жанр', from: genreNow() ? genreById(p.genre.id).n : '—', to: genreById(String(j.genre.id)).n, v: String(j.genre.id) });
+    if (j.tone && typeof j.tone === 'object' && !L.tone) {
+        const map = {};
+        for (const t of TONES) map[t.id] = Number.isFinite(Number(j.tone[t.id])) ? clamp(Math.round(Number(j.tone[t.id]) / 5) * 5, 0, 100) : toneGet(t.id);
+        const cur = {}; for (const t of TONES) cur[t.id] = toneGet(t.id);
+        if (toneMapLine(map) !== toneMapLine(cur)) out.push({ k: 'tone', label: 'Тон', from: toneMapLine(cur), to: toneMapLine(map), v: map });
+    }
+    if (j.heat && typeof j.heat === 'object' && !L.heat) {
+        const d = dramaPult();
+        const want = ['smolder', 'burn', 'blaze'].includes(j.heat.want) ? j.heat.want : d?.want;
+        const kind = ['romance', 'conflict', 'dread'].includes(j.heat.kind) ? j.heat.kind : d?.kind || '';
+        const W = { smolder: 'тлеет', burn: 'горит', blaze: 'пожар' }; const K = { romance: 'романтическое', conflict: 'конфликт', dread: 'тревога', '': '' };
+        if (want !== d?.want || kind !== (d?.kind || '')) out.push({ k: 'heat', label: 'Напряжение', from: [W[d?.want], K[d?.kind || '']].filter(Boolean).join(', '), to: [W[want], K[kind]].filter(Boolean).join(', '), v: { want, kind } });
+    }
+    if (Array.isArray(j.beh) && j.beh.length && !L.beh) {
+        const list = j.beh.map(x => ({ who: A.canonName(String(x?.who || '').trim()), id: String(x?.id || ''), lvl: clamp(Math.round(Number(x?.lvl) || 2), 1, 3) })).filter(x => x.who && BEH.some(b => b[0] === x.id)).slice(0, 4);
+        if (list.length) out.push({ k: 'beh', label: 'Поведение', from: '', to: list.map(x => `${x.who}: ${BEH.find(b => b[0] === x.id)[1]} (${LVL[x.lvl]})`).join('; '), v: list });
+    }
+    if (Array.isArray(j.temp) && j.temp.length) {
+        const list = j.temp.map(x => ({ text: String(x?.text || '').trim().slice(0, 200), turns: [1, 3, 5].includes(Number(x?.turns)) ? Number(x.turns) : 3 })).filter(x => x.text).slice(0, 2);
+        if (list.length) out.push({ k: 'temp', label: 'Указание', from: '', to: list.map(x => `«${x.text}» на ${x.turns} ${plural(x.turns, 'ход', 'хода', 'ходов')}`).join('; '), v: list });
+    }
+    return { list: out, why: String(j.why || '').trim().slice(0, 500) };
+}
+function applyProposal(x) {
+    const p = M();
+    if (x.k === 'style') p.styles = x.v.map(s => ({ ...s }));
+    if (x.k === 'genre') p.genre = { id: x.v, phase: '', at: A.lastAiIndex(), len: 24 };
+    if (x.k === 'tone') { for (const t of TONES) toneSet(t.id, x.v[t.id] || 0, true); try { syncBody(); } catch { /* */ } }
+    if (x.k === 'heat') { dramaPultSet('want', x.v.want, true); dramaPultSet('kind', x.v.kind, true); }
+    if (x.k === 'beh') for (const b of x.v) { p.beh[b.who] = p.beh[b.who] || {}; p.beh[b.who][b.id] = b.lvl; }
+    if (x.k === 'temp') for (const t of x.v) p.temp.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5), text: t.text, turns: t.turns, u0: null });
+}
+
+// ───────────── экран ─────────────
+
+const lockBtn = (k) => { const on = !!M().lock[k]; return `<button class="lf-pu-lock${on ? ' on' : ''}" data-act="pu-lock" data-k="${k}" title="${on ? 'мастер не трогает' : 'мастер может менять'}">${on ? '🔒' : '🔓'}</button>`; };
+const head = (t, sub = '', lock = '') => `<div class="lf-pu-h"><b>${t}</b>${sub ? `<small>${sub}</small>` : ''}${lock ? lockBtn(lock) : ''}</div>`;
+const chipBtn = (act, label, on = false, extra = '') => `<button class="lf-chip${on ? ' on' : ''}" data-act="${act}"${extra}>${label}</button>`;
+const dots = (a) => (Array.isArray(a) ? a.map(v => `<i class="v${v}"></i>`).join('') : '');
+
+function nowRow() {
+    const p = M();
+    const g = genreNow();
+    const d = dramaPult();
+    const chips = [];
+    chips.push(`<span class="lf-pu-now base">✒ основа GC</span>`);
+    for (const x of p.styles) { const s = styleById(x.id); if (s) chips.push(`<span class="lf-pu-now">${s.e} ${esc(s.n)} · ${powerWord(x.power)}${x.who ? ` · ${esc(A.shortName?.(x.who) || x.who)}` : ''}</span>`); }
+    if (g) chips.push(`<span class="lf-pu-now">${genreById(g.id).e} ${esc(genreById(g.id).n)} · ${esc(PHASES[phaseOf(g).k][1].toLowerCase())}</span>`);
+    for (const { t, v } of toneAll()) chips.push(`<span class="lf-pu-now tone" style="--c:${t.c}">${t.e} ${esc(t.n.toLowerCase())} ${v}</span>`);
+    if (d) chips.push(`<span class="lf-pu-now">🔥 ${esc(d.pause ? 'спокойно' : d.level || 'накал')}${d.own ? ` → ${esc({ smolder: 'тлеет', burn: 'горит', blaze: 'пожар' }[d.want])}` : ''}</span>`);
+    if (p.temp.length) chips.push(`<span class="lf-pu-now">⏳ ${p.temp.length} ${plural(p.temp.length, 'указание', 'указания', 'указаний')}</span>`);
+    if (p.roll) chips.push(`<span class="lf-pu-now">🎲 ${p.roll.r} — ${esc(OUT[p.roll.out][0])}</span>`);
+    return `<div class="lf-pu-nowrow">${chips.join('')}</div>`;
+}
+function holdHtml() {
+    const cards = cardsLive();
+    if (!cards.length) return '';
+    const mk = M().marks;
+    const c = chat();
+    const rows = cards.map(cd => {
+        const hist = [];
+        for (let i = c.length - 1; i >= 0 && hist.length < 5; i--) if (mk[i]?.[cd.key]) hist.unshift({ i, a: mk[i][cd.key] });
+        const last = hist[hist.length - 1];
+        return `<div class="lf-pu-hold"><b>${esc(cd.name)}</b>${hist.length ? `<span class="lf-pu-hist">${hist.map(h => `<span class="${missed(h.a) ? 'miss' : 'ok'}" title="#${h.i}">${dots(h.a)}</span>`).join('')}</span>` : '<small>ещё не оценено — после следующего ответа</small>'}
+            ${last ? `<small>${cd.tech.map(([, tx], k) => `<i class="v${last.a[k] ?? 0}">${k + 1}</i> ${esc(techLabel(tx))}`).join(' · ')}</small>` : ''}</div>`;
+    }).join('');
+    return `<details class="lf-pu-fold"><summary>Как держится ${cfg().check ? '' : '(проверка выключена)'}</summary>${rows}<div class="lf-hint">Летописец после каждого ответа ставит приёму 0–2. Просело — следующий ответ получает разбор: что именно пропало. Два раза подряд — под постом «☆ образец» и «✎ в стиле».</div></details>`;
+}
+function sentHtml() {
+    let text = '';
+    try { text = [pultPrompt('normal'), modesPrompt('normal'), pultOnce('normal')].filter(Boolean).join('\n'); } catch (e) { text = String(e?.message || e); }
+    return `<details class="lf-pu-fold"><summary>Что уйдёт модели${text ? ` · ${Math.round(text.length / 4)} ток.` : ''}</summary>${text ? `<pre class="lf-pre lf-pu-pre">${esc(text)}</pre>` : '<div class="lf-empty small">Пульт пуст — модель пишет по основе пресета.</div>'}<div class="lf-hint">Всё, что Life шлёт модели, по блокам — Мир → ⚙ → Обслуживание → «Что уходит модели».</div></details>`;
+}
+
+function styleBlock() {
+    const p = M();
+    const c = cast();
+    const rows = p.styles.map((x, n) => {
+        const s = styleById(x.id);
+        if (!s) return '';
+        const g = goldFor(x.id);
+        return `<div class="lf-pu-card">
+            <div class="lf-pu-card-h"><span class="lf-pu-e">${s.e}</span><div><b>${esc(s.n)}</b><small>${esc(s.tag)} · ${esc(s.short)}</small></div><button class="lf-iconbtn sm" data-act="pu-st-del" data-n="${n}" title="убрать">${icon('x')}</button></div>
+            <div class="lf-seg sm">${POWERS.map(([k, l, d]) => `<button class="${x.power === k ? 'on' : ''}" data-act="pu-st-pow" data-n="${n}" data-v="${k}" title="${esc(d)}">${esc(l)}</button>`).join('')}</div>
+            <div class="lf-chips wrap sm">${chipBtn('pu-st-who', 'вся сцена', !x.who, ` data-n="${n}" data-v=""`)}${c.map(w => chipBtn('pu-st-who', esc(A.shortName?.(w) || w), A.sameName(x.who, w), ` data-n="${n}" data-v="${esc(w)}"`)).join('')}</div>
+            <div class="lf-pu-row"><button class="lf-chip" data-act="pu-st-info" data-v="${s.id}">карточка</button><button class="lf-chip${g ? ' on' : ''}" data-act="pu-gold" data-k="${s.id}">${g ? '☆ образец есть' : '☆ образец'}</button>${p.gold[s.id] ? `<button class="lf-chip" data-act="pu-gold-x" data-k="${s.id}">× образец</button>` : ''}</div>
+        </div>`;
+    }).join('');
+    const y = (() => { try { return eraOf(storyYear()); } catch { return ''; } })();
+    const hint40 = y === '40s' && !p.styles.some(x => x.id === 'lang40') && p.styles.length < MAX ? `<button class="lf-btn ghost full" data-act="pu-st-add" data-v="lang40">📻 1940-е — добавить «Язык 40-х»?</button>` : '';
+    return `<section class="lf-pu-sec">${head('Стиль письма', `основа + ${p.styles.length}/${MAX}`, 'style')}
+        <details class="lf-pu-base"><summary>✒ <b>${esc(BASE.n)}</b> <small>${esc(BASE.tag)} · всегда</small></summary><div class="lf-hint">${esc(BASE.what)}</div><div class="lf-hint">Надстройка не трогает: ${esc(BASE.keep)}.</div></details>
+        ${rows}
+        ${hint40}
+        ${p.styles.length < MAX ? `<button class="lf-btn full" data-act="pu-st-pick">${icon('plus')} Надстройка — ${STYLES.length} стилей</button>` : ''}
+        <label class="lf-switch"><input type="checkbox" data-in="pu-notes" ${cfg().notes ? 'checked' : ''}><span></span>Строка стиля в ЗАМЕТКИ автора <small>(меняет формат заметок пресета — включи, если согласна)</small></label>
+        <label class="lf-switch"><input type="checkbox" data-in="pu-check" ${cfg().check ? 'checked' : ''}><span></span>Летописец проверяет приёмы</label>
+    </section>`;
+}
+function genreBlock() {
+    const g = genreNow();
+    if (!g) return `<section class="lf-pu-sec">${head('Жанр сцены', 'не задан', 'genre')}<button class="lf-btn full" data-act="pu-gn-pick">${icon('plus')} Жанр — ${GENRES.length}</button></section>`;
+    const G = genreById(g.id);
+    const ph = phaseOf(g);
+    const arc = arcPultInfo();
+    return `<section class="lf-pu-sec">${head('Жанр сцены', esc(ph.src), 'genre')}
+        <div class="lf-pu-card"><div class="lf-pu-card-h"><span class="lf-pu-e">${G.e}</span><div><b>${esc(G.n)}</b><small>${esc(G.tone)}</small></div><button class="lf-iconbtn sm" data-act="pu-gn-del" title="убрать">${icon('x')}</button></div>
+            <div class="lf-seg sm">${chipSeg('pu-gn-ph', [['', 'авто'], ...PHASES.map(([k, l]) => [k, l])], g.phase || '')}</div>
+            <div class="lf-hint">${esc(G.ph[ph.k])}</div>
+            <div class="lf-pu-row"><label class="lf-switch"><input type="checkbox" data-in="pu-gn-el" ${g.el !== false ? 'checked' : ''}><span></span>Ружьё жанра: <b>${esc(G.el.n)}</b> <small>(${G.el.at === 1 ? 'разгон' : 'развязка'})</small></label></div>
+            ${arc && !g.gun && g.el !== false ? `<button class="lf-chip" data-act="pu-gn-gun">🔫 повесить в Сюжетку «${esc(arc.title)}»</button>` : g.gun ? '<small>🔫 ружьё в Сюжетке — ведёт она</small>' : ''}
+            <button class="lf-chip" data-act="pu-gn-info" data-v="${G.id}">карточка жанра</button>
+        </div>
+        <button class="lf-btn ghost full" data-act="pu-gn-pick">Другой жанр</button>
+    </section>`;
+}
+const chipSeg = (act, list, cur) => list.map(([k, l]) => `<button class="${cur === k ? 'on' : ''}" data-act="${act}" data-v="${esc(k)}">${esc(l)}</button>`).join('');
+function toneBlock() {
+    return `<section class="lf-pu-sec">${head('Тон', 'режимы — это ползунки на 70+', 'tone')}
+        ${TONES.map(t => { const v = toneGet(t.id); return `<div class="lf-pu-slider${v >= MODE_ON ? ' lead' : ''}" style="--c:${t.c}"><span>${t.e} ${esc(t.n)}${t.mn ? ` <small>${esc(t.mn)}</small>` : ''}</span><input type="range" min="0" max="100" step="5" value="${v}" data-in="pu-tone" data-k="${t.id}"><b>${v}</b></div>`; }).join('')}
+        <div class="lf-pu-row">${chipBtn('pu-tone-zero', 'всё в ноль')}${chipBtn('pu-tone-info', 'что делает каждый')}</div>
+    </section>`;
+}
+function heatBlock() {
+    const d = dramaPult();
+    if (!d) return '';
+    const W = [['', 'как в общих'], ['smolder', 'тлеет'], ['burn', 'горит'], ['blaze', 'пожар']];
+    return `<section class="lf-pu-sec">${head('Напряжение и драма', esc(d.level ? `сейчас: ${d.level} · ${d.status}` : d.status), 'heat')}
+        <div class="lf-seg sm">${chipSeg('pu-hw', W, d.own ? d.want : '')}</div>
+        <div class="lf-chips wrap sm">${chipBtn('pu-hk', 'вид: как пойдёт', !d.kind, ' data-v=""')}${d.KINDS.map(([k, l]) => chipBtn('pu-hk', esc(l), d.kind === k, ` data-v="${k}"`)).join('')}</div>
+        <div class="lf-chips wrap sm">${chipBtn('pu-hp', '🔥 драма', !d.pause, ' data-v="0"')}${chipBtn('pu-hp', '🫖 спокойно', d.pause, ' data-v="1"')}${chipBtn('pu-calm', '🌙 без событий — в следующем', onceArmed() === 'calm')}</div>
+        <div class="lf-hint">Драма работает только вверх (гасить не умеет — это решение за тобой). «Спокойно» — в этом чате не подкидывать искры и не держать накал.</div>
+        <div class="lf-pu-sub">Твист — на следующий ответ</div>
+        ${(() => { try { return twistsHtml(); } catch (e) { return ''; } })()}
+        ${orderHtml()}
+    </section>`;
+}
+function orderHtml() {
+    let soon = [];
+    try { soon = calSoon(21).slice(0, 3); } catch { /* */ }
+    const o = M().order;
+    return `<div class="lf-pu-sub">Заказать сцену — из календаря</div>
+        ${o ? `<div class="lf-pu-armed">📅 ${esc(A.cut(o.title || '', 90))}${o.at != null ? ` · сыграно в #${o.at}` : ' · в следующем ответе'} <button class="lf-iconbtn sm" data-act="pu-order-x">${icon('x')}</button></div>` : ''}
+        ${soon.length ? `<div class="lf-chips wrap sm">${soon.map((e, n) => chipBtn('pu-order', `📅 ${esc(A.cut(`${e.title}${e.d ? ` · ${e.d.slice(8, 10)}.${e.d.slice(5, 7)}` : ''}`, 40))}`, false, ` data-n="${n}"`)).join('')}${chipBtn('pu-order3', 'одно из трёх — выберет модель')}</div>` : '<div class="lf-hint">В календаре на три недели вперёд пусто — события туда кладёт Летописец и ты (Мир → Календарь).</div>'}`;
+}
+function leadBlock() {
+    const a = arcPultInfo();
+    if (!a) return `<section class="lf-pu-sec">${head('Куда ведём', 'сюжетки нет')}<div class="lf-hint">Сюжетка — в Сцене: «Своя сюжетка», Летописец разложит на биты и ружья. Здесь потом — темп, «не раньше», подзадачи и бит-сюрприз.</div><button class="lf-btn full" data-act="pu-arc-go">${icon('flag')} В Сцену — к Сюжетке</button></section>`;
+    return `<section class="lf-pu-sec">${head('Куда ведём', `«${esc(a.title)}» · ${a.done} из ${a.total}`)}
+        ${a.next ? `<div class="lf-pu-armed">→ следующий бит: <b>${esc(a.next)}</b></div>` : ''}
+        <div class="lf-seg sm">${chipSeg('pu-arc-pace', [['slow', 'медленно'], ['', 'как идёт'], ['fast', 'быстрее']], a.pace)}</div>
+        <div class="lf-chips wrap sm"><small>бит не раньше чем через</small>${[0, 2, 4, 6].map(n => chipBtn('pu-arc-hold', n ? `${n}` : 'сразу', n ? a.hold > 0 && a.hold <= n && a.hold > n - 2 : !a.hold, ` data-v="${n}"`)).join('')}${a.hold ? `<small>осталось ${a.hold}</small>` : ''}</div>
+        <div class="lf-chips wrap sm">${chipBtn('pu-arc-sur', a.surprise ? '⚡ бит-сюрприз взведён — снять' : '⚡ бит-сюрприз в следующем ответе', a.surprise)}</div>
+        <div class="lf-pu-subs">${a.subs.map((x, n) => `<div class="${x.done ? 'done' : ''}"><button data-act="pu-arc-sd" data-v="${n}">${x.done ? '☑' : '☐'}</button><span>${esc(x.t)}</span><button data-act="pu-arc-sx" data-v="${n}">${icon('x')}</button></div>`).join('')}</div>
+        <div class="lf-cue-own"><input type="text" data-in="pu-arc-sub" placeholder="подзадача к биту"><button class="lf-btn" data-act="pu-arc-sa">+</button></div>
+    </section>`;
+}
+function behBlock() {
+    const c = cast();
+    if (!c.length) return '';
+    const b = M().beh;
+    return `<section class="lf-pu-sec">${head('Поведение на сцену', 'тап — сильнее, 4-й — снять', 'beh')}
+        ${c.map(w => `<div class="lf-pu-beh"><b>${esc(A.shortName?.(w) || w)}</b><div class="lf-chips wrap sm">${BEH.map(([id, l]) => { const v = b[w]?.[id] || 0; return `<button class="lf-chip${v ? ' on' : ''}" data-act="pu-beh" data-who="${esc(w)}" data-v="${id}">${esc(l)}${v ? ` · ${LVL[v]}` : ''}</button>`; }).join('')}</div></div>`).join('')}
+        <div class="lf-hint">Тропы пары — в карточке персонажа (Связи → Общее); правила мира — Мир → Правила.</div>
+    </section>`;
+}
+function rollBlock() {
+    const r = M().roll;
+    return `<section class="lf-pu-sec">${head('Бросок d20', 'что пробуешь → модель играет исход')}
+        ${r ? `<div class="lf-pu-armed">🎲 <b>${r.r}</b> из 20 · сложность ${r.dc} — <b>${esc(OUT[r.out][0])}</b>: «${esc(r.what)}»${r.at != null ? ` · сыграно в #${r.at}` : ' · в следующем ответе'} <button class="lf-iconbtn sm" data-act="pu-roll-x">${icon('x')}</button></div>` : ''}
+        <div class="lf-field"><input type="text" data-in="pu-roll-what" placeholder="например: вскрыть замок, пока охрана за углом"></div>
+        <div class="lf-chips wrap sm">${DCS.map(([dc, w]) => `<button class="lf-chip" data-act="pu-roll" data-v="${dc}">🎲 ${dc} · ${esc(w)}</button>`).join('')}</div>
+    </section>`;
+}
+function tempBlock() {
+    const p = M();
+    const uc = userCount();
+    return `<section class="lf-pu-sec">${head('Указание на ходы', 'ход — по твоим постам, свайпы не тратят')}
+        ${p.temp.map(x => { const l = tempLeft(x, uc); return `<div class="lf-pu-armed">⏳ «${esc(x.text)}» · ${Number.isFinite(l) ? `ещё ${l} ${plural(l, 'ход', 'хода', 'ходов')}` : 'пока не снимешь'} <button class="lf-iconbtn sm" data-act="pu-temp-x" data-v="${esc(x.id)}">${icon('x')}</button></div>`; }).join('')}
+        <div class="lf-field"><input type="text" data-in="pu-temp" placeholder="своими словами: он молчит о письме; Сэм шутит не к месту…"></div>
+        <div class="lf-chips wrap sm">${[[1, '1 ход'], [3, '3 хода'], [5, '5 ходов'], [0, 'пока не сниму']].map(([n, l]) => `<button class="lf-chip" data-act="pu-temp" data-v="${n}">${l}</button>`).join('')}</div>
+    </section>`;
+}
+function masterBlock() {
+    const m = M().master;
+    return `<section class="lf-pu-sec">${head('Мастер', 'умная модель предложит — ты отметишь')}
+        <div class="lf-field"><input type="text" data-in="pu-m-req" value="${esc(m?.req || '')}" placeholder="«хочу больше нуара», «сделай теплее», пусто — подстрой под сцену"></div>
+        <button class="lf-btn primary full" data-act="pu-m-ask">${icon('sparkles')} Подстрой пульт</button>
+        ${m?.list ? (m.list.length ? `<div class="lf-pu-props">${m.list.map((x, n) => `<button class="lf-pu-prop${x.off ? ' off' : ''}" data-act="pu-m-pick" data-n="${n}"><i>${x.off ? '☐' : '☑'}</i><b>${esc(x.label)}</b><span>${x.from ? `${esc(x.from)} → ` : '+ '}${esc(x.to)}</span></button>`).join('')}</div>
+            ${m.why ? `<div class="lf-hint">${esc(m.why)}</div>` : ''}<button class="lf-btn full" data-act="pu-m-apply">${icon('check')} Применить отмеченное</button>` : '<div class="lf-hint">Мастер считает, что пульт и так держит сцену.</div>') : ''}
+        <div class="lf-hint">🔒 у блока — мастер его не трогает. Умная модель — Мир → ⚙ (без неё — Летописец).</div>
+    </section>`;
+}
+function presetBlock() {
+    const c = cfg();
+    const all = [...PRESETS, ...c.presets];
+    const cur = M().preset;
+    return `<section class="lf-pu-sec">${head('Пресеты', 'стиль + жанр + тон + напряжение одним тапом')}
+        <div class="lf-chips wrap">${all.map(x => chipBtn('pu-pr', esc(x.n), cur === x.id, ` data-v="${esc(x.id)}"`)).join('')}</div>
+        <div class="lf-cue-own"><input type="text" data-in="pu-pr-name" placeholder="название — сохранить текущее"><button class="lf-btn" data-act="pu-pr-save">${icon('check')}</button></div>
+        ${c.presets.length ? `<div class="lf-chips wrap sm">${c.presets.map(x => chipBtn('pu-pr-del', `× ${esc(x.n)}`, false, ` data-v="${esc(x.id)}"`)).join('')}</div>` : ''}
+        <div class="lf-pu-sub">Свой по умолчанию для эпохи — встаёт сам в новом чате этой эпохи</div>
+        ${ERAS.map(([k, l]) => `<div class="lf-field"><label>${esc(l)}${eraKey() === k ? ' <small>(этот чат)</small>' : ''}</label><select data-in="pu-era" data-k="${k}"><option value="">— нет —</option>${all.map(x => `<option value="${esc(x.id)}"${c.era[k] === x.id ? ' selected' : ''}>${esc(x.n)}</option>`).join('')}</select></div>`).join('')}
+    </section>`;
+}
+
+export function pultHtml() {
+    if (!A?.hasChat?.()) return '<div class="lf-empty small">Открой чат.</div>';
+    if (!pultOn()) return `<div class="lf-empty small">Пульт мастера выключен.<br><button class="lf-btn" data-act="pu-on">Включить</button></div>`;
+    return `<div class="lf-pu">
+        ${nowRow()}
+        ${sentHtml()}
+        ${holdHtml()}
+        ${styleBlock()}
+        ${genreBlock()}
+        ${toneBlock()}
+        ${heatBlock()}
+        ${leadBlock()}
+        ${behBlock()}
+        ${rollBlock()}
+        ${tempBlock()}
+        ${masterBlock()}
+        ${presetBlock()}
+        <button class="lf-btn ghost full" data-act="pu-reset">Очистить пульт в этом чате</button>
+    </div>`;
+}
+
+// ───────────── листы ─────────────
+
+function styleCardHtml(s, take = true) {
+    const p = M();
+    const have = p.styles.some(x => x.id === s.id);
+    return `<div class="lf-pu-sheet">
+        <div class="lf-hint"><b>${esc(s.tag)}</b> — ${esc(s.what)}</div>
+        <div class="lf-pu-sub">Ритм и словарь</div><div class="lf-hint">${esc(s.rhythm)}</div>
+        <div class="lf-pu-sub">Приёмы — их проверяет Летописец</div><ol class="lf-pu-tech">${s.tech.map(([, t]) => `<li>${esc(t)}</li>`).join('')}</ol>
+        <div class="lf-pu-sub">Как строится сцена (сила «ведёт»)</div><div class="lf-hint">${esc(s.build)}</div>
+        <div class="lf-pu-sub">Что заменяет в основе</div><div class="lf-hint">${s.swap.length ? s.swap.map(([r, t]) => `вместо «${esc(BASE_RULES[r])}» — ${esc(t)}`).join('<br>') : 'ничего — только добавляет'}</div>
+        <div class="lf-pu-sub">Где лучше всего</div><div class="lf-hint">${esc(s.best)}</div>
+        <div class="lf-pu-sub">Образец</div><blockquote class="lf-pu-sample">${esc(s.sample).replace(/\n/g, '<br>')}</blockquote>
+        ${take ? (have ? '<div class="lf-hint">Уже на пульте.</div>' : p.styles.length >= MAX ? '<div class="lf-hint">На пульте уже две надстройки — убери одну.</div>'
+            : `<div class="lf-seg">${POWERS.map(([k, l, d]) => `<button data-act="pu-st-add" data-v="${s.id}" data-p="${k}" title="${esc(d)}">Взять — ${esc(l)}</button>`).join('')}</div>`) : ''}
+    </div>`;
+}
+function stylePickSheet() {
+    A.openSheet(`${icon('feather')} Надстройка стиля`, `<div class="lf-hint">Основа GC остаётся всегда; надстройка меняет только то, что в её карточке. Тап — карточка с образцом.</div>
+        ${GROUPS.map(([g, t, d]) => `<div class="lf-pu-sub">${esc(t)} <small>${esc(d)}</small></div><div class="lf-pu-grid">${STYLES.filter(s => s.g === g).map(s => `<button class="lf-pu-tile" data-act="pu-st-info" data-v="${s.id}"><span>${s.e}</span><b>${esc(s.n)}</b><small>${esc(s.tag)}</small></button>`).join('')}</div>`).join('')}`);
+}
+function genreCardHtml(G) {
+    return `<div class="lf-pu-sheet"><div class="lf-hint">${esc(G.hook)}</div>
+        <div class="lf-hint"><b>Тон:</b> ${esc(G.tone)}<br><b>Тропы:</b> ${esc(G.tropes)}</div>
+        ${PHASES.map(([, l], k) => `<div class="lf-pu-sub">${esc(l)}</div><div class="lf-hint">${esc(G.ph[k])}</div>`).join('')}
+        <div class="lf-pu-sub">Ружьё жанра — ${esc(G.el.n)} (${G.el.at === 1 ? 'разгон' : 'развязка'})</div><div class="lf-hint">${esc(G.el.d)}<br>Подводки: ${G.el.hooks.map(esc).join('; ')}.</div>
+        <button class="lf-btn primary full" data-act="pu-gn-set" data-v="${G.id}">${icon('check')} Этот жанр</button></div>`;
+}
+function genrePickSheet() {
+    const tile = (G) => `<button class="lf-pu-tile" data-act="pu-gn-info" data-v="${G.id}"><span>${G.e}</span><b>${esc(G.n)}</b></button>`;
+    A.openSheet(`${icon('book')} Жанр сцены`, `<div class="lf-pu-sub">Для God Complex</div><div class="lf-pu-grid">${GENRES.filter(g => g.gc).map(tile).join('')}</div>
+        <div class="lf-pu-sub">Остальные</div><div class="lf-pu-grid">${GENRES.filter(g => !g.gc).map(tile).join('')}</div>`);
+}
+function goldSheet(key) {
+    const c = cardByKey(key);
+    const list = goldList().slice().reverse().slice(0, 20);
+    A.openSheet(`☆ Образец — ${esc(c?.name || '')}`, list.length ? `<div class="lf-hint">Твой отмеченный пост, по которому модель будет держать манеру, когда она просядет. Отмечать — ☆ под постом.</div>
+        ${list.map(g => `<button class="lf-pu-gold" data-act="pu-gold-set" data-k="${esc(key)}" data-id="${esc(g.id)}"><small>${esc(g.who || '')}${g.style ? ` · ${esc(g.style)}` : ''}</small>${esc(A.cut(g.text, 240))}</button>`).join('')}`
+        : '<div class="lf-empty small">Золотых постов пока нет — отметь ☆ под удачным постом (Вкус), и он появится здесь.</div>');
+}
+function toneInfoSheet() {
+    A.openSheet('Тон — что делает каждый ползунок', TONES.map(t => `<div class="lf-pu-sub">${t.e} ${esc(t.n)}${t.mn ? ` — режим «${esc(t.mn)}»` : ''}</div><div class="lf-hint">${esc(t.what)}<br><small>15–39 — оттенок, 40–69 — заметно, 70+ — ведёт: вся карточка и проверка Летописцем.</small></div>`).join(''));
+}
+
+// ───────────── клики ─────────────
+
+export async function pultClick(act, el) {
+    if (!act.startsWith('pu-')) return false;
+    const p = M();
+    const v = el?.dataset?.v ?? '';
+    const n = Number(el?.dataset?.n);
+    const box = el?.closest?.('.lf-pu-sec, .lf-sheet') || document;
+    const val = (k) => box.querySelector(`[data-in="${k}"]`)?.value?.trim() || '';
+    const done = () => { save(); A.render(); return true; };
+    switch (act) {
+        case 'pu-on': cfg().on = true; A.saveSettings(); return done();
+        case 'pu-lock': p.lock[el.dataset.k] = !p.lock[el.dataset.k]; return done();
+        case 'pu-st-pick': stylePickSheet(); return true;
+        case 'pu-st-info': { const s = styleById(v); if (s) A.openSheet(`${s.e} ${esc(s.n)}`, styleCardHtml(s)); return true; }
+        case 'pu-st-add': {
+            if (!styleById(v) || p.styles.some(x => x.id === v)) return true;
+            if (p.styles.length >= MAX) { A.toast('info', 'Две надстройки — максимум: убери одну', '◆ Пульт'); return true; }
+            p.styles.push({ id: v, power: el.dataset.p || 'mid', who: '' });
+            A.closeSheet();
+            A.toast('success', `${esc(styleById(v).n)} — держу всю сцену`, '◆ Пульт', { timeOut: 1600 });
+            return done();
+        }
+        case 'pu-st-del': p.styles.splice(n, 1); return done();
+        case 'pu-st-pow': if (p.styles[n]) p.styles[n].power = POWERS.some(x => x[0] === v) ? v : 'mid'; return done();
+        case 'pu-st-who': if (p.styles[n]) p.styles[n].who = v; return done();
+        case 'pu-gold': if (A.openPult && !document.getElementById('lf-dialog')?.open) A.openPult(() => goldSheet(el.dataset.k)); else goldSheet(el.dataset.k); return true;
+        case 'pu-gold-set': { const g = goldList().find(x => x.id === el.dataset.id); if (g) p.gold[el.dataset.k] = A.cut(g.text, 900); A.closeSheet(); A.toast('success', 'Образец задан — уйдёт модели, когда манера просядет', '◆ Пульт', { timeOut: 1800 }); return done(); }
+        case 'pu-gold-x': delete p.gold[el.dataset.k]; return done();
+        case 'pu-gn-pick': genrePickSheet(); return true;
+        case 'pu-gn-info': { const G = genreById(v); if (G) A.openSheet(`${G.e} ${esc(G.n)}`, genreCardHtml(G)); return true; }
+        case 'pu-gn-set': p.genre = { id: v, phase: '', at: A.lastAiIndex(), len: 24 }; A.closeSheet(); return done();
+        case 'pu-gn-del': p.genre = null; return done();
+        case 'pu-gn-ph': if (p.genre) p.genre.phase = v; return done();
+        case 'pu-gn-gun': {
+            const g = genreNow();
+            if (!g) return true;
+            const G = genreById(g.id);
+            const gun = arcGunAdd(G.el.hooks[0], G.el.d.slice(0, 140));
+            if (gun) { g.gun = true; A.toast('success', `🔫 «${esc(G.el.n)}» — в Сюжетке`, '◆ Пульт', { timeOut: 1800 }); }
+            return done();
+        }
+        case 'pu-tone-zero': for (const t of TONES) toneSet(t.id, 0, true); try { syncBody(); } catch { /* */ } return done();
+        case 'pu-tone-info': toneInfoSheet(); return true;
+        case 'pu-hw': dramaPultSet('want', v, true); return done();
+        case 'pu-hk': dramaPultSet('kind', v, true); return done();
+        case 'pu-hp': dramaPultSet('pause', v === '1', true); return done();
+        case 'pu-calm': armOnce('calm'); A.render(); return true;
+        case 'pu-order': case 'pu-order3': {
+            let soon = [];
+            try { soon = calSoon(21).slice(0, 3); } catch { /* */ }
+            if (!soon.length) return true;
+            const when = (e) => `${e.title}${e.d ? ` (${e.d.slice(8, 10)}.${e.d.slice(5, 7)}${e.time ? `, ${e.time}` : ''})` : ''}`;
+            if (act === 'pu-order') { const e = soon[n]; if (!e) return true; p.order = { title: e.title, at: null, text: `[Заказ сцены от ${U()}: в этом ответе сцена ведёт к событию из календаря — ${when(e)}. Сведи к нему естественно — завязкой, звонком, переходом; важное по дороге не перескакивай; за ${U()} не решай.]` }; }
+            else p.order = { title: 'одно из трёх ближайших', at: null, text: `[Заказ сцены от ${U()}: пусть в этом ответе начнёт складываться одно из ближайших событий календаря — ${soon.map((e, k) => `${k + 1}) ${when(e)}`).join('; ')}. Выбери то, что ближе по ходу сцены, и подведи к нему естественно; за ${U()} не решай.]` };
+            return done();
+        }
+        case 'pu-order-x': p.order = null; return done();
+        case 'pu-arc-go': A.openHub?.('scene'); return true;
+        case 'pu-arc-pace': arcPultSet('pace', v); A.render(); return true;
+        case 'pu-arc-hold': arcPultSet('hold', Number(v)); A.render(); return true;
+        case 'pu-arc-sur': arcPultSet('surprise', !arcPultInfo()?.surprise); A.render(); return true;
+        case 'pu-arc-sa': { const t = val('pu-arc-sub'); if (t) arcPultSet('sub-add', t); A.render(); return true; }
+        case 'pu-arc-sd': arcPultSet('sub-done', v); A.render(); return true;
+        case 'pu-arc-sx': arcPultSet('sub-del', v); A.render(); return true;
+        case 'pu-beh': {
+            const who = el.dataset.who;
+            p.beh[who] = p.beh[who] || {};
+            const nv = ((p.beh[who][v] || 0) + 1) % 4;
+            if (nv) p.beh[who][v] = nv; else delete p.beh[who][v];
+            if (!Object.keys(p.beh[who]).length) delete p.beh[who];
+            return done();
+        }
+        case 'pu-roll': {
+            const what = val('pu-roll-what');
+            if (!what) { A.toast('warning', 'Напиши, что пробуешь', '🎲 d20'); return true; }
+            const r = rollNow(what, Number(v) || 12);
+            A.toast(r.out === 'crit' || r.out === 'ok' ? 'success' : r.out === 'part' ? 'info' : 'warning', `Выпало <b>${r.r}</b> — ${esc(OUT[r.out][0])}. Модель сыграет это в следующем ответе.`, '🎲 d20', { timeOut: 3500, escapeHtml: false });
+            A.render();
+            return true;
+        }
+        case 'pu-roll-x': p.roll = null; return done();
+        case 'pu-temp': {
+            const text = val('pu-temp');
+            if (!text) { A.toast('warning', 'Напиши указание своими словами', '◆ Пульт'); return true; }
+            p.temp.push({ id: Date.now().toString(36), text: text.slice(0, 240), turns: Number(v) || 0, u0: null });
+            if (p.temp.length > 6) p.temp.splice(0, p.temp.length - 6);
+            return done();
+        }
+        case 'pu-temp-x': p.temp = p.temp.filter(x => x.id !== v); return done();
+        case 'pu-m-ask': {
+            const req = val('pu-m-req');
+            await A.withBusy(el, async () => { const r = await askMaster(req); p.master = { req, ...r, at: Date.now() }; }, 'Мастер думает…');
+            A.saveMeta(); A.render();
+            return true;
+        }
+        case 'pu-m-pick': { const x = p.master?.list?.[n]; if (x) x.off = !x.off; A.saveMeta(); A.render(); return true; }
+        case 'pu-m-apply': {
+            const list = (p.master?.list || []).filter(x => !x.off);
+            for (const x of list) { try { applyProposal(x); } catch (e) { console.warn('[Life] мастер', e); } }
+            p.master = null;
+            A.toast('success', list.length ? `Применила: ${list.map(x => x.label.toLowerCase()).join(', ')}` : 'Ничего не отмечено', '◆ Мастер', { timeOut: 2000 });
+            return done();
+        }
+        case 'pu-pr': { const pr = presetById(v); if (pr) { applyPreset(pr); A.toast('success', `«${esc(pr.n)}» на пульте`, '◆ Пульт', { timeOut: 1600 }); } A.render(); return true; }
+        case 'pu-pr-save': { const name = val('pu-pr-name'); if (!name) { A.toast('warning', 'Назови пресет', '◆ Пульт'); return true; } cfg().presets.push(snapshot(name)); if (cfg().presets.length > 24) cfg().presets.shift(); A.saveSettings(); A.render(); return true; }
+        case 'pu-pr-del': cfg().presets = cfg().presets.filter(x => x.id !== v); for (const k of Object.keys(cfg().era)) if (cfg().era[k] === v) delete cfg().era[k]; A.saveSettings(); A.render(); return true;
+        case 'pu-reset': {
+            p.styles = []; p.genre = null; p.beh = {}; p.temp = []; p.roll = null; p.order = null; p.strict = null; p.master = null; p.preset = '';
+            for (const t of TONES) toneSet(t.id, 0, true);
+            dramaPultSet('want', '', true); dramaPultSet('kind', '', true); dramaPultSet('pause', false, true);
+            try { syncBody(); } catch { /* */ }
+            return done();
+        }
+    }
+    return false;
+}
+
+/** Поля пульта (change): ползунки тона, тумблеры, пресет эпохи. true — обработано. */
+export function pultInput(el) {
+    const k = el?.dataset?.in || '';
+    if (!k.startsWith('pu-')) return false;
+    if (k === 'pu-tone') { toneSet(el.dataset.k, Number(el.value)); A.render(); return true; }
+    if (k === 'pu-notes') { cfg().notes = !!el.checked; A.saveSettings(); A.updatePrompt(); return true; }
+    if (k === 'pu-check') { cfg().check = !!el.checked; A.saveSettings(); A.updatePrompt(); A.render(); return true; }
+    if (k === 'pu-gn-el') { const g = genreNow(); if (g) { g.el = !!el.checked; save(); } A.render(); return true; }
+    if (k === 'pu-era') { if (el.value) cfg().era[el.dataset.k] = el.value; else delete cfg().era[el.dataset.k]; A.saveSettings(); return true; }
+    return false;
+}
+
+// ───────────── под постом: манера просела два раза ─────────────
+
+export function paintPult(el, id) {
+    const old = el.querySelector(':scope .lf-pult-miss');
+    if (!A?.hasChat?.() || !pultOn() || !cfg().check || id !== A.lastAiIndex()) { old?.remove(); return; }
+    const p = M();
+    const tw = p.missX === id ? [] : twiceAt(id);
+    if (!tw.length) { old?.remove(); return; }
+    const names = tw.map(k => cardByKey(k)?.name).filter(Boolean);
+    const html = `<div class="lf-pult-miss lf-slip lf-own"><span class="lf-slip-chip">◆ <b>Манера просела два ответа подряд:</b> ${esc(names.join(', '))}
+        <button data-act="pu-gold" data-k="${esc(tw[0])}">☆ образец</button><button class="main" data-act="pu-strict" data-k="${esc(tw[0])}" data-mes="${id}">✎ в стиле</button><button data-act="pu-miss-x" data-mes="${id}">×</button></span></div>`;
+    const sig = A.hash ? A.hash(html) : html.length;
+    if (old && old.dataset.sig === String(sig)) return;
+    old?.remove();
+    const host = el.querySelector('.mes_block') || el;
+    const tmp = document.createElement('div');
+    tmp.innerHTML = html;
+    const node = tmp.firstElementChild;
+    node.dataset.sig = String(sig);
+    const anchor = host.querySelector(':scope > .mes_text');
+    if (anchor) anchor.after(node); else host.append(node);
+}
+
+/** Клики в чате (под постом). */
+export async function pultChatClick(act, el) {
+    if (!['pu-strict', 'pu-miss-x', 'pu-gold'].includes(act)) return false;
+    const p = M();
+    const id = Number(el.dataset.mes);
+    if (act === 'pu-miss-x') { p.missX = id; A.saveMeta(); A.paintSoon?.(); return true; }
+    if (act === 'pu-gold') { if (A.openPult) A.openPult(() => goldSheet(el.dataset.k)); return true; }
+    p.strict = { key: el.dataset.k, at: id, used: false };
+    A.saveMeta();
+    if (!swipeLast(id)) A.toast('info', 'Свайпни этот пост — новый вариант пойдёт строго по карточке', '◆ Пульт', { timeOut: 3000 });
+    return true;
+}
+
+/** Строка для язычка: что держит пульт, тап — открыть. */
+export function pultNowHtml() {
+    if (!A?.hasChat?.() || !pultOn()) return '';
+    const p = M();
+    const g = genreNow();
+    const parts = p.styles.map(x => { const s = styleById(x.id); return s ? `${s.e} ${esc(s.n)} · ${powerWord(x.power)}` : ''; }).filter(Boolean);
+    if (g) parts.push(`${genreById(g.id).e} ${esc(genreById(g.id).n)}`);
+    return `<button class="cc-chip lf-pult-now" data-cc="pult">◆ ${parts.length ? parts.join(' · ') : 'Пульт мастера — стиль, жанр, тон, d20, мастер'}</button>`;
+}

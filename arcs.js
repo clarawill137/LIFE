@@ -128,7 +128,59 @@ export function arcPrompt(type) {
     const soon = a.guns.filter(g => g.due && g.fired == null && !overdue(g));
     const dl = [late.length ? ` Просрочено: ${late.map(g => `«${g.t}» — должно было выстрелить к ${dmy(g.due)}`).join('; ')} — эта нить просит развязки.` : '', soon.length ? ` Сроки: ${soon.map(g => `«${g.t}» — до ${dmy(g.due)}${g.size === 'main' ? ' (главное)' : ''}`).join('; ')}.` : ''].join('');
     const note = `[Сюжетка «${a.title}»: пройдено ${doneCount(a)} из ${a.beats.length}. Следующий бит: «${nb.t}» — веди к нему естественно и в своём темпе (не обязательно в этом ответе), не объявляй его, не перескакивай и не закрывай сюжетку раньше времени; если ${A.shortName(userName())} свернёт в сторону — подстраивайся.${live.length ? ` Заложено и ещё не выстрелило: ${live.map(g => `«${g.t}»`).join('; ')} — держи в уме.` : ''}]`;
-    return dl && note.endsWith(']') ? `${note.slice(0, -1)}${dl}]` : note;
+    const pl = pultNote(a, nb);
+    const tail = [dl, pl].join('');
+    return tail && note.endsWith(']') ? `${note.slice(0, -1)}${tail}]` : note;
+}
+
+// ───────────── Пульт мастера (0.80): куда ведём ─────────────
+
+const PACE = { slow: ' Темп — медленно: не торопись к биту, сначала проживи то, что есть сейчас; к нему — не раньше чем через несколько ответов.', fast: ' Темп — быстрее: веди к этому биту уже в ближайшие один-два ответа, без спешки внутри сцены, но не отклоняясь.' };
+function pultNote(a, nb) {
+    const out = [];
+    if (PACE[a.pace]) out.push(PACE[a.pace]);
+    const left = holdLeft(a);
+    if (left > 0) out.push(` Бит «${nb.t}» — не раньше чем через ${left} ${A.plural ? A.plural(left, 'ответ', 'ответа', 'ответов') : 'ответов'}: пока только подводи, не случай его.`);
+    const subs = (a.subs || []).filter(x => !x.done && x.t);
+    if (subs.length) out.push(` Подзадачи к биту (по одной, по ходу сцены): ${subs.map(x => `«${x.t}»`).join('; ')}.`);
+    return out.join('');
+}
+const holdLeft = (a) => (a?.hold && Number.isFinite(a.hold.from) ? Math.max(0, a.hold.n - aiCount(a.hold.from)) : 0);
+
+/** Для пульта: что с сюжеткой сейчас. */
+export function arcPultInfo() {
+    const a = arcNow();
+    if (!a) return null;
+    const nb = nextBeat(a);
+    return { title: a.title, done: doneCount(a), total: a.beats.length, next: nb?.t || '', pace: a.pace || '', hold: holdLeft(a), subs: (a.subs || []).slice(0, 8), surprise: !!a.surprise, guns: a.guns.length };
+}
+/** Пульт: pace (slow|fast|''), hold (n ответов, 0 — снять), surprise (взвести/снять), sub-add (текст), sub-done/sub-del (номер). */
+export function arcPultSet(k, v) {
+    const a = arcNow();
+    if (!a) return false;
+    if (k === 'pace') a.pace = PACE[v] ? v : '';
+    if (k === 'hold') a.hold = Number(v) > 0 ? { n: Math.round(Number(v)), from: A.lastAiIndex() } : null;
+    if (k === 'surprise') a.surprise = !!v;
+    if (!Array.isArray(a.subs)) a.subs = [];
+    if (k === 'sub-add' && String(v || '').trim()) a.subs.push({ t: String(v).trim().slice(0, 140), done: false });
+    if (k === 'sub-done' && a.subs[Number(v)]) a.subs[Number(v)].done = !a.subs[Number(v)].done;
+    if (k === 'sub-del') a.subs.splice(Number(v), 1);
+    if (a.subs.length > 8) a.subs = a.subs.slice(-8);
+    A.saveMeta();
+    A.updatePrompt();
+    return true;
+}
+/** Пульт: повесить ружьё (запоминающийся элемент жанра) в текущую сюжетку. */
+export function arcGunAdd(t, pay, beat = 0) {
+    const a = arcNow();
+    if (!a) return null;
+    const m = M();
+    const g = { id: ++m.seq, t: String(t || '').trim().slice(0, 140), pay: String(pay || '').trim().slice(0, 140), beat: Math.max(1, Math.min(a.beats.length, Math.round(Number(beat) || a.beats.length))), planted: null, fired: null, arm: '', size: 'main', due: '' };
+    if (!g.t || !g.pay) return null;
+    a.guns.push(g);
+    A.saveMeta();
+    A.updatePrompt();
+    return g;
 }
 
 /** Ружьё на один ответ (в самый конец промпта). consume — генерация пошла. */
@@ -150,6 +202,10 @@ export function arcOnce(type, consume = false) {
             if (g.arm === 'fire') g.fired = R;
             g.arm = '';
         }
+    }
+    if (a.surprise || (a.surpriseAt != null && ((type === 'swipe' && L - 1 === a.surpriseAt) || (type === 'regenerate' && L === a.surpriseAt)))) {
+        out.push(`[Бит-сюрприз (заказала ${A.shortName(userName())}): в этом ответе на пути к биту «${nextBeat(a)?.t || a.title}» случается неожиданный поворот, которого никто не ждал, — в тоне сюжетки, с причиной из уже установленного и с последствием. Не перескакивай сам бит.]`);
+        if (consume && a.surprise) { a.surprise = false; a.surpriseAt = R; }
     }
     if (consume && out.length) A.saveMeta();
     return out.join('\n');

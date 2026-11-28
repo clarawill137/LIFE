@@ -82,6 +82,10 @@ const TREE = [
             w('codex', 'Свод', 'book', 'вся история'),
             w('arch', 'Архив', 'activity', 'цифры статистика настроение атлас мест'),
         ] },
+        // 0.80: четвёртой — порядок важен, storyHome разбирает подгруппы по местам
+        { id: 'dir', t: 'Режиссура', ic: 'sliders', items: [
+            w('pult', 'Пульт мастера', 'sliders', 'стиль автор надстройка жанр тон режимы нежнятинка огонь ржака боевка напряжение драма твист бросок d20 указание мастер пресет'),
+        ] },
     ] },
     { id: 'all', t: 'Всё', subs: [
         { id: 'mech', t: 'Механика', ic: 'sliders', items: [
@@ -377,7 +381,7 @@ function worldHome() {
 
 function storyHome() {
     const g = group('story');
-    const [sArch, sFrames, sChron] = g.subs;
+    const [sArch, sFrames, sChron, sDir] = g.subs;
     const list = A.chapters();
     let images = [];
     try { images = A.imgs(); } catch { /* */ }
@@ -408,6 +412,7 @@ function storyHome() {
     ${strip.length ? `<div class="lf-nv-film"><div class="lf-nv-reel">${strip.map(x => `<button data-act="lightbox" data-src="${esc(x.src)}" data-mes="${x.mes}"${bg(x.src)}></button>`).join('')}</div></div>` : ''}
     ${subCard(g, sFrames, { cover: strip[0]?.src || '', line: [images.length ? `${images.length} ${A.plural(images.length, 'кадр', 'кадра', 'кадров')}` : 'пока нет картинок', cutsN ? `${cutsN} ${A.plural(cutsN, 'кат-сцена', 'кат-сцены', 'кат-сцен')}` : ''].filter(Boolean).join(' · ') })}
     ${subCard(g, sChron, { cover: (() => { try { return list.length ? A.chapterCover(list[list.length - 1]) : ''; } catch { return ''; } })(), line: lastEv ? A.cut(lastEv, 60) : 'дни, события, свод' })}
+    ${sDir ? subCard(g, sDir, { line: (() => { try { const b = A.pultBrief?.(); return b && (b.styles.length || b.genre) ? [...b.styles.map(x => x.name), b.genre?.name].filter(Boolean).join(' · ') : 'стиль, жанр, тон, d20, мастер'; } catch { return 'стиль, жанр, тон, d20, мастер'; } })() }) : ''}
     ${A.sec(sArch.t, `${list.length} · один чат, модель видит всё`)}
     ${shownDays.length ? shownDays.map(dayHtml).join('') : '<div class="lf-empty small">Чат пуст.</div>'}
     ${days.length > shownDays.length ? `<button class="lf-btn ghost full" ${goAttrs(sArch.items[0].go)}>Все главы списком</button>` : ''}`;

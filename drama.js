@@ -24,7 +24,11 @@ function cfg() {
     if (!WANT.some(w => w[0] === c.want)) c.want = 'burn';
     return c;
 }
-export const dramaOn = () => !!A && A.settings().enabled !== false && cfg().on !== false;
+export const dramaOn = () => !!A && A.settings().enabled !== false && cfg().on !== false && !(A.hasChat?.() && M().pause);
+/** 0.80: цель накала на этот чат (Пульт мастера) поверх общей настройки. */
+const wantNow = () => (A?.hasChat?.() && WANT.some(w => w[0] === M().want) ? M().want : cfg().want);
+// 0.80: вид напряжения — чем подкидывать искру
+export const KINDS = [['romance', 'романтическое', 'искра между ними: взгляд, который задержался, ревность, недосказанное желание, случайное касание'], ['conflict', 'конфликт', 'трение: колкость, спор о мелочи, за которой не мелочь, старая обида, несогласие, которое не уходит'], ['dread', 'тревога', 'тревожный знак: звонок не вовремя, чужой у дома, вещь не на месте, новость, от которой холодеет']];
 
 function M() {
     const cm = A.chatMeta();
@@ -104,7 +108,7 @@ export function dramaState(type = 'normal') {
     const t = targetOf(type);
     const series = heatSeries(t);
     const d = M();
-    const need = (WANT.find(w => w[0] === cfg().want) || WANT[1])[2];
+    const need = (WANT.find(w => w[0] === wantNow()) || WANT[1])[2];
     const c = calm(series);
     const guard = guarded();
     if (hot(series)) return { mode: 'hold', streak: c.n, need, guard, t };
@@ -117,7 +121,10 @@ export function dramaState(type = 'normal') {
 }
 
 const HOLD = '[Драма — держать накал: не сглаживай и не закрывай конфликт за персонажей. Никаких внезапных извинений, «всё хорошо» и примирений на ровном месте; злость, страх, обида и вина живут в теле, словах и паузах, пока их не прожили. Усилить можно — погасить нельзя.]';
-const spark = (n) => `[Драма: ${n > 1 ? `уже ${n} ответов` : 'давно'} тихо — пусть в этом ответе проступит искра: недосказанность, ревнивый взгляд, звонок не вовремя, старая рана, чужая новость, спор о мелочи, за которой не мелочь. Не катастрофа и не твист — трение, которое потом можно раздуть.]`;
+const spark = (n) => {
+    const k = A?.hasChat?.() ? KINDS.find(x => x[0] === M().kind) : null;
+    return `[Драма: ${n > 1 ? `уже ${n} ответов` : 'давно'} тихо — пусть в этом ответе проступит искра: ${k ? k[2] : 'недосказанность, ревнивый взгляд, звонок не вовремя, старая рана, чужая новость, спор о мелочи, за которой не мелочь'}. Не катастрофа и не твист — трение, которое потом можно раздуть.]`;
+};
 
 /** Заметка в конец промпта. consume — генерация пошла: искра израсходована. */
 export function dramaPrompt(type, consume = false) {
@@ -162,7 +169,7 @@ export function dramaSceneHtml() {
     <section class="lf-dr">
         ${series.length ? bars(series) : ''}
         <div class="lf-dr-st">${A.icon('flame')}<span>${esc(status)}</span></div>
-        <div class="lf-chips">${WANT.map(([k, l]) => `<button class="lf-chip${dramaOn() && c.want === k ? ' on' : ''}" data-act="dr-want" data-v="${k}">${l}</button>`).join('')}<button class="lf-chip${dramaOn() ? '' : ' on'}" data-act="dr-want" data-v="off">выкл</button></div>
+        <div class="lf-chips">${WANT.map(([k, l]) => `<button class="lf-chip${dramaOn() && wantNow() === k ? ' on' : ''}" data-act="dr-want" data-v="${k}">${l}</button>`).join('')}<button class="lf-chip${dramaOn() ? '' : ' on'}" data-act="dr-want" data-v="off">выкл</button></div>
         ${dramaOn() ? `<button class="lf-btn ghost${d.hand ? ' on' : ''}" data-act="dr-spark">${A.icon('flame')} ${d.hand ? 'Искра взведена — отменить' : 'Искра в следующий ответ'}</button>` : ''}
         <div class="lf-hint">Драму не гашу никогда: пока горячо — держу накал, долго тихо — подкидываю искру. Нежнятинку, ржаку, близость и «без событий» не трогаю.</div>
     </section>`;
@@ -180,4 +187,30 @@ export function dramaClick(act, el) {
     try { A.updatePrompt?.(); } catch { /* */ }
     A.render?.();
     return true;
+}
+
+// ───────────── Пульт мастера (0.80) ─────────────
+
+/** Что сейчас с накалом — для пульта: уровень, цель (своя на чат или общая), вид, «спокойно». */
+export function dramaPult() {
+    if (!A?.hasChat?.()) return null;
+    const d = M();
+    const series = heatSeries();
+    const lv = dramaLevel(series);
+    const s = dramaOn() ? dramaState() : null;
+    return {
+        level: series.length ? levelWord(lv) : '', want: wantNow(), own: WANT.some(w => w[0] === d.want), kind: d.kind || '', pause: !!d.pause, on: cfg().on !== false,
+        status: !dramaOn() ? (d.pause ? 'спокойно — в этом чате не подкидываю' : 'выключен') : s.mode === 'hold' ? 'держу накал' : s.mode === 'spark' ? 'искра в следующий ответ' : s.guard ? `не трогаю: ${s.guard}` : `тихо ${s.streak} из ${s.need}`,
+        WANT, KINDS,
+    };
+}
+/** Пульт: want (smolder|burn|blaze|'' — как в общих), kind (romance|conflict|dread|''), pause (bool). */
+export function dramaPultSet(k, v, quiet = false) {
+    if (!A?.hasChat?.()) return;
+    const d = M();
+    if (k === 'want') d.want = WANT.some(w => w[0] === v) ? v : '';
+    if (k === 'kind') d.kind = KINDS.some(x => x[0] === v) ? v : '';
+    if (k === 'pause') d.pause = !!v;
+    A.saveMeta();
+    if (!quiet) try { A.updatePrompt?.(); } catch { /* */ }
 }

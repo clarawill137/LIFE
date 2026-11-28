@@ -13,6 +13,7 @@ import { peopleDedupe, peopleDropCards, peopleClaimEra, renderPeople, peopleClic
 import { agendaClick, agendaCfgHtml, agendaUpdate } from './agenda.js';
 import { initMood, MOOD_RULE, normalizeScene, moodPrompt, moodHtml, setMood, cycleIntim, moodNow, moodBrief, setTone, toggleIntimOpt, sceneLabel, cycleBond, setBondTone } from './mood.js';
 import { initModes, MODES_KEY, MODES, modesOn, modesBrief, modesPrompt, modesHtml, toggleMode, armOnce, disarmOnce, syncBody } from './modes.js';
+import { initPult, pultPrompt, pultOnce, pultChron, pultAfterPost, pultHtml, pultClick, pultInput, paintPult, pultChatClick, pultBrief, pultNowHtml, pultTag } from './pult.js';
 import { initTwists, twistPrompt, twistsHtml, twistClick, twistChron, twistAfterPost, armTwist, clearTwist, twistByWord, TWISTS } from './twists.js';
 import { hurtLevel, initHurt, hurtPrompt, hurtChron, hurtAfterPost, hurtSceneHtml, hurtClick } from './hurt.js';
 import { initDays, daysPrompt, daysAfterPost, daysHtml, daysClick, daysBrief, paintDateGuard, shiftDates } from './days.js';
@@ -163,7 +164,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '0.77.0';
+const VERSION = '0.80.0';
 const PROMPT_KEY = 'life_move';
 const WARDROBE_DRAW = '/scripts/extensions/third-party/wardrobe/draw.js';
 
@@ -1006,8 +1007,13 @@ function updateMovePrompt(type, consume = false) {
     // накал — до режимов: «на один ответ» и твист ещё взведены, их видно
     let drama = '';
     try { drama = settings().enabled && hasChat() ? dramaPrompt(type, consume) : ''; } catch (e) { console.warn('[Life] накал', e); }
+    // 0.80: Пульт мастера — первым (стиль → жанр), потом тон (режимы), потом разовое пульта (d20, заказ сцены, ✎ в стиле)
+    let pult = '';
+    try { pult = settings().enabled && hasChat() ? pultPrompt(type, consume) : ''; } catch (e) { console.warn('[Life] пульт', e); }
     let modes = '';
     try { modes = settings().enabled && hasChat() ? modesPrompt(type, consume) : ''; } catch (e) { console.warn('[Life] режимы', e); }
+    if (pult) modes = [pult, modes].filter(Boolean).join('\n');
+    try { const po = settings().enabled && hasChat() ? pultOnce(type, consume) : ''; if (po) modes = [modes, po].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] пульт: разовое', e); }
     try { const tp = settings().enabled && hasChat() ? twistPrompt(type, consume) : ''; if (tp) modes = [modes, tp].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] твист', e); }
     if (drama) modes = [modes, drama].filter(Boolean).join('\n');
     try { const tp = settings().enabled && hasChat() ? tasteOnce(type) : ''; if (tp) modes = [modes, tp].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] вкус', e); }
@@ -2205,6 +2211,13 @@ function openHub(tab) {
     requestAnimationFrame(() => requestAnimationFrame(() => dlg?.classList.add('on')));
 }
 
+/** 0.80: Пульт мастера — Мир → Пульт; after — что сделать, когда хаб открылся (лист поверх). */
+function openPult(after) {
+    ui.worldTab = 'pult';
+    openHub('world');
+    if (typeof after === 'function') setTimeout(() => { try { after(); } catch (e) { console.warn('[Life] пульт', e); } }, 380);
+}
+
 function closeHub() {
     ui.open = false;
     ui.focus = 'last';
@@ -2955,6 +2968,8 @@ function renderWorld() {
         body = (() => { try { return codexHtml(); } catch (e) { console.warn('[Life] свод', e); return `<div class="lf-empty small">${esc(String(e?.message || e))}</div>`; } })();
     } else if (tab === 'arch') {
         body = (() => { try { return archiveHtml(); } catch (e) { console.warn('[Life] архив', e); return `<div class="lf-empty small">${esc(String(e?.message || e))}</div>`; } })();
+    } else if (tab === 'pult') {
+        body = (() => { try { return pultHtml(); } catch (e) { console.warn('[Life] пульт', e); return `<div class="lf-empty small">${esc(String(e?.message || e))}</div>`; } })();
     } else if (tab === 'rules') {
         body = (() => { try { return rulesHtml(); } catch (e) { console.warn('[Life] правила сцены', e); return `<div class="lf-empty small">${esc(String(e?.message || e))}</div>`; } })();
     } else if (tab === 'taste') {
@@ -2971,7 +2986,7 @@ function renderWorld() {
         <div class="lf-hint">Простой скачок — новая глава со строчкой для модели, без прокрутки. Время дальше ведёт Horae.</div>`;
     } else body = renderCfg();
     return `<div class="lf-pagehead"><h1>Память мира</h1><span class="lf-subtitle">${icon('sparkles')} Хроника событий, состояние и течение времени</span></div>
-    ${seg([['days', 'Дни'], ['cal', 'Календарь'], ['events', 'События'], ['rumors', 'СМИ'], ['heroes', 'Герои'], ['fac', 'Фракции'], ['city', 'Город'], ['kin', 'Семья'], ['codex', 'Свод'], ['taste', 'Вкус'], ['rules', 'Правила'], ['arch', 'Архив'], ['gallery', 'Кадры'], ['state', 'Летописец'], ['time', 'Время'], ['cfg', icon('settings')]], tab, 'world-tab').replace('lf-seg', 'lf-seg cfg many')}
+    ${seg([['pult', 'Пульт'], ['days', 'Дни'], ['cal', 'Календарь'], ['events', 'События'], ['rumors', 'СМИ'], ['heroes', 'Герои'], ['fac', 'Фракции'], ['city', 'Город'], ['kin', 'Семья'], ['codex', 'Свод'], ['taste', 'Вкус'], ['rules', 'Правила'], ['arch', 'Архив'], ['gallery', 'Кадры'], ['state', 'Летописец'], ['time', 'Время'], ['cfg', icon('settings')]], tab, 'world-tab').replace('lf-seg', 'lf-seg cfg many')}
     ${body}`;
 }
 
@@ -4410,6 +4425,8 @@ const controlApi = {
     cycleBond: () => cycleBond(),
     setBondTone: (v) => setBondTone(v),
     modesHtml: (tt) => (hasChat() && settings().enabled ? modesHtml(esc, tt) : ''),
+    pultNowHtml: () => (hasChat() && settings().enabled ? pultNowHtml() : ''),
+    openPult: () => openPult(),
     toggleMode: (v) => toggleMode(v),
     armOnce: (v) => { const id = armOnce(v); if (id) clearTwist(); return id; },
     wxLabel: () => wxLabel(), wxLevel: () => wxLevel(), cycleWx: () => cycleWx(),
@@ -4463,7 +4480,9 @@ function sceneBrief(i = -1) {
     try { out.modes = modesBrief(); } catch (e) { console.warn('[Life] сцена: режимы', e); }
     try { Object.assign(out, moodBrief(i)); } catch (e) { console.warn('[Life] сцена: тон', e); }
     try { out.wish = oocFor(i); } catch (e) { console.warn('[Life] сцена: пожелание', e); }
-    out.label = [...out.modes.map(m => `${m.emo} ${m.label}`), out.label].filter(Boolean).join(' · ');
+    try { out.pult = pultBrief(); } catch (e) { console.warn('[Life] сцена: пульт', e); }
+    const pl = out.pult ? [...out.pult.styles.map(x => `◆ ${x.name}`), out.pult.genre ? out.pult.genre.name : ''] : [];
+    out.label = [...pl, ...out.modes.map(m => `${m.emo} ${m.label}`), out.label].filter(Boolean).join(' · ');
     return out;
 }
 
@@ -4551,7 +4570,7 @@ jQuery(async () => {
     extApi.pillExtra = (sel) => annexPill(sel); extApi.pillAct = (id, sel) => annexPillAct(id, sel);
     // 0.67: навигация группами — Сцена · Герои · Мир · История · Всё (nav.js); экраны и их id прежние
     try {
-        initNav({ ...extApi, personNames, moodOf, weatherWord, peopleList, npcImg, chapterCard, chapterCover, focusChapter, openCC, palettes: PALETTES,
+        initNav({ ...extApi, personNames, moodOf, weatherWord, peopleList, npcImg, chapterCard, chapterCover, focusChapter, openCC, pultBrief, palettes: PALETTES,
             // 0.68: тема плиткой прямо из хаба («Всё» → Оформление, «Настройки») — то же, что плитка в Пульте и /life theme
             setPalette: (v) => { const c = settings().cc; if (v === 'off') c.theme = false; else if (PALETTE_NAMES[v]) { c.theme = true; c.palette = v; } else return; saveSettings(); applyTheme(); render(); },
             petsRow: (who) => { let h = ''; try { h = petsRowHtml(who); } catch (e) { console.warn('[Life] питомцы', e); } return h + bridgeEach(m => m.personRow?.(who), 'персонаж').join(''); } });
@@ -4588,6 +4607,12 @@ jQuery(async () => {
     painters.push((el, id) => paintDateGuard(el, id), (el, id) => paintClock(el, id));
     chatClicks.push((act, el) => chronoClick(act, el));
     hubMods.push({ pre: 'clk-', click: chronoClick, label: 'Хронометр' });
+    // 0.80: Пульт мастера
+    try { initPult({ ...extApi, openPult, groupMembers: () => groupMembers?.() || [] }); } catch (e) { console.warn('[Life] пульт', e); }
+    painters.push((el, id) => paintPult(el, id));
+    chatClicks.push((act, el) => pultChatClick(act, el));
+    hubMods.push({ pre: 'pu-', click: pultClick, label: 'Пульт мастера' });
+    hubInputs.push((el) => pultInput(el));
     hubMods.push({ pre: 'vo-', click: voiceClick, label: 'Голос' }, { pre: 'sl-', click: slipClick, label: 'Ляп-фикс' });
     hubInputs.push(slipInput);
     initCal({ ...extApi, horaeAgenda, bridgeEvents });
@@ -4839,6 +4864,11 @@ jQuery(async () => {
             afterPost: (i, j) => stageAfterPost(i, j),
         });
         globalThis.LifeBridge.register({
+            id: 'life-pult',
+            chron: (i) => pultChron(i),
+            afterPost: (i, j) => pultAfterPost(i, j),
+        });
+        globalThis.LifeBridge.register({
             id: 'life-chrono',
             chron: (i) => chronoChron(i),
             afterPost: (i, j) => chronoAfterPost(i, j),
@@ -4884,7 +4914,7 @@ jQuery(async () => {
     initArt({ ...simApi, icon, faceRef, namesInText, artImage: (info) => bridgeEach(m => m.artImage?.(info), 'картинка в карточке')[0] || null });
     // «Вкус» — после ляп-фикса и «не он»: их находки он применяет сам
     try {
-        initTaste({ ...extApi, genActive: () => genActive, modesOn, modeList: () => MODES.map(m => [m[0], `${m[1]} ${m[2]}`]), setMesText, locate, slipAuto, oocAuto });
+        initTaste({ ...extApi, genActive: () => genActive, modesOn, pultTag, modeList: () => MODES.map(m => [m[0], `${m[1]} ${m[2]}`]), setMesText, locate, slipAuto, oocAuto });
         painters.push((el, id) => paintTaste(el, id));
         chatClicks.push((act, el) => tasteClick(act, el));
         hubMods.push({ pre: 'ts-', click: tasteClick, label: 'Вкус' });
