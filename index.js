@@ -31,7 +31,7 @@ import { initVoice, voicePrompt, voiceHtml, voiceRowHtml, voiceClick } from './v
 import { initSlip, slipChron, slipAfterPost, paintSlip, slipClick, slipCfgHtml, slipInput, slipAuto, locate } from './slip.js';
 import { initCal, calPrompt, calChron, calAfterPost, calHtml, calClick, eventsBetween as calBetween, today as calToday, calAdd } from './cal.js';
 import { initSkip, skipHtml, skipClick, skipInput } from './skip.js';
-import { initStage, stagePrompt, stageChron, stageAfterPost, stageHtml, stageClick } from './stage.js';
+import { initStage, stagePrompt, stageChron, stageAfterPost, stageHtml, stageClick, stagePos } from './stage.js';
 import { initWhois, whereAll, whoAtPin, whoisHtml } from './whois.js';
 import { initPush, push as pushBanner } from './push.js';
 import { initGraph, graphHtml, graphClick } from './graph.js';
@@ -54,6 +54,7 @@ import { initMarks, paintMarks, paintMarksBar, marksClick, marksHtml, markToggle
 import { initTrap, syncTrap, trapHtml, trapClick } from './trap.js';
 import { initMapx, mapxChron, mapxAfterPost, mapxPrompt, mapxCardHtml, mapxClick, mapxInput, threatDot, placeHits, placePop } from './mapx.js';
 import { initEpisodes, paintEpisode, episodeClick } from './episodes.js';
+import { initDomlink, domOn, domAnchor, domSync, domPickHome, domImg, domSetImg, domItemsAt, domInHome, domPlaceBtn, domRoomHtml, domMapOpen, domClick } from './domlink.js';
 import { initLore, coreRefresh, loreFor, cardText } from './lore.js';
 import { initSeed, seedApply } from './seed.js';
 import { makeChronMemory } from './memory.js';
@@ -169,7 +170,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '0.85.0';
+const VERSION = '0.86.0';
 const PROMPT_KEY = 'life_move';
 const WARDROBE_DRAW = '/scripts/extensions/third-party/wardrobe/draw.js';
 
@@ -535,7 +536,10 @@ function placeIcon(loc) { return iconName(getPlace(loc)?.icon || guessPlaceIcon(
 function placeCover(loc) {
     const parts = locParts(loc);
     for (let n = parts.length; n > 0; n--) {
-        const p = getPlace(parts.slice(0, n).join('·'));
+        const sub = parts.slice(0, n).join('·');
+        // 0.86: комната Дома — картинка одна, у Дома
+        try { const d = domImg(placeKey(sub)); if (d) return d; } catch { /* */ }
+        const p = getPlace(sub);
         if (p?.img) return p.img;
     }
     return '';
@@ -2447,7 +2451,7 @@ function placeCardHtml(loc, { inline = false } = {}) {
             ${here ? `<div class="lf-here">${icon('target')} Вы здесь</div>` : `<button class="lf-btn primary serif go" data-act="travel" data-loc="${esc(loc)}">Отправиться ${icon('right')}</button>`}
             <div class="lf-pc-foot">
                 ${!here ? `<span>${icon(car ? 'car' : 'walk')} ${car ? `На машине · ${esc(cut(car, 22))}` : 'Пешком'}</span>` : ''}
-                ${inside ? `<button class="lf-link" data-act="inside" data-key="${esc(key)}">${icon('door')} Внутри</button>` : ''}
+                ${(() => { let d = ''; try { d = domPlaceBtn(key); } catch (e) { console.warn('[Life] Дом: кнопка', e); } return d || (inside ? `<button class="lf-link" data-act="inside" data-key="${esc(key)}">${icon('door')} Внутри</button>` : ''); })()}
                 ${roomButton(key)}
                 <button class="lf-link" data-act="place-menu" data-loc="${esc(loc)}">${icon('more')}</button>
             </div>
@@ -2471,6 +2475,7 @@ function renderAtlas() {
 }
 
 function renderMap() {
+    try { domSync(); } catch (e) { console.warn('[Life] Дом: комнаты', e); }
     if (ui.atlas) return renderAtlas();
     if (ui.room) return renderRoom(ui.room);
     const s = settings();
@@ -2523,8 +2528,11 @@ function renderMap() {
     }
     let homeKey = '';
     try { homeKey = dhHomeKey(); } catch { /* */ }
+    // 0.86: «Дом» отвечает за то, что внутри дома — чип открывает его; без Дома — разрез Life, как было
+    let toDom = false;
+    try { toDom = domOn() && !!domAnchor(); } catch { /* */ }
     const regs = !level ? `<div class="lf-chips">
-        ${homeKey ? `<button class="lf-chip" data-act="map-home" data-key="${esc(homeKey)}">${icon('home')} Дом</button>` : ''}
+        ${homeKey ? `<button class="lf-chip" data-act="${toDom ? 'dom-open' : 'map-home'}" data-key="${esc(homeKey)}" data-room="">${icon('home')} Дом</button>` : ''}
         <button class="lf-chip" data-act="atlas">${icon('layers')} Атлас</button>
         <button class="lf-chip" data-act="mx-arch">🗂 Архив мест</button>
         ${regionsNow().map(r => `<button class="lf-chip${r.id === region?.id ? ' on' : ''}" data-act="region" data-id="${esc(r.id)}">${esc(r.name)}${r.needsMap ? ' •' : ''}</button>`).join('')}
@@ -3058,6 +3066,7 @@ function renderCfg() {
         ${sw('showFab', 'Плавающая кнопка со свечой')}
         ${sw('tidyEnt', 'Чинить &amp;quot; &amp;lt; &amp;gt; в ответах (бывает у Opus: плашки показываются кодом)')}
         ${sw('on', 'Эпизоды и переходы над главами (карточка «Эпизод N» и «три часа спустя»)', s.episodes || (s.episodes = { on: true }), 'episodes.on')}
+        ${sw('on', 'Связать карту с Домом: дом эпохи и комнаты — из Дома, «Дом» и «Внутри» открывают Дом', s.domlink || (s.domlink = { on: true }), 'domlink.on')}
         ${(() => { try { return trapHtml(); } catch (e) { console.warn('[Life] ловушка', e); return ''; } })()}
         <div class="lf-field"><label>Новая глава, когда меняется</label>
             <select data-set="chapterBy"><option value="top" ${s.chapterBy !== 'full' ? 'selected' : ''}>место целиком (квартира → бар)</option><option value="full" ${s.chapterBy === 'full' ? 'selected' : ''}>даже комната (кухня → спальня)</option></select></div>
@@ -4526,6 +4535,8 @@ const simApi = {
     mindHtml: (who) => mindHtml(who),
     skipFlare: (who, w) => stonesOwns(who, w),
     emptyMeta,
+    // 0.86: дом эпохи и комнаты — из Дома (domlink.js)
+    domPickHome: (g) => domPickHome(g), domImg: (k) => domImg(k), domSetImg: (k, src) => domSetImg(k, src), domRoomHtml: (k) => domRoomHtml(k),
 };
 
 /** Персонаж → Жизнь → Психика: триггеры, память, привычки, Камни, голос. */
@@ -4590,7 +4601,10 @@ globalThis.LifeBridge = {
         hash, plainText,
         // 0.68.5 — какая сцена у поста i (для Реплик): режимы пульта, тон, секс и близость с оттенком, пожелание к ответу
         scene: (i = -1) => sceneBrief(i),
-        rekeyMessage: (i, oldMes) => { try { tasteSnap(i); } catch { /* */ } return rekeyChron(i, oldMes); } },
+        rekeyMessage: (i, oldMes) => { try { tasteSnap(i); } catch { /* */ } return rekeyChron(i, oldMes); },
+        // 0.86 — для Дома: кто где стоит (Мизансцена) и карта: открыть комнату или дом, место Horae — про дом?
+        stagePos: (name) => { try { return stagePos(name); } catch { return null; } },
+        map: { open: (room) => domMapOpen(room), inHome: (loc) => domInHome(loc) } },
     register(mod) {
         if (!mod?.id || bridgeMods.some(x => x.id === mod.id)) return false;
         bridgeMods.push(mod);
@@ -4754,9 +4768,14 @@ jQuery(async () => {
         painters.push((el, id) => paintEpisode(el, id));
         chatClicks.push((act, el) => episodeClick(act, el));
     } catch (e) { console.warn('[Life] эпизоды', e); }
+    // 0.86: Дом ↔ карта (domlink.js): дом эпохи и комнаты — из Дома, «Дом» и «Внутри» открывают Дом
+    try {
+        initDomlink({ ...extApi, homeLoc: () => simHomeLoc(), openHub, ui });
+        hubMods.push({ pre: 'dom-', click: domClick, label: 'Дом' });
+    } catch (e) { console.warn('[Life] Дом', e); }
     // 0.84: карта по мотивам BB Interactive Map (mapx.js): проходы, угроза, поля места, архив, упоминания
     try {
-        initMapx({ ...extApi, placeKey, getPlace, placeName, knownLocations, locLeaf, locTop, chaptersAt, placeDesc });
+        initMapx({ ...extApi, placeKey, getPlace, placeName, knownLocations, locLeaf, locTop, chaptersAt, placeDesc, domItemsAt: (l) => domItemsAt(l) });
         hubMods.push({ pre: 'mx-', click: mapxClick, label: 'Карта' });
         hubInputs.push((el) => mapxInput(el));
     } catch (e) { console.warn('[Life] карта', e); }

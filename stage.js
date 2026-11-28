@@ -210,5 +210,15 @@ export async function stageClick(act, el) {
     return false;
 }
 
+/** 0.86 — для Дома (кукольный домик): где человек в сцене — { at, pose: stand|sit|lie|…, near, key } или null. */
+export function stagePos(name) {
+    if (!A?.hasChat?.() || !stageOn()) return null;
+    const s = stageNow();
+    const k = Object.keys(s.at).find(n => A.sameName(n, name));
+    if (!k) return null;
+    const p = s.at[k];
+    return { at: String(p.at || ''), pose: POSES[p.pose] ? p.pose : 'stand', near: String(p.near || ''), key: s.key };
+}
+
 /** Для «Кто где» и других: где и как человек в сцене сейчас. */
 export function stageOf(name) { const s = stageNow(); const k = Object.keys(s.at).find(n => A.sameName(n, name)); return k ? { ...s.at[k], pose: POSES[s.at[k].pose] || '' } : null; }

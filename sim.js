@@ -249,7 +249,10 @@ export function homeLoc() {
     if (era && c.homes?.[era]) return c.homes[era];
     if (c.home && (!era || inEra(A.settings().places?.[A.placeKey(c.home)]))) return c.home;
     const pl = Object.values(A.settings().places || {}).filter(inEra).find(p => !String(p.name).includes('·') && (p.icon === 'home' || /квартир|дом(?![а-яёa-z0-9])|апартамент|пентхаус/i.test(p.name)));
-    return pl ? (pl.raw || pl.name) : '';
+    const guess = pl ? (pl.raw || pl.name) : '';
+    // 0.86: дом эпохи — из Дома (расширение «Дом»): похожее место из истории или имя его дома; без Дома — как было
+    try { const d = A.domPickHome?.(guess); if (d) return d; } catch (e) { console.warn('[Life] Дом: дом эпохи', e); }
+    return guess;
 }
 
 function arm(x, i, manual = false) {
@@ -1017,7 +1020,9 @@ export function renderRoom(key) {
     const raw = p?.raw || p?.name || A.knownLocations().get(key) || key;
     const st = A.worldState();
     const here = A.placeKey(st.scene?.location || '') === key || A.placeKey(st.scene?.location || '').startsWith(key + '·');
-    const img = p?.imgNow?.src || p?.img || A.placeCover(raw);
+    let dimg = '';
+    try { dimg = A.domImg?.(key) || ''; } catch { /* */ }
+    const img = dimg || p?.imgNow?.src || p?.img || A.placeCover(raw);
     const traces = tracesAt(key);
     const depth = key.split('·').length + 1;
     const rooms = [...A.knownLocations()].filter(([k]) => k.startsWith(key + '·') && k.split('·').length === depth);
@@ -1027,7 +1032,7 @@ export function renderRoom(key) {
     const present = here ? (st.scene?.characters_present || []).map(A.canonName).filter(n => !A.isOwn || A.isOwn(n)) : [];
     const pets = M().pets.filter(x => x.home && (topKey(x.home) === key || A.placeKey(x.home) === key));
     const sig = traces.map(t => t.t).join('|');
-    const stale = traces.length && p?.img && p?.imgNow?.sig !== sig;
+    const stale = traces.length && (p?.img || dimg) && p?.imgNow?.sig !== sig;
     const parent = key.includes('·') ? key.split('·').slice(0, -1).join('·') : '';
     const pins = traces.filter(t => t.x != null);
     const trRow = (t) => `<div class="lf-trace k-${esc(t.k)}${t.fresh ? ' fresh' : ''}">
@@ -1054,6 +1059,7 @@ export function renderRoom(key) {
     ${traces.length ? traces.slice().reverse().map(trRow).join('') : ''}
     ${items.map(([n, it]) => `<div class="lf-trace k-item"><span class="lf-trace-ic emoji">${esc(it.icon || '✦')}</span><span class="lf-trace-t">${esc(n)}<small>${esc(it.location)}</small></span></div>`).join('')}
     ${!traces.length && !items.length ? '<div class="lf-empty small">Пока пусто. Летописец оставит тут следы сцен: бокалы, записки, чью-то футболку.</div>' : ''}
+    ${(() => { try { return A.domRoomHtml?.(key) || ''; } catch (e) { console.warn('[Life] Дом: комната', e); return ''; } })()}
     ${rooms.length || siblings.length ? `${A.sec(rooms.length ? 'Комнаты' : 'Соседние комнаты')}<div class="lf-chips wrap">${(rooms.length ? rooms : siblings).map(([k, r]) => { const n = tracesUnder(r).filter(([kk]) => kk === k || kk.startsWith(k + '·')).reduce((a, [, arr]) => a + arr.length, 0); return `<button class="lf-chip" data-act="sim-room" data-key="${esc(k)}">${icon(A.placeIcon(r))} ${esc(A.locLeaf(r))}${n ? ` <i class="lf-cnt">${n}</i>` : ''}</button>`; }).join('')}</div>` : ''}
     <div class="lf-actions">
         ${here ? `<span class="lf-here">${icon('target')} Вы здесь</span>` : `<button class="lf-btn primary serif" data-act="travel" data-loc="${esc(raw)}">Отправиться ${icon('right')}</button>`}
@@ -1067,7 +1073,9 @@ async function drawRoom(key) {
     const raw = p.raw || p.name;
     const traces = tracesAt(key);
     const what = traces.map(t => t.t).join('; ');
-    const base = p.img || A.placeCover(raw);
+    let dimg = '';
+    try { dimg = A.domImg?.(key) || ''; } catch { /* */ }
+    const base = dimg || p.img || A.placeCover(raw);
     if (base) {
         const ref = await A.refData(base);
         const src = await A.drawPicture(`The SAME room as in the reference image: same composition, camera angle, furniture and light.${what ? ` Now visible in it: ${what}.` : ''} Style: ${A.style()}. No people, no text.`, { aspect: '16:9', refs: [ref], prefix: 'life_room' });
@@ -1077,6 +1085,8 @@ async function drawRoom(key) {
         p.img = await A.drawPicture(`Interior of ${A.locParts(raw).join(', ')}, lived-in, atmospheric.${what ? ` Visible: ${what}.` : ''} Style: ${A.style()}. Wide cinematic composition, no people, no text.`, { aspect: '16:9', prefix: 'life_room' });
         p.imgNow = { src: p.img, sig: traces.map(t => t.t).join('|') };
     }
+    // 0.86: комната Дома — картинка одна, новая уходит и в Дом
+    try { await A.domSetImg?.(key, p.imgNow.src); } catch (e) { console.warn('[Life] Дом: картинка', e); }
     A.saveSettings();
 }
 

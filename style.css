@@ -5182,3 +5182,10 @@ html.lf-trap-quiet body [data-lf-trap], html.lf-trap-drag body [data-lf-trap], h
 .mes .lf-ep-card small { font: 600 10px/1 -apple-system, sans-serif; letter-spacing: .28em; text-transform: uppercase; color: var(--lf-rose2, #e8a0b4); }
 .mes .lf-ep-card b { font: 500 17px/1.25 'Playfair Display', Georgia, serif; text-align: center; }
 .mes .lf-ep-card span { font-size: 11.5px; color: var(--lf-dim, #b3a6a9); text-align: center; }
+
+/* 0.86: «Осмотреть» комнату Дома — что там стоит у Дома */
+#lf-app .lf-dom-things { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; margin: 6px 0 4px; }
+#lf-app .lf-dom-thing { display: flex; flex-direction: column; align-items: stretch; gap: 3px; padding: 6px; border-radius: 12px; border: 1px solid var(--lf-line, rgba(255,255,255,.08)); background: var(--lf-panel2, rgba(255,255,255,.03)); color: inherit; text-align: left; font: inherit; cursor: pointer; }
+#lf-app .lf-dom-thing img, #lf-app .lf-dom-thing > span { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 9px; background: rgba(255,255,255,.04); display: grid; place-items: center; }
+#lf-app .lf-dom-thing b { font-size: 12px; font-weight: 600; line-height: 1.25; }
+#lf-app .lf-dom-thing small { font-size: 10.5px; opacity: .65; line-height: 1.2; }

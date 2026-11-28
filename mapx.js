@@ -189,7 +189,11 @@ export function threatDot(loc) {
 function itemsHere(loc) {
     const items = A.worldState()?.items || {};
     const key = A.placeKey(loc), leaf = A.norm(A.locLeaf(loc));
-    return Object.entries(items).filter(([, it]) => { const l = String(it?.location || ''); if (!l) return false; const k = A.placeKey(l); return k === key || k.startsWith(`${key}·`) || A.norm(A.locLeaf(l)) === leaf; }).map(([n]) => n).slice(0, 8);
+    const own = Object.entries(items).filter(([, it]) => { const l = String(it?.location || ''); if (!l) return false; const k = A.placeKey(l); return k === key || k.startsWith(`${key}·`) || A.norm(A.locLeaf(l)) === leaf; }).map(([n]) => n);
+    // 0.86: вещи Дома в его комнате — тоже здесь
+    let dom = [];
+    try { dom = (A.domItemsAt?.(loc) || []).filter(n => !own.some(o => A.norm(o) === A.norm(n))).map(n => `🏠 ${n}`); } catch { /* */ }
+    return [...own, ...dom].slice(0, 8);
 }
 
 export function mapxCardHtml(loc, { inline = false } = {}) {
