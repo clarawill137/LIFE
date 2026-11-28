@@ -53,6 +53,7 @@ import { initFix, paintFix, fixTap, fixClick, rewriteFor, noteOnce, noteGenEnd, 
 import { initMarks, paintMarks, paintMarksBar, marksClick, marksHtml, markToggle, markOn as markOnPost } from './marks.js';
 import { initTrap, syncTrap, trapHtml, trapClick } from './trap.js';
 import { initMapx, mapxChron, mapxAfterPost, mapxPrompt, mapxCardHtml, mapxClick, mapxInput, threatDot, placeHits, placePop } from './mapx.js';
+import { initEpisodes, paintEpisode, episodeClick } from './episodes.js';
 import { initLore, coreRefresh, loreFor, cardText } from './lore.js';
 import { initSeed, seedApply } from './seed.js';
 import { makeChronMemory } from './memory.js';
@@ -168,7 +169,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '0.84.0';
+const VERSION = '0.85.0';
 const PROMPT_KEY = 'life_move';
 const WARDROBE_DRAW = '/scripts/extensions/third-party/wardrobe/draw.js';
 
@@ -3056,6 +3057,7 @@ function renderCfg() {
             <select data-set="chatMarks"><option value="off" ${s.chatMarks !== 'thin' ? 'selected' : ''}>никак — сплошной чат, главы только здесь</option><option value="thin" ${s.chatMarks === 'thin' ? 'selected' : ''}>тонкая строчка, где сменилось место</option></select></div>
         ${sw('showFab', 'Плавающая кнопка со свечой')}
         ${sw('tidyEnt', 'Чинить &amp;quot; &amp;lt; &amp;gt; в ответах (бывает у Opus: плашки показываются кодом)')}
+        ${sw('on', 'Эпизоды и переходы над главами (карточка «Эпизод N» и «три часа спустя»)', s.episodes || (s.episodes = { on: true }), 'episodes.on')}
         ${(() => { try { return trapHtml(); } catch (e) { console.warn('[Life] ловушка', e); return ''; } })()}
         <div class="lf-field"><label>Новая глава, когда меняется</label>
             <select data-set="chapterBy"><option value="top" ${s.chapterBy !== 'full' ? 'selected' : ''}>место целиком (квартира → бар)</option><option value="full" ${s.chapterBy === 'full' ? 'selected' : ''}>даже комната (кухня → спальня)</option></select></div>
@@ -4746,6 +4748,12 @@ jQuery(async () => {
     } catch (e) { console.warn('[Life] закладки', e); }
     // 0.82: ловушка плавающих кнопок (trap.js)
     try { initTrap(extApi); hubMods.push({ pre: 'tp-', click: trapClick, label: 'Ловушка кнопок' }); syncTrap(1800); } catch (e) { console.warn('[Life] ловушка', e); }
+    // 0.85: эпизоды и переходы над главами (episodes.js) — доп-UI, текст постов не трогается
+    try {
+        initEpisodes({ ...extApi, chapters: () => chapters(), placeName, locTop, placeKey, openDays: () => { ui.worldTab = 'days'; openHub('world'); } });
+        painters.push((el, id) => paintEpisode(el, id));
+        chatClicks.push((act, el) => episodeClick(act, el));
+    } catch (e) { console.warn('[Life] эпизоды', e); }
     // 0.84: карта по мотивам BB Interactive Map (mapx.js): проходы, угроза, поля места, архив, упоминания
     try {
         initMapx({ ...extApi, placeKey, getPlace, placeName, knownLocations, locLeaf, locTop, chaptersAt, placeDesc });
