@@ -156,9 +156,12 @@ function addThought(who, t, i, src = 'ai', w = 2) {
     if (!t || x.thoughts.some(y => y.status !== 'gone' && similar(y.t, t))) return null;
     const y = { id: ++x.seq, t: t.slice(0, 180), w, mes: i, src, status: 'on', shared: null };
     x.thoughts.push(y);
+    // 0.80.1: «давит сильно» (три точки) не вытесняется никогда — уходит, только когда снимешь; лёгкое тускнеет,
+    // но не стирается (раньше 9-я мысль выталкивала старую, а через 40 записей её не было вовсе)
     const on = x.thoughts.filter(z => z.status === 'on');
-    while (on.length > 8) { const z = on.sort((a, b) => a.w - b.w || a.mes - b.mes).shift(); z.status = 'gone'; }
-    if (x.thoughts.length > 40) x.thoughts = x.thoughts.filter(z => z.status === 'on').slice(-40);
+    const soft = on.filter(z => (z.w || 0) < 3).sort((a, b) => a.w - b.w || a.mes - b.mes);
+    for (let over = on.length - 10; over > 0 && soft.length; over--) soft.shift().status = 'gone';
+    if (x.thoughts.length > 160) { const gone = x.thoughts.filter(z => z.status !== 'on'); const cut = new Set(gone.slice(0, x.thoughts.length - 160)); x.thoughts = x.thoughts.filter(z => !cut.has(z)); }
     return y;
 }
 
@@ -168,9 +171,10 @@ function addWant(who, t, wth, i, src = 'ai') {
     if (!t || x.wants.some(y => y.status === 'on' && similar(y.t, t))) return null;
     const y = { id: ++x.seq, t: t.slice(0, 180), with: String(wth || '').trim().slice(0, 40), mes: i, src, status: 'on', voiced: null };
     x.wants.push(y);
+    // 0.80.1: желание уходит, когда сбылось (Летописец: done) или ты его сняла; лишнее по счёту — только тускнеет
     const on = x.wants.filter(z => z.status === 'on');
-    while (on.length > 6) on.shift().status = 'gone';
-    if (x.wants.length > 30) x.wants = x.wants.filter(z => z.status !== 'gone').slice(-30);
+    for (let over = on.length - 8; over > 0; over--) on.shift().status = 'gone';
+    if (x.wants.length > 120) { const gone = x.wants.filter(z => z.status !== 'on'); const cut = new Set(gone.slice(0, x.wants.length - 120)); x.wants = x.wants.filter(z => !cut.has(z)); }
     return y;
 }
 
@@ -376,8 +380,11 @@ export function innerBrief(who) {
     if (p.hobbies.length) bits.push(`увлечения: ${p.hobbies.join(', ')}`);
     const wa = x.wants.filter(w => w.status === 'on').map(w => w.t);
     if (wa.length) bits.push(`хочет сам: ${wa.slice(-4).join('; ')}`);
-    const th = x.thoughts.filter(t => t.status === 'on').map(t => t.t);
-    if (th.length) bits.push(`на уме: ${th.slice(-3).join('; ')}`);
+    // 0.80.1: «давит сильно» — всегда в заметке, остальное — последние три
+    const onT = x.thoughts.filter(t => t.status === 'on');
+    const heavyT = onT.filter(t => (t.w || 0) >= 3);
+    const th = [...heavyT, ...onT.filter(t => (t.w || 0) < 3).slice(-Math.max(1, 3 - heavyT.length))].map(t => t.t);
+    if (th.length) bits.push(`на уме: ${th.slice(0, 6).join('; ')}`);
     if (p.romance.level !== 'off') bits.push(`ухаживает за ${short(userName())} ${g(p.fem, 'сам', 'сама')}: ${p.romance.style || 'по-своему'}`);
     if (p.turnons.length) bits.push(`сексуально заводит: ${p.turnons.join(', ')}`);
     return bits.join('. ');

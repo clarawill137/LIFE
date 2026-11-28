@@ -318,7 +318,7 @@ function addTrace(loc, tr, i) {
     if (arr.some(t => A.norm(t.t) === A.norm(tr.t))) return null;
     const t = { id: A.uid(), t: tr.t, k: tr.k || 'trace', mes: i, fresh: true, loc, by: tr.by || '', off: !!tr.off };
     arr.push(t);
-    if (arr.length > 24) arr.splice(0, arr.length - 24);
+    if (arr.length > 120) arr.splice(0, arr.length - 120);   // 0.80.1: было 24 — следы места терялись
     return t;
 }
 
@@ -523,7 +523,7 @@ function applyPets(list, i) {
         if (e.hurt) { setNeed(p, 'health', needOf(p, 'health', now) - 35, now); p.hurt = e.hurt; p.moments.push({ t: e.hurt, mes: i, bad: true }); }
         if (e.with) { const w = A.canonName(e.with); if (w) p.fav[w] = (p.fav[w] || 0) + 1; }
         if (e.moment) p.moments.push({ t: e.moment, mes: i, with: e.with ? A.canonName(e.with) : '' });
-        if (p.moments.length > 40) p.moments.splice(0, p.moments.length - 40);
+        if (p.moments.length > 200) p.moments.splice(0, p.moments.length - 200);   // 0.80.1: было 40
     }
 }
 

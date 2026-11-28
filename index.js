@@ -164,7 +164,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '0.80.0';
+const VERSION = '0.80.1';
 const PROMPT_KEY = 'life_move';
 const WARDROBE_DRAW = '/scripts/extensions/third-party/wardrobe/draw.js';
 
@@ -2898,6 +2898,14 @@ async function runAutopay() {
 function renderWorld() {
     const st = worldState();
     const tab = ui.worldTab;
+    // 0.80.1: Режиссёр = Пульт мастера — своя страница (раньше вставал под «Памятью мира» и его не находили)
+    if (tab === 'pult') {
+        let pb = '';
+        try { pb = pultHtml(); } catch (e) { console.warn('[Life] пульт', e); pb = `<div class="lf-empty small">${esc(String(e?.message || e))}</div>`; }
+        return `<div class="lf-pagehead"><h1>Режиссёр</h1><span class="lf-subtitle">${icon('sliders')} Пульт мастера: стиль, жанр, тон, напряжение, драма, d20</span></div>
+        <button class="lf-btn full" data-act="director-atmo">${icon('scene')} Атмосфера и кадры — время, погода, музыка, радио, стиль кадров, кат-сцены</button>
+        ${pb}`;
+    }
     let body = '';
     if (tab === 'days') {
         body = (() => { try { return daysHtml() + (() => { try { return sagaHtml(); } catch (e) { console.warn('[Life] хроника', e); return ''; } })() + recapCfgHtml(); } catch (e) { console.warn('[Life] дни', e); return ''; } })();
@@ -2986,7 +2994,7 @@ function renderWorld() {
         <div class="lf-hint">Простой скачок — новая глава со строчкой для модели, без прокрутки. Время дальше ведёт Horae.</div>`;
     } else body = renderCfg();
     return `<div class="lf-pagehead"><h1>Память мира</h1><span class="lf-subtitle">${icon('sparkles')} Хроника событий, состояние и течение времени</span></div>
-    ${seg([['pult', 'Пульт'], ['days', 'Дни'], ['cal', 'Календарь'], ['events', 'События'], ['rumors', 'СМИ'], ['heroes', 'Герои'], ['fac', 'Фракции'], ['city', 'Город'], ['kin', 'Семья'], ['codex', 'Свод'], ['taste', 'Вкус'], ['rules', 'Правила'], ['arch', 'Архив'], ['gallery', 'Кадры'], ['state', 'Летописец'], ['time', 'Время'], ['cfg', icon('settings')]], tab, 'world-tab').replace('lf-seg', 'lf-seg cfg many')}
+    ${seg([['days', 'Дни'], ['cal', 'Календарь'], ['events', 'События'], ['rumors', 'СМИ'], ['heroes', 'Герои'], ['fac', 'Фракции'], ['city', 'Город'], ['kin', 'Семья'], ['codex', 'Свод'], ['taste', 'Вкус'], ['rules', 'Правила'], ['arch', 'Архив'], ['gallery', 'Кадры'], ['state', 'Летописец'], ['time', 'Время'], ['cfg', icon('settings')]], tab, 'world-tab').replace('lf-seg', 'lf-seg cfg many')}
     ${body}`;
 }
 
@@ -3189,7 +3197,7 @@ function directorSheet() {
     const playing = Music.now();
     const cs = cuts().slice(-6).reverse();
     const busyCut = cutBusy ? `<div class="lf-progress"><span>${icon('image')} ${esc(cutBusy)}</span><i><b style="width:${Math.round((cutStep / 4) * 100)}%"></b></i></div>` : '';
-    openSheet(`${icon('scene')} Режиссёр сцены`, `
+    openSheet(`${icon('scene')} Атмосфера и кадры`, `
         <div class="lf-field"><label>${icon('moon')} Время</label>${opt('time', ['Утро', 'День', 'Вечер', 'Ночь', 'Рассвет'])}</div>
         <div class="lf-field"><label>${icon('rain')} Погода</label>${opt('weather', ['Ясно', 'Дождь', 'Снег', 'Туман', 'Гроза', 'Метель'])}</div>
         <div class="lf-field"><label>Тон</label>${opt('tone', ['Тихое напряжение', 'Нежность', 'Ссора', 'Юмор', 'Тревога', 'Страсть', 'Горе'])}</div>
@@ -3710,7 +3718,8 @@ async function onClick(ev) {
             toast('success', `Глава «${esc(title || placeName(l) || 'новая')}» началась — пиши пост`);
             break;
         }
-        case 'director': directorSheet(); break;
+        case 'director': openPult(); break;
+        case 'director-atmo': directorSheet(); break;
         case 'bill-add': billSheet(); break;
         case 'fill-bill': { const i = box?.querySelector('[data-in="bname"]'); if (i) i.value = el.dataset.text; break; }
         case 'bill-save': {

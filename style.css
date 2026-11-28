@@ -4915,3 +4915,8 @@ body.lf-alarm-on #chat { padding-top: 28px !important; }
 .lf-tw-who { flex-wrap: wrap; margin-top: 6px; }
 .lf-tw-who small { padding: 7px 8px 7px 11px; color: var(--lf-dim); font-size: 12px; }
 .cc-chip.lf-pult-now, .cc-chip.lf-tone-more { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 0.80.1: «висит, пока не разберутся» — 📌 и ✓ у знания */
+.lf-kw-t button.on { color: var(--lf-rose2); }
+.lf-kw-w span.all { margin-left: auto; padding: 4px 10px; border-radius: 999px; border: 1px solid rgba(var(--lf-rose-rgb), .45); color: var(--lf-text2); font-size: 11.5px; }
+.lf-kws.done .lf-kw-f { opacity: .55; }

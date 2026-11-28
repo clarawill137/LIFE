@@ -230,7 +230,7 @@ export function peopleAfterPost(i, res) {
             if (r.fact) {
                 const arr2 = cm.facts[x.id] || (cm.facts[x.id] = []);
                 if (!arr2.some(f => A.norm(f.t) === A.norm(r.fact))) arr2.push({ t: r.fact, mes: i });
-                if (arr2.length > 30) arr2.splice(0, arr2.length - 30);
+                if (arr2.length > 200) arr2.splice(0, arr2.length - 200);   // 0.80.1: было 30 — старое о человеке терялось
             }
             if (r.status && STATUS.some(s => s[0] === r.status)) cm.status[x.id] = { v: r.status, mes: i };
             continue;
