@@ -582,13 +582,20 @@ export function paintKodeks(el, id) {
     const chat = A.chatArr();
     const m = chat[id];
     if (!kodeksOn() || !cfg().margins || !m || m.is_user || m.is_system || id < chat.length - 30) { old?.remove(); return; }
-    if (!IDX.list.length) { if (!loading && Date.now() - IDX.tried > 60000) kodeksLoad().then(() => A.paintSoon?.()).catch(() => null); old?.remove(); return; }
-    const hits = marginHits(m);
-    if (!hits.length) { old?.remove(); return; }
+    if (!IDX.list.length && !loading && Date.now() - IDX.tried > 60000) kodeksLoad().then(() => A.paintSoon?.()).catch(() => null);
+    const hits = IDX.list.length ? marginHits(m) : [];
+    // 0.84: места в той же полоске (карта Life: название и другие имена места)
+    let ph = [];
+    try { ph = A.placeHits?.(m) || []; } catch { /* */ }
+    const pkeys = new Set(hits.map(h => A.norm(h.title.replace(/^[★◇\s]+/, '').split(/\s[—–-]\s|[:(/|]/)[0])));
+    ph = ph.filter(p => !pkeys.has(A.norm(A.cut(String(p.name).split('·').pop().trim(), 40))));
+    if (!hits.length && !ph.length) { old?.remove(); return; }
     const open = opened.get(id);
     const x = open ? hits.find(h => h.key === open) : null;
-    const html = `<div class="lf-kx-m lf-own">${hits.map(h => `<button class="${h.key === open ? 'on' : ''}" data-act="kx-m" data-k="${esc(h.key)}" data-mes="${id}">${icon((SECS.find(s => s[0] === h.sec) || SECS[9])[2])}${esc(A.cut(h.title.replace(/^[★◇\s]+/, '').split(/\s[—–-]\s|[:(/|]/)[0], 28))}</button>`).join('')}
-        ${x ? `<div class="lf-kx-pop"><b>${esc(x.title.replace(/^[★◇\s]+/, ''))}</b><span>${esc(firstSent(x.text, 260))}</span><button data-act="kx-go" data-k="${esc(x.key)}">статья →</button></div>` : ''}</div>`;
+    const pl = open && String(open).startsWith('pl:') ? (() => { try { return A.placePop?.(String(open).slice(3)); } catch { return null; } })() : null;
+    const html = `<div class="lf-kx-m lf-own">${hits.map(h => `<button class="${h.key === open ? 'on' : ''}" data-act="kx-m" data-k="${esc(h.key)}" data-mes="${id}">${icon((SECS.find(s => s[0] === h.sec) || SECS[9])[2])}${esc(A.cut(h.title.replace(/^[★◇\s]+/, '').split(/\s[—–-]\s|[:(/|]/)[0], 28))}</button>`).join('')}${ph.map(p => `<button class="${`pl:${p.key}` === open ? 'on' : ''}" data-act="kx-m" data-k="pl:${esc(p.key)}" data-mes="${id}">${icon('pin')}${esc(A.cut(String(p.name).split('·').pop().trim(), 28))}</button>`).join('')}
+        ${x ? `<div class="lf-kx-pop"><b>${esc(x.title.replace(/^[★◇\s]+/, ''))}</b><span>${esc(firstSent(x.text, 260))}</span><button data-act="kx-go" data-k="${esc(x.key)}">статья →</button></div>` : ''}
+        ${pl ? `<div class="lf-kx-pop"><b>${esc(pl.title)}</b><span>${esc(pl.line)}</span><button data-act="kx-plgo" data-loc="${esc(pl.raw)}">на карте →</button></div>` : ''}</div>`;
     const sig = String(A.hash(html));
     if (old && old.dataset.sig === sig) return;
     old?.remove();
@@ -601,8 +608,9 @@ export function paintKodeks(el, id) {
     if (anchor) anchor.after(node); else host.append(node);
 }
 export function kodeksChatClick(act, el) {
-    if (act !== 'kx-m' && act !== 'kx-go') return false;
+    if (act !== 'kx-m' && act !== 'kx-go' && act !== 'kx-plgo') return false;
     if (act === 'kx-go') { A.openKodeks?.(el.dataset.k); return true; }
+    if (act === 'kx-plgo') { A.openPlace?.(el.dataset.loc); return true; }
     const id = Number(el.dataset.mes);
     if (opened.get(id) === el.dataset.k) opened.delete(id); else opened.set(id, el.dataset.k);
     const box = el.closest('.mes');

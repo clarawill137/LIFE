@@ -6,6 +6,7 @@
 // герои в деле, Хеди сама, масштаб против них. Модель знает, что творится в мире и что правда (персонажи — нет),
 // и держит тревогу фоном в каждой сцене, не решая кризис за героев. Отбой — и несколько дней «после».
 
+import { threatOf, LVL as THREAT } from './mapx.js';
 import { openTracker } from './panel.js';
 
 let A = null;
@@ -274,13 +275,16 @@ export function siren(sec = 4) {
 
 const ui = { kind: 'attack', ask: '', truth: false, hedy: false, for: '' };
 const FEED_ICO = { tv: '📺', radio: '📻', push: '📳', social: '💬', official: '🏛' };
+function placeThreat() {
+    try { const here = A.worldState?.()?.scene?.location || ''; const th = here ? threatOf(here) : null; return th && th.lvl !== 'green' ? `<div class="lf-mx-here">${THREAT[th.lvl][0]} Здесь: ${esc(THREAT[th.lvl][1])}${th.why ? ` — ${esc(th.why)}` : ''}</div>` : ''; } catch { return ''; }
+}
 export function alarmSceneHtml() {
     if (!A?.hasChat?.() || !on()) return '';
     const s = M();
     const E = eraOf(year());
     if (!s.on) {
         const k = kindOf(ui.kind);
-        return `${s.pend ? `<div class="lf-ga-pend"><b>⚠ Похоже на глобальную тревогу</b><p>${esc(s.pend.what)}${s.pend.where ? ` — ${esc(s.pend.where)}` : ''} · масштаб ${s.pend.lvl}/5</p><div class="lf-actions"><button class="lf-btn primary" data-act="ga-pend">🚨 Включить</button><button class="lf-btn ghost" data-act="ga-nope">Нет</button></div></div>` : ''}
+        return `${placeThreat()}${s.pend ? `<div class="lf-ga-pend"><b>⚠ Похоже на глобальную тревогу</b><p>${esc(s.pend.what)}${s.pend.where ? ` — ${esc(s.pend.where)}` : ''} · масштаб ${s.pend.lvl}/5</p><div class="lf-actions"><button class="lf-btn primary" data-act="ga-pend">🚨 Включить</button><button class="lf-btn ghost" data-act="ga-nope">Нет</button></div></div>` : ''}
             ${A.sec('Включить тревогу', E.title)}
             <div class="lf-chips wrap">${KINDS.map(([id, ic, n]) => `<button class="lf-chip${ui.kind === id ? ' on' : ''}" data-act="ga-kind" data-v="${id}">${ic} ${esc(n)}</button>`).join('')}</div>
             <div class="lf-hint">${esc(k[3])}</div>
@@ -297,7 +301,7 @@ export function alarmSceneHtml() {
     const ps = s.pendStep;
     const last = ps ? `🎲 ${ps.roll}${ps.mod ? ` ${ps.mod > 0 ? '+' : '−'} ${Math.abs(ps.mod)}` : ''} = ${ps.total} — ${OUT_RU[ps.out]}: фаза «${phaseRu(ps.phase)}», масштаб ${ps.lvl}/5. Уйдёт в следующий пост.` : '';
     const hero = (h) => `<div class="lf-ga-hero"><b>${esc(A.shortName(h.who))}</b><span>${['на месте', 'в пути', 'не отвечает', 'ранен'].map(t => `<button class="lf-chip small${h.st === t ? ' on' : ''}" data-act="ga-hero" data-who="${esc(h.who)}" data-v="${t}">${t}</button>`).join('')}<button class="lf-chip small" data-act="ga-hero" data-who="${esc(h.who)}" data-v="">✕</button></span></div>`;
-    return `<div class="lf-ga-card lvl${s.lvl}">
+    return `${placeThreat()}<div class="lf-ga-card lvl${s.lvl}">
             <div class="lf-ga-top"><span>${kindOf(s.kind)[1]} ${esc(E.alert)}</span><em>${esc(s.start || '')}</em></div>
             <b class="lf-ga-name">${esc(s.name)}</b><small>${esc(s.where)} · масштаб: ${esc(LVL[s.lvl])}</small>
             <div class="lf-ga-lvl">${[1, 2, 3, 4, 5].map(n => `<i class="${n <= s.lvl ? 'on' : ''}"></i>`).join('')}</div>

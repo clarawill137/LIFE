@@ -28,19 +28,23 @@ function M() {
     return s;
 }
 const listOf = (who) => { const k = Object.keys(M().by).find(n => A.sameName(n, who)); return k ? M().by[k] : []; };
-function fxLeft(x) { const now = storyNow(A); const gone = x.ts && now !== null ? now - x.ts : Date.now() - (x.at || Date.now()); return x.hours * 3600000 - gone; }
+function fxLeft(x) {
+    if (x.until) return Infinity;   // 0.84: эффект «до условия» живёт, пока Летописец (или ты) не скажет, что условие сбылось
+    const now = storyNow(A); const gone = x.ts && now !== null ? now - x.ts : Date.now() - (x.at || Date.now()); return x.hours * 3600000 - gone;
+}
+const leftTxt = (x) => (x.until ? `до: ${x.until}` : `ещё ~${span(fxLeft(x))}`);
 const fxLive = () => M().fx.filter(x => !x.off && fxLeft(x) > 0);
 /** Мост: что сейчас действует на человека — [{ what, left }] (left — мс). */
 export function powersFx(who) {
-    try { return A?.hasChat?.() && on() ? fxLive().filter(x => A.sameName(x.who, who)).map(x => ({ what: x.what, left: fxLeft(x) })) : []; } catch { return []; }
+    try { return A?.hasChat?.() && on() ? fxLive().filter(x => A.sameName(x.who, who)).map(x => ({ what: x.what, left: x.until ? null : fxLeft(x), until: x.until || '' })) : []; } catch { return []; }
 }
 
 const RULE = `
-fx — действующие на человека вещества и эффекты, которые НАЧАЛИСЬ или КОНЧИЛИСЬ в этом посте (укол, сыворотка, седативное, яд, алкоголь, обезболивающее, наркотик, чары): [{"who":"на ком","what":"что и как действует, 2-8 слов","hours":4,"st":"on|off"}]. hours — на сколько примерно хватит. Нечего — [].`;
+fx — действующие на человека вещества и эффекты, которые НАЧАЛИСЬ или КОНЧИЛИСЬ в этом посте (укол, сыворотка, седативное, яд, алкоголь, обезболивающее, наркотик, чары, проклятие, браслет-подавитель): [{"who":"на ком","what":"что и как действует, 2-8 слов","hours":4,"until":"","st":"on|off"}]. hours — на сколько примерно хватит. until — условие конца, если эффект кончается не по времени («пока не снимут браслет», «до рассвета», «пока не выспится»), иначе "". Условие сбылось — {"who":…,"what":…,"st":"off"}. Нечего — [].`;
 
 export function powersChron() {
     if (!A?.hasChat?.() || !on()) return null;
-    const cur = fxLive().map(x => `${A.shortName(x.who)}: ${x.what}`);
+    const cur = fxLive().map(x => `${A.shortName(x.who)}: ${x.what}${x.until ? ` (до: ${x.until})` : ''}`);
     return { key: '"fx": []', rule: RULE, tokens: 90, input: `Действующие эффекты: ${cur.length ? cur.join('; ') : 'нет'}` };
 }
 
@@ -53,11 +57,13 @@ export function powersAfterPost(i, j) {
     for (const r of arr(j?.fx).slice(0, 4)) {
         const who = A.canonName(str(r?.who, 50)), what = str(r?.what, 80);
         if (!who || !what) continue;
-        if (str(r?.st) === 'off') { const x = fxLive().find(y => A.sameName(y.who, who)); if (x) { x.off = i; changed = true; } continue; }
-        s.fx.push({ id: `e${++s.seq}`, who, what, hours: clamp(Number(r?.hours) || 2, 0.25, 240), ts: storyNow(A), at: Date.now(), mes: i });
+        if (str(r?.st) === 'off') { const live = fxLive().filter(y => A.sameName(y.who, who)); const x = live.find(y => A.norm(y.what).includes(A.norm(what).slice(0, 12)) || A.norm(what).includes(A.norm(y.what).slice(0, 12))) || live[0]; if (x) { x.off = i; changed = true; } continue; }
+        const until = str(r?.until, 80);
+        s.fx.push({ id: `e${++s.seq}`, who, what, hours: clamp(Number(r?.hours) || 2, 0.25, 240), ...(until ? { until } : {}), ts: storyNow(A), at: Date.now(), mes: i });
         changed = true;
     }
-    if (s.fx.length > 40) s.fx.splice(0, s.fx.length - 40);
+    // 0.84: за потолком уходят только кончившиеся — живые эффекты (и «до условия») не стираются по счёту
+    while (s.fx.length > 60) { const k = s.fx.findIndex(x => x.off != null || fxLeft(x) <= 0); if (k < 0) break; s.fx.splice(k, 1); }
     if (changed) A.saveMeta();
 }
 
@@ -84,7 +90,7 @@ export function powersPrompt(type) {
     const s = M();
     const out = [];
     const fx = fxLive();
-    if (fx.length) out.push(`[Действует сейчас: ${fx.map(x => `${A.shortName(x.who)} — ${x.what} (ещё ~${span(fxLeft(x))})`).join('; ')}. Эффект не выключается сам раньше срока: он в речи, движениях, зрачках, реакции.]`);
+    if (fx.length) out.push(`[Действует сейчас: ${fx.map(x => `${A.shortName(x.who)} — ${x.what} (${leftTxt(x)})`).join('; ')}. Эффект не выключается сам раньше срока или условия: он в речи, движениях, зрачках, реакции.]`);
     const fight = A.chatMeta().fight;
     const hot = !!(fight?.stage && fight.stage !== 'over');
     const text = A.norm(A.chatArr().slice(-2).map(m => A.plainText(m?.mes || '')).join(' '));
@@ -107,7 +113,7 @@ export function powersHtml(who) {
     const fx = fxLive().filter(x => A.sameName(x.who, name));
     return `${A.sec('Способности и пределы', list.length ? String(list.length) : '')}
     ${list.length ? `<div class="lf-pw">${list.map((p, k) => `<div class="lf-pw-c"><div class="lf-pw-h"><b>${esc(p.name)}</b><button data-act="pw-del" data-who="${esc(name)}" data-n="${k}">${A.icon('x')}</button></div><p>${esc(p.can)}</p><small><i>предел</i> ${esc(p.limit || '—')}</small>${p.cost ? `<small class="cost"><i>цена</i> ${esc(p.cost)}</small>` : ''}</div>`).join('')}</div>` : '<div class="lf-hint">Что умеет, где предел и чем платит — чтобы сила не гуляла от сцены к сцене.</div>'}
-    ${fx.length ? `<div class="lf-pw-fx">${fx.map(x => `<span>💉 ${esc(x.what)} · ещё ~${span(fxLeft(x))}<button data-act="pw-fxoff" data-id="${x.id}">${A.icon('x')}</button></span>`).join('')}</div>` : ''}
+    ${fx.length ? `<div class="lf-pw-fx">${fx.map(x => `<span>💉 ${esc(x.what)} · ${esc(leftTxt(x))}<button data-act="pw-fxoff" data-id="${x.id}">${A.icon('x')}</button></span>`).join('')}</div>` : ''}
     <div class="lf-actions tight"><button class="lf-btn" data-act="pw-collect" data-who="${esc(name)}">${A.icon('sparkles')} ${list.length ? 'Пересобрать по карточке' : 'Собрать по карточке'}</button><button class="lf-btn ghost" data-act="pw-add" data-who="${esc(name)}">${A.icon('plus')} Своя</button></div>`;
 }
 
@@ -115,7 +121,7 @@ export function powersSceneHtml() {
     if (!A?.hasChat?.() || !on()) return '';
     const fx = fxLive();
     if (!fx.length) return '';
-    return `${A.sec('Действует сейчас', String(fx.length))}<div class="lf-pw-fx">${fx.map(x => `<span>${A.ava(x.who, 'xs')}${esc(x.what)} · ещё ~${span(fxLeft(x))}<button data-act="pw-fxoff" data-id="${x.id}">${A.icon('x')}</button></span>`).join('')}</div>`;
+    return `${A.sec('Действует сейчас', String(fx.length))}<div class="lf-pw-fx">${fx.map(x => `<span>${A.ava(x.who, 'xs')}${esc(x.what)} · ${esc(leftTxt(x))}<button data-act="pw-fxoff" data-id="${x.id}">${A.icon('x')}</button></span>`).join('')}</div>`;
 }
 
 export async function powersClick(act, el) {

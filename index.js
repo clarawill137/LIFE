@@ -52,6 +52,7 @@ import { initEra, applyEra, eraHtml, eraClick } from './era.js';
 import { initFix, paintFix, fixTap, fixClick, rewriteFor, noteOnce, noteGenEnd, fixOpen } from './fix.js';
 import { initMarks, paintMarks, paintMarksBar, marksClick, marksHtml, markToggle, markOn as markOnPost } from './marks.js';
 import { initTrap, syncTrap, trapHtml, trapClick } from './trap.js';
+import { initMapx, mapxChron, mapxAfterPost, mapxPrompt, mapxCardHtml, mapxClick, mapxInput, threatDot, placeHits, placePop } from './mapx.js';
 import { initLore, coreRefresh, loreFor, cardText } from './lore.js';
 import { initSeed, seedApply } from './seed.js';
 import { makeChronMemory } from './memory.js';
@@ -167,7 +168,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '0.83.0';
+const VERSION = '0.84.0';
 const PROMPT_KEY = 'life_move';
 const WARDROBE_DRAW = '/scripts/extensions/third-party/wardrobe/draw.js';
 
@@ -2440,6 +2441,7 @@ function placeCardHtml(loc, { inline = false } = {}) {
             <h3>${esc(placeName(loc))}</h3>
             <div class="lf-pc-meta">${esc(meta)}</div>
             ${desc && !inline ? `<div class="lf-pc-desc">${esc(cut(desc, 200))}</div>` : ''}
+            ${(() => { try { return mapxCardHtml(loc, { inline }); } catch (e) { console.warn('[Life] карта: место', e); return ''; } })()}
             ${!here ? (() => { try { return routeHtml(st.scene?.location || '', loc, car ? 'car' : 'walk'); } catch { return ''; } })() : ''}
             ${here ? `<div class="lf-here">${icon('target')} Вы здесь</div>` : `<button class="lf-btn primary serif go" data-act="travel" data-loc="${esc(loc)}">Отправиться ${icon('right')}</button>`}
             <div class="lf-pc-foot">
@@ -2485,7 +2487,7 @@ function renderMap() {
         const sel = ui.sel === key;
         const who = whoAtPin(key, wl).map(x => x.who);
         return `<button class="lf-pin${here ? ' here' : ''}${sel ? ' sel' : ''}${ui.editPins ? ' edit' : ''}" data-act="pin" data-key="${esc(key)}" style="left:${p.x}%;top:${p.y}%">
-            <span class="lf-pin-label">${icon(iconName(p.icon))}${esc(locLeaf(p.name))}${who.length ? `<span class="lf-pin-who">${who.slice(0, 4).map(n => ava(n, 'xs')).join('')}</span>` : ''}</span>
+            <span class="lf-pin-label">${(() => { try { return threatDot(p.raw || p.name); } catch { return ''; } })()}${icon(iconName(p.icon))}${esc(locLeaf(p.name))}${who.length ? `<span class="lf-pin-who">${who.slice(0, 4).map(n => ava(n, 'xs')).join('')}</span>` : ''}</span>
             <span class="lf-pin-stem"></span><span class="lf-pin-dot"></span>
         </button>`;
     }).join('');
@@ -2523,6 +2525,7 @@ function renderMap() {
     const regs = !level ? `<div class="lf-chips">
         ${homeKey ? `<button class="lf-chip" data-act="map-home" data-key="${esc(homeKey)}">${icon('home')} Дом</button>` : ''}
         <button class="lf-chip" data-act="atlas">${icon('layers')} Атлас</button>
+        <button class="lf-chip" data-act="mx-arch">🗂 Архив мест</button>
         ${regionsNow().map(r => `<button class="lf-chip${r.id === region?.id ? ' on' : ''}" data-act="region" data-id="${esc(r.id)}">${esc(r.name)}${r.needsMap ? ' •' : ''}</button>`).join('')}
     </div>` : '';
 
@@ -4672,7 +4675,7 @@ jQuery(async () => {
     hubMods.push({ pre: 'pu-', click: pultClick, label: 'Пульт мастера' });
     hubInputs.push((el) => pultInput(el));
     // 0.81: Кодекс мира
-    try { initKodeks({ ...extApi, openKodeks, pairPage: (a, b) => pairPageHtml(a, b), relationsState: () => relationsState(), avatarUrl, knownLocations, placeCover }); } catch (e) { console.warn('[Life] кодекс', e); }
+    try { initKodeks({ ...extApi, openKodeks, pairPage: (a, b) => pairPageHtml(a, b), relationsState: () => relationsState(), avatarUrl, knownLocations, placeCover, placeHits: (m) => placeHits(m), placePop: (k) => placePop(k), openPlace: (loc) => { openHub('world'); setTimeout(() => placeMenu(loc), 120); } }); } catch (e) { console.warn('[Life] кодекс', e); }
     painters.push((el, id) => paintKodeks(el, id));
     chatClicks.push((act, el) => kodeksChatClick(act, el));
     hubMods.push({ pre: 'kx-', click: kodeksClick, label: 'Кодекс' });
@@ -4743,6 +4746,12 @@ jQuery(async () => {
     } catch (e) { console.warn('[Life] закладки', e); }
     // 0.82: ловушка плавающих кнопок (trap.js)
     try { initTrap(extApi); hubMods.push({ pre: 'tp-', click: trapClick, label: 'Ловушка кнопок' }); syncTrap(1800); } catch (e) { console.warn('[Life] ловушка', e); }
+    // 0.84: карта по мотивам BB Interactive Map (mapx.js): проходы, угроза, поля места, архив, упоминания
+    try {
+        initMapx({ ...extApi, placeKey, getPlace, placeName, knownLocations, locLeaf, locTop, chaptersAt, placeDesc });
+        hubMods.push({ pre: 'mx-', click: mapxClick, label: 'Карта' });
+        hubInputs.push((el) => mapxInput(el));
+    } catch (e) { console.warn('[Life] карта', e); }
     initLore(extApi);
     initOoc({ ...extApi, namesInText, rewriteFor: (i, q, w, why) => rewriteFor(i, q, w, why) });
     initLang(extApi);
@@ -4942,6 +4951,12 @@ jQuery(async () => {
             prompt: (type) => kodeksPrompt(type),
             chron: (i) => kodeksChron(i),
             afterPost: (i, j) => kodeksAfterPost(i, j),
+        });
+        globalThis.LifeBridge.register({
+            id: 'life-mapx',
+            prompt: (type) => mapxPrompt(type),
+            chron: (i) => mapxChron(i),
+            afterPost: (i, j) => mapxAfterPost(i, j),
         });
         globalThis.LifeBridge.register({
             id: 'life-pult',

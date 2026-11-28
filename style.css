@@ -5143,3 +5143,32 @@ html.lf-trap-quiet body [data-lf-trap], html.lf-trap-drag body [data-lf-trap], h
 .lf-cmx-hist b { font-size: 11.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lf-cmx-hist small { font-size: 10.5px; color: var(--lf-dim, #aaa); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 480px) { .lf-cmx-page .lf-cmx-b { font-size: 9.5px; max-width: 52%; } .lf-cmx-hist { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* ───────────── 0.84: карта — угроза, проходы, поля места, архив ───────────── */
+.lf-mx { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; padding: 9px 10px; border-radius: 12px; border: 1px solid var(--lf-line, rgba(255, 255, 255, .1)); background: rgba(255, 255, 255, .02); }
+.lf-mx-th { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.lf-mx-lvl { flex: 1; min-width: 0; font-size: 13px; }
+.lf-mx-lvl.none { color: var(--lf-dim, #aaa); font-size: 12px; }
+.lf-mx-lvl.yellow { color: #f0cf6a; } .lf-mx-lvl.red { color: #f08a7e; } .lf-mx-lvl.green { color: #9fd59a; }
+.lf-mx-set { display: flex; gap: 2px; }
+.lf-mx-set button { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--lf-line, rgba(255, 255, 255, .12)); background: none; font-size: 13px; cursor: pointer; padding: 0; color: inherit; }
+.lf-mx-f { display: grid; grid-template-columns: 112px 1fr; gap: 8px; font-size: 13px; line-height: 1.35; }
+.lf-mx-f span { color: var(--lf-dim, #aaa); font-size: 11.5px; padding-top: 1px; }
+.lf-mx-f b { font-weight: 400; }
+.lf-mx-none, .lf-mx-al { font-size: 12px; color: var(--lf-dim, #aaa); }
+.lf-mx-ways { display: flex; flex-wrap: wrap; gap: 4px; }
+.lf-mx-dot { display: inline-block; flex: none; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; background: rgba(255, 255, 255, .18); vertical-align: 1px; }
+.lf-mx-dot.green { background: #6fbf6a; } .lf-mx-dot.yellow { background: #e9c046; box-shadow: 0 0 0 2px rgba(233, 192, 70, .25); } .lf-mx-dot.red { background: #e2584a; box-shadow: 0 0 0 2px rgba(226, 88, 74, .3); }
+.lf-pin .lf-mx-dot { width: 8px; height: 8px; margin-right: 3px; }
+.lf-mx-q { width: 100%; box-sizing: border-box; margin: 4px 0 8px; }
+.lf-mx-arch { display: flex; flex-direction: column; gap: 5px; margin-bottom: 8px; }
+.lf-mx-row { display: flex; gap: 5px; align-items: stretch; }
+.lf-mx-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; padding: 8px 10px; border-radius: 11px; border: 1px solid var(--lf-line, rgba(255, 255, 255, .1)); background: rgba(255, 255, 255, .02); color: inherit; text-align: left; cursor: pointer; }
+.lf-mx-open span { min-width: 0; display: flex; flex-direction: column; }
+.lf-mx-open b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lf-mx-open small { color: var(--lf-dim, #aaa); font-size: 11px; }
+.lf-mx-inbox { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
+.lf-mx-in { display: flex; gap: 5px; align-items: center; font-size: 12.5px; }
+.lf-mx-in span { flex: 1; min-width: 0; }
+.lf-mx-in small { margin-left: 6px; color: var(--lf-dim, #aaa); }
+.lf-mx-here { margin: 2px 0 8px; padding: 6px 10px; border-radius: 10px; background: rgba(255, 255, 255, .04); font-size: 12.5px; }

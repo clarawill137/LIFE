@@ -3,6 +3,7 @@
 // (подготовка, кто рядом, толпа, сам хвост), проверочный маршрут — надёжнее, но стоит времени; отрыв — по способу.
 // «Жар» — насколько ими сейчас интересуются: растёт от шпионских дел, спадает по дням.
 
+import { threatOf, LVL as THREAT } from './mapx.js';
 import { storyDay } from './hudkit.js';
 
 let A = null;
@@ -123,7 +124,10 @@ export function tailSceneHtml() {
     const shown = t && t.know !== 'no';
     const status = !shown ? '<div class="lf-tl-st clear">👁 Хвоста не видно<small>что есть на самом деле — знает только Life</small></div>'
         : `<div class="lf-tl-st ${t.know}">${t.know === 'yes' ? '🚨 Хвост' : '❓ Возможно, хвост'}<small>${esc(t.know === 'yes' ? `${t.n === 1 ? 'один' : t.n === 2 ? 'двое' : 'трое'}${t.car ? ` · ${t.car}` : ''} · ${t.who}${t.where ? ` · с «${t.where}»` : ''}` : 'лицо мелькнуло дважды')}</small></div>`;
-    return `${A.sec('Наружка', `жар ${s.heat}`)}
+    // 0.84: угроза места сцены с карты (Летописец или своя отметка)
+    let place = '';
+    try { const here = A.worldState?.()?.scene?.location || ''; const th = here ? threatOf(here) : null; if (th) place = `<div class="lf-mx-here">${THREAT[th.lvl][0]} Место: ${esc(THREAT[th.lvl][1])}${th.why ? ` — ${esc(th.why)}` : ''}</div>`; } catch { /* */ }
+    return `${A.sec('Наружка', `жар ${s.heat}`)}${place}
         ${status}
         <div class="lf-tl-heat"><i style="width:${s.heat}%"></i></div>
         ${ui.last ? `<div class="lf-note">${esc(ui.last)}</div>` : ''}
