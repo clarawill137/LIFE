@@ -5189,3 +5189,14 @@ html.lf-trap-quiet body [data-lf-trap], html.lf-trap-drag body [data-lf-trap], h
 #lf-app .lf-dom-thing img, #lf-app .lf-dom-thing > span { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 9px; background: rgba(255,255,255,.04); display: grid; place-items: center; }
 #lf-app .lf-dom-thing b { font-size: 12px; font-weight: 600; line-height: 1.25; }
 #lf-app .lf-dom-thing small { font-size: 10.5px; opacity: .65; line-height: 1.2; }
+
+/* 0.87: оформление постов — вариант Б «Тихий» (fmt.js). Только помеченные куски и ***; остальной текст не трогается */
+body.lf-fmt #chat .mes_text .lf-f-wh { font-size: .9em; font-style: italic; opacity: .78; }
+body.lf-fmt #chat .mes_text .lf-f-th { font-family: Georgia, 'Times New Roman', 'Noto Serif', serif; font-style: italic; opacity: .94; }
+body.lf-fmt #chat .mes_text .lf-f-mem { font-style: italic; color: color-mix(in srgb, currentColor 72%, #c8a86e); }
+body.lf-fmt #chat .mes_text .lf-f-memb { border-left: 1px dashed rgba(200, 170, 120, .55); padding-left: 12px; }
+body.lf-fmt #chat .mes.lf-fr-memory .lf-f-memb, body.lf-fmt #chat .mes.lf-fr-flashback .lf-f-memb, body.lf-fmt #chat .mes.lf-fr-dream .lf-f-memb { border-left: 0; padding-left: 0; }
+body.lf-fmt-hr #chat .mes_text > hr { border: 0; height: 1px; margin: 18px 0; position: relative; overflow: visible; background: linear-gradient(90deg, transparent, var(--t-line2, rgba(232, 160, 180, .35)) 16%, var(--t-line2, rgba(232, 160, 180, .35)) 45%, transparent 47.5%, transparent 52.5%, var(--t-line2, rgba(232, 160, 180, .35)) 55%, var(--t-line2, rgba(232, 160, 180, .35)) 84%, transparent); }
+body.lf-fmt-hr #chat .mes_text > hr::after { content: ''; position: absolute; left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border-radius: 50%; background: var(--t-accent, #e8a0b4); opacity: .85; }
+body.lf-fmt #chat .mes_text .lf-f-memb > br.lf-f-edge { display: none; }
+body.lf-fmt #chat .mes_text .lf-f-memb:has(+ .lf-f-memb) { margin-bottom: 0; padding-bottom: .65em; }

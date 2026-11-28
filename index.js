@@ -54,6 +54,7 @@ import { initMarks, paintMarks, paintMarksBar, marksClick, marksHtml, markToggle
 import { initTrap, syncTrap, trapHtml, trapClick } from './trap.js';
 import { initMapx, mapxChron, mapxAfterPost, mapxPrompt, mapxCardHtml, mapxClick, mapxInput, threatDot, placeHits, placePop } from './mapx.js';
 import { initEpisodes, paintEpisode, episodeClick } from './episodes.js';
+import { initFmt, fmtPrompt, fmtStrip, paintFmt, applyFmt } from './fmt.js';
 import { initDomlink, domOn, domAnchor, domSync, domPickHome, domImg, domSetImg, domItemsAt, domInHome, domPlaceBtn, domRoomHtml, domMapOpen, domClick } from './domlink.js';
 import { initLore, coreRefresh, loreFor, cardText } from './lore.js';
 import { initSeed, seedApply } from './seed.js';
@@ -170,7 +171,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '0.86.0';
+const VERSION = '0.87.0';
 const PROMPT_KEY = 'life_move';
 const WARDROBE_DRAW = '/scripts/extensions/third-party/wardrobe/draw.js';
 
@@ -1010,6 +1011,8 @@ function updateMovePrompt(type, consume = false) {
         try { who = wallsWho(type); } catch (e) { console.warn('[Life] глухие стены: дни', e); }
         try { add('дни', daysPrompt(type, { who }), true); } catch (e) { console.warn('[Life] дни', e); }
         try { add('свежесть', freshPrompt(type)); } catch (e) { console.warn('[Life] свежесть', e); }
+        // 0.87: оформление — модель метит шёпот, мысли и воспоминания (на экране — вариант Б, в контекст не идёт)
+        try { add('оформление', fmtPrompt(type)); } catch (e) { console.warn('[Life] оформление', e); }
     }
     const text = parts.join('\n');
     try { c.setExtensionPrompt(PROMPT_KEY, text, c.extension_prompt_types?.IN_CHAT ?? 1, 0, false, c.extension_prompt_roles?.SYSTEM ?? 0); } catch (e) { console.warn('[Life] заметка', e); }
@@ -1040,6 +1043,7 @@ function updateMovePrompt(type, consume = false) {
     try { applySeason(); } catch (e) { console.warn('[Life] сезон', e); }
     try { applyEra(); } catch (e) { console.warn('[Life] эпоха', e); }
     try { applyFeel(); } catch (e) { console.warn('[Life] экран', e); }
+    try { applyFmt(); } catch (e) { console.warn('[Life] оформление', e); }
     try { c.setExtensionPrompt(MODES_KEY, modes, c.extension_prompt_types?.IN_CHAT ?? 1, 0, false, c.extension_prompt_roles?.SYSTEM ?? 0); } catch (e) { console.warn('[Life] режимы', e); }
     if (modes) named.push({ label: 'режимы и на один ответ', text: modes });
     promptParts = named;
@@ -1060,6 +1064,8 @@ globalThis.life_intercept = async function (_chat, _size, _abort, type) {
     try { if (type !== 'quiet') updateMovePrompt(type, true); } catch (e) { console.warn('[Life] перехват', e); }
     // 0.70: глухие стены — посты, которых говорящий не видел, модели на его ход не уходят
     try { if (type !== 'quiet' && settings().enabled) wallsFilter(_chat, type); } catch (e) { console.warn('[Life] глухие стены', e); }
+    // 0.87: метки оформления (<whisper>, <thought>, <memory>) — только для экрана; модели — обычный текст
+    try { fmtStrip(_chat); } catch (e) { console.warn('[Life] оформление', e); }
 };
 
 async function removeMarker(id) {
@@ -3067,6 +3073,8 @@ function renderCfg() {
         ${sw('tidyEnt', 'Чинить &amp;quot; &amp;lt; &amp;gt; в ответах (бывает у Opus: плашки показываются кодом)')}
         ${sw('on', 'Эпизоды и переходы над главами (карточка «Эпизод N» и «три часа спустя»)', s.episodes || (s.episodes = { on: true }), 'episodes.on')}
         ${sw('on', 'Связать карту с Домом: дом эпохи и комнаты — из Дома, «Дом» и «Внутри» открывают Дом', s.domlink || (s.domlink = { on: true }), 'domlink.on')}
+        ${sw('on', 'Оформление: шёпот мельче и тише, мысли антиквой, воспоминание с пунктиром (Life просит модель метить, из контекста метки убираются)', s.fmt || (s.fmt = { on: true, hr: true }), 'fmt.on')}
+        ${sw('hr', 'Разделитель *** — тонкая линия с точкой', s.fmt || (s.fmt = { on: true, hr: true }), 'fmt.hr')}
         ${(() => { try { return trapHtml(); } catch (e) { console.warn('[Life] ловушка', e); return ''; } })()}
         <div class="lf-field"><label>Новая глава, когда меняется</label>
             <select data-set="chapterBy"><option value="top" ${s.chapterBy !== 'full' ? 'selected' : ''}>место целиком (квартира → бар)</option><option value="full" ${s.chapterBy === 'full' ? 'selected' : ''}>даже комната (кухня → спальня)</option></select></div>
@@ -4239,6 +4247,7 @@ async function onChange(ev) {
         if (path[0] === 'call') updateMovePrompt();
         if (path[0] === 'plates') platesSync().then(() => { updateMovePrompt(); render(); });
         if (path[0] === 'cast') updateMovePrompt();
+        if (path[0] === 'fmt') { updateMovePrompt(); applyFmt(); decorateSoon(60); }
         if (path[0] === 'wit' || path[0] === 'pick') { updateMovePrompt(); decorateSoon(80); }
         if (HUD_KEYS.includes(path[0])) { updateMovePrompt(); decorateSoon(80); }
         if (k === 'autopay' && obj[k]) runAutopay();
@@ -4768,6 +4777,8 @@ jQuery(async () => {
         painters.push((el, id) => paintEpisode(el, id));
         chatClicks.push((act, el) => episodeClick(act, el));
     } catch (e) { console.warn('[Life] эпизоды', e); }
+    // 0.87: оформление постов, вариант Б (fmt.js) — шёпот, мысли, воспоминания, ***
+    try { initFmt(extApi); painters.push((el, id) => paintFmt(el, id)); applyFmt(); } catch (e) { console.warn('[Life] оформление', e); }
     // 0.86: Дом ↔ карта (domlink.js): дом эпохи и комнаты — из Дома, «Дом» и «Внутри» открывают Дом
     try {
         initDomlink({ ...extApi, homeLoc: () => simHomeLoc(), openHub, ui });
