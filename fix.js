@@ -6,9 +6,13 @@
 //    «плашки» (починить разметку, текст не трогая), «что записал пост», «вернуть» — как было до последней правки;
 //  • ↻ на каждой плашке GC (шапка, «В сцене», заметки, карточки, дневник, матрица…) — заново только она, с подсказкой;
 //  • «что где» — гайд по Life.
-// Правит дешёвая модель Летописца — дешевле реролла и не трогает удачное.
+//  • 0.82 «💬 по замечанию» (по мотивам inSTead): замечание ко всему посту — пост переписывается с ним новым свайпом,
+//    старый вариант остаётся; замечание подписью под этим свайпом и в обучение «Вкуса». Последний ответ — обычным свайпом
+//    основной моделью (весь промпт, плашки заново), старый пост — тихим запросом той же модели, плашки и картинки на месте.
+// Правит дешёвая модель Летописца — дешевле реролла и не трогает удачное (кроме «по замечанию» — там основная модель).
 
-import { setMesText } from './mend.js';
+import { setMesText, chidOf } from './mend.js';
+import { whyLearn, reroll } from './taste.js';
 import { linesOf } from './voice.js';
 import { locate } from './slip.js';
 
@@ -444,18 +448,28 @@ async function merge(i) {
         parts.map((x, n) => `### Кусок ${n + 1} (вариант ${x.si + 1})\n${x.t}`).join('\n\n'), 4000);
     if (!out) throw new Error('модель вернула пустоту');
     const [, tail] = splitTail(m.swipes?.[m.swipe_id] || m.mes);
-    const text = `${out}${tail}`;
-    // новым свайпом: старые варианты целы
+    await addSwipe(i, `${out}${tail}`);
+}
+
+/** Новым свайпом: старые варианты целы. extra — что положить в extra нового варианта (замечание и т.п.). */
+async function addSwipe(i, text, extra = null) {
+    const m = A.chatArr()[i];
     const c = A.ctx();
     if (!Array.isArray(m.swipes)) m.swipes = [m.mes];
     if (!Array.isArray(m.swipe_info)) m.swipe_info = m.swipes.map(() => ({ send_date: m.send_date, extra: {} }));
     const prevId = m.swipe_id ?? 0;
     const old = m.mes;
     m.swipes.push(text);
-    m.swipe_info.push({ ...(m.swipe_info[prevId] || {}), send_date: m.send_date, extra: { ...(m.swipe_info[prevId]?.extra || {}), display_text: undefined } });
+    // m.extra — это extra показанного варианта: сперва в его swipe_info (как syncMesToSwipe у таверны), потом копия — новому
+    const cur = { ...(m.extra || {}) };
+    if (m.swipe_info[prevId] && typeof m.swipe_info[prevId] === 'object') m.swipe_info[prevId].extra = { ...cur };
+    const ex = { ...cur, ...(extra || {}) };
+    for (const k of ['display_text', 'reasoning', 'reasoning_duration', 'token_count']) delete ex[k];   // от старого текста
+    if (!extra?.life_note) delete ex.life_note;   // замечание старого варианта — не новому
+    m.swipe_info.push({ ...(m.swipe_info[prevId] || {}), send_date: m.send_date, extra: { ...ex } });
     m.swipe_id = m.swipes.length - 1;
     m.mes = text;
-    if (m.extra?.display_text) delete m.extra.display_text;
+    m.extra = ex;
     try { c.updateMessageBlock?.(i, m); } catch (e) { console.warn('[Life] собрать из свайпов', e); }
     // Летописец: у последнего поста новый вариант разбирается заново, как после свайпа;
     // у старого поста — берёт записи варианта, из которого собирали (перезапуск задним числом сдвинул бы всё, что было после)
@@ -472,6 +486,119 @@ async function merge(i) {
     mg.order = [];
 }
 
+// ───────────── весь пост по замечанию — новым свайпом (0.82, по мотивам inSTead) ─────────────
+
+const NOTE_TTL = 15 * 60 * 1000;   // замечание ждёт свайпа не дольше — потом это уже чужое желание
+const isLastPost = (i) => { const chat = A.chatArr(); const m = chat[i]; return !!m && !m.is_user && !m.is_system && i === chat.length - 1; };
+
+/** Замечание, по которому написан показанный вариант поста: { t, at } или null. Таверна копирует extra в новый свайп — сверяем номер. */
+export function noteOf(m) {
+    const n = m?.extra?.life_note;
+    if (!n || typeof n !== 'object' || !String(n.t || '').trim()) return null;
+    if (n.sw === (m.swipe_id ?? 0) || (n.h && n.h === A.hash(String(m.mes || '')))) return n;
+    return null;
+}
+
+function noteCap(m, id) {
+    const n = noteOf(m);
+    if (!n) return '';
+    const full = on.has(`cap${id}`);
+    return `<div class="lf-fix-cap${full ? ' open' : ''}"><button class="lf-fix-cap-t" data-act="fx-cap" data-mes="${id}" title="замечание, по которому переписан этот вариант">💬 <b>по замечанию:</b> «${esc(full ? n.t : A.cut(n.t, 70))}»</button>${full ? `<button data-act="fx-cap-copy" data-mes="${id}" title="скопировать">⧉</button>` : ''}</div>`;
+}
+
+/** Проза поста без плашек и картинок — «прошлый вариант» для модели. */
+function proseOf(mes) {
+    let s = String(mes || '');
+    for (const x of plaqueBlocks(s).reverse()) s = s.slice(0, x.at) + s.slice(x.at + x.full.length);
+    return s.replace(/<img\b[^>]*>/gi, '').replace(/<\/?(?:p|br|span|em|i|b|strong|font|center|u|s)\b[^>]*>/gi, (t) => (/^<br/i.test(t) ? '\n' : '')).replace(/<[^>]+>/g, '').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/** Последний ответ: замечание ждёт свайпа (index.js вклеит noteOnce в конец промпта). */
+function noteArm(i, t) {
+    const m = A.chatArr()[i];
+    M().note = { i, t: String(t).slice(0, 600), old: A.cut(proseOf(m.mes), 12000), len: (m.swipes || [m.mes]).length, at: Date.now(), who: speakerOf(i) };
+    A.saveMeta();
+}
+
+/** Разовое в конец промпта: свайп последнего ответа после «💬 по замечанию». */
+export function noteOnce(type) {
+    const n = A?.hasChat?.() ? M().note : null;
+    if (!n || !['swipe', 'regenerate'].includes(type)) return '';
+    if (Date.now() - (n.at || 0) > NOTE_TTL) { delete M().note; A.saveMeta(); return ''; }
+    if (n.i !== A.chatArr().length - 1) return '';
+    n.used = true;
+    return `[Правка по замечанию игрока — это тот же ответ, переписанный, а не новый ход.
+Замечание: «${n.t}»
+Ниже — прошлый вариант этого ответа. Напиши его заново с учётом замечания: всё, чего замечание не касается, сохрани (ход сцены, события, удачные реплики и детали можно оставить почти дословно); то, о чём замечание, — исправь по-настоящему, а не косметически. Длина, стиль и оформление — как обычно; плашки — как всегда. Само замечание в тексте не упоминай.
+Прошлый вариант:
+«${n.old}»]`;
+}
+
+/** Генерация кончилась: новый вариант после «по замечанию» — подписать замечанием и отдать «Вкусу». */
+export function noteGenEnd() {
+    if (!A?.hasChat?.()) return;
+    const n = M().note;
+    if (!n?.used) return;
+    const chat = A.chatArr();
+    const m = chat[n.i];
+    delete M().note;
+    if (!m || n.i !== chat.length - 1 || (m.swipes || [m.mes]).length <= (n.len || 1)) { A.saveMeta(); return; }   // свайп не случился (ошибка, стоп)
+    const note = { t: n.t, sw: m.swipe_id ?? 0, h: A.hash(String(m.mes || '')), at: Date.now() };
+    m.extra = m.extra || {};
+    m.extra.life_note = note;
+    try { if (Array.isArray(m.swipe_info) && m.swipe_info[m.swipe_id]) m.swipe_info[m.swipe_id].extra = { ...(m.swipe_info[m.swipe_id].extra || {}), life_note: note }; } catch { /* */ }
+    try { whyLearn(n.who || speakerOf(n.i), n.t); } catch (e) { console.warn('[Life] по замечанию: вкус', e); }
+    A.saveMeta();
+    try { A.ctx().saveChat?.(); } catch { /* */ }
+    A.paintSoon?.();
+}
+
+/** Ответ старше последнего: переписать тихим запросом основной модели (видит всю историю) и положить новым свайпом. */
+async function noteRevise(i, t) {
+    const m = A.chatArr()[i];
+    if (!m || m.is_user) throw new Error('это не ответ персонажа');
+    const c = A.ctx();
+    if (typeof c.generateQuietPrompt !== 'function') throw new Error('в этой таверне нет тихих запросов');
+    const raw = String(m.mes || '');
+    const [body, tail] = splitTail(raw);
+    // шапка в начале — как есть; плашки и картинки посреди текста — метками ⟦N⟧, вернутся на место
+    const blocks = plaqueBlocks(body);
+    let headEnd = 0;
+    for (const b of blocks) { if (b.at <= headEnd + 2 && /^\s*$/.test(body.slice(headEnd, b.at))) headEnd = b.at + b.full.length; else break; }
+    const head = body.slice(0, headEnd);
+    let mid = body.slice(headEnd);
+    const keep = [];
+    for (const b of plaqueBlocks(mid).reverse()) { keep.unshift(b.full); mid = `${mid.slice(0, b.at)}\n⟦${b.at}⟧\n${mid.slice(b.at + b.full.length)}`; }
+    mid = mid.replace(/<img\b[^>]*>/gi, (tag) => { keep.push(tag); return `\n⟦img${keep.length - 1}⟧\n`; });
+    // метки по порядку: ⟦1⟧, ⟦2⟧…
+    const marks = [];
+    mid = mid.replace(/⟦(img\d+|\d+)⟧/g, (all, k) => { const n = marks.length + 1; marks.push(k.startsWith('img') ? keep[Number(k.slice(3))] : null); return `⟦${n}⟧`; });
+    let bi = 0;
+    for (let k = 0; k < marks.length; k++) if (marks[k] === null) marks[k] = keep.filter(x => !/^<img/i.test(x))[bi++] || '';
+    const who = A.canonName(speakerOf(i));
+    const prompt = `[ПРАВКА ПОСТА — это не новый ход. Перепиши свой прошлый пост (он ниже, это пост ${who} №${i} в истории) с учётом замечания игрока: «${t}».
+Всё, чего замечание не касается, сохрани: события, ход сцены, удачные реплики и детали можно оставить почти дословно. То, о чём замечание, — исправь по-настоящему.
+Этот пост стоит в середине истории: всё, что было после него, должно остаться правдой — не меняй того, на что опираются следующие посты.${marks.length ? '\nМетки вида ⟦1⟧ — места картинок и карточек: оставь каждую отдельной строкой там же, где она была (или там, где ей теперь место по смыслу).' : ''}
+Не пиши за ${user()} ни слов, ни действий, ни мыслей. Длина — примерно как была, если замечание не просит иного.
+Ответь только новым текстом поста: без шапки, без «В сцене», без заметок автора и плашек, без пояснений до и после.
+Пост:
+${mid.trim()}]`;
+    const out = await c.generateQuietPrompt({ quietPrompt: prompt, forceChId: chidOf(m), responseLength: Math.max(3000, Math.min(12000, Math.ceil(mid.length / 2))), removeReasoning: true });
+    let text = String(out || '').replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, '').replace(/^[\s\S]*?<\/think(?:ing)?>/i, '');
+    text = text.replace(/^\s*```[a-z]*\s*\n?/i, '').replace(/\n?```\s*$/i, '').replace(new RegExp(`^\\s*${who.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:\\s*`), '');
+    text = text.replace(/<div\b[^>]*data-gc=["']top["'][\s\S]*?<\/div>\s*/gi, '').replace(/<details\b[\s\S]*?<\/details>\s*/gi, '').trim();
+    if (text.length < Math.min(200, proseOf(raw).length * 0.3)) throw new Error('модель вернула слишком мало — не меняю');
+    // метки — обратно в плашки; потерянные — в конец прозы, чтобы ничего не пропало
+    const used = new Set();
+    text = text.replace(/\n?[ \t]*⟦(\d+)⟧[ \t]*\n?/g, (all, n) => { const k = Number(n) - 1; if (!marks[k] || used.has(k)) return '\n'; used.add(k); return `\n${marks[k]}\n`; });
+    const lost = marks.filter((x, k) => x && !used.has(k));
+    if (lost.length) text = `${text.replace(/\s+$/, '')}\n${lost.join('\n')}`;
+    const full = `${head}${head && !/\n$/.test(head) ? '\n' : ''}${text.replace(/\n{3,}/g, '\n\n').trim()}${tail}`;
+    const note = { t: String(t).slice(0, 600), sw: (m.swipes || [m.mes]).length, h: A.hash(full), at: Date.now() };
+    await addSwipe(i, full, { life_note: note });
+    try { whyLearn(who, t); } catch (e) { console.warn('[Life] по замечанию: вкус', e); }
+}
+
 // ───────────── в чате: одна кнопка, всё внутри, с подписями ─────────────
 
 const row = (act, id, title, sub, extra = '') => `<button class="lf-fix-a" data-act="${act}" data-mes="${id}"${extra}><b>${title}</b><small>${sub}</small></button>`;
@@ -486,9 +613,10 @@ export function paintFix(el, id) {
     const psel = plq?.mes === id ? plq : null;
     const U = esc(A.shortName(user()));
     const owner = esc(A.shortName(A.canonName(sel?.who || speakerOf(id))));
+    const cap = noteCap(m, id);
     const html = !open
-        ? `<div class="lf-fix lf-own"><button class="lf-fix-btn" data-act="fx-open" data-mes="${id}" title="Правка поста вместо реролла">✎ <span>править</span></button></div>`
-        : `<div class="lf-fix lf-own open${busy.has(id) ? ' busy' : ''}">
+        ? `<div class="lf-fix lf-own">${cap}<button class="lf-fix-btn" data-act="fx-open" data-mes="${id}" title="Правка поста вместо реролла">✎ <span>править</span></button></div>`
+        : `<div class="lf-fix lf-own open${busy.has(id) ? ' busy' : ''}">${cap}
             <div class="lf-fix-top"><b>✎ Правка поста</b>${busy.has(id) ? '<span class="lf-fix-wait">правлю…</span>' : ''}<button data-act="fx-guide" data-mes="${id}">что где</button><button data-act="fx-open" data-mes="${id}" title="закрыть">✕</button></div>
             <div class="lf-fix-sec">
                 <div class="lf-fix-h">Абзац</div>
@@ -508,6 +636,8 @@ export function paintFix(el, id) {
             </div>` : ''}
             <div class="lf-fix-sec">
                 <div class="lf-fix-h">Весь пост</div>
+                <div class="lf-fix-own note"><input type="text" class="lf-fix-note" placeholder="замечание ко всему посту: что не так"><button data-act="fx-note" data-mes="${id}" title="переписать весь пост по замечанию — новым свайпом, старый останется">💬</button></div>
+                <div class="lf-fix-hint">💬 — перепишу весь пост с этим замечанием ${id === A.chatArr().length - 1 ? 'новым свайпом основной моделью (с плашками заново)' : 'новым свайпом основной моделью; плашки и картинки останутся'}. Старый вариант — свайпом влево.</div>
                 <input type="text" class="lf-fix-in beat" placeholder="подсказка для «+ бит» и «притормози» (необязательно)">
                 <div class="lf-fix-grid">
                     ${row('fx-mine', id, `${U} — моя`, `убрать всё, что модель написала за ${U}`)}
@@ -515,6 +645,7 @@ export function paintFix(el, id) {
                     ${row('fx-slow', id, '🐢 Притормози', sel ? 'с выбранного абзаца — медленнее, до твоей реакции' : 'пробежал момент галопом — раскрыть медленнее и встать там, где нужна твоя реакция')}
                     ${(m.swipes || []).length > 1 ? row('fx-merge', id, 'Из свайпов', 'собрать из абзацев разных вариантов') : ''}
                     ${row('fx-mark', id, 'Плашки', 'починить разметку GC, текст не трогать')}
+                    ${A.markToggle ? row('fx-bm', id, A.markHas?.(id) ? '🔖 Снять закладку' : '🏷 Закладка', A.markHas?.(id) ? 'убрать этот пост из закладок' : 'в полосу над чатом и в «Дни»') : ''}
                     ${A.recsSheet ? row('fx-recs', id, 'Что записал пост', 'что Life взяла из поста — убрать лишнее') : ''}
                     ${u ? row('fx-undo', id, '↩ Вернуть', `как было до «${esc(u.label)}»`) : ''}
                 </div>
@@ -525,6 +656,8 @@ export function paintFix(el, id) {
     const typed = old?.querySelector('.lf-fix-in:not(.beat)')?.value;
     const typedBeat = old?.querySelector('.lf-fix-in.beat')?.value;
     const typedPlq = old?.querySelector('.lf-fix-plq')?.value;
+    const typedNote = old?.querySelector('.lf-fix-note')?.value;
+    if (old && document.activeElement?.matches?.('input, textarea') && old.contains(document.activeElement)) return;   // печатает в поле правки — не сбивать
     old?.remove();
     const host = el.querySelector('.mes_block') || el;
     const tmp = document.createElement('div');
@@ -534,6 +667,7 @@ export function paintFix(el, id) {
     if (typed && node.querySelector('.lf-fix-in:not(.beat)')) node.querySelector('.lf-fix-in:not(.beat)').value = typed;
     if (typedBeat && node.querySelector('.lf-fix-in.beat')) node.querySelector('.lf-fix-in.beat').value = typedBeat;
     if (typedPlq && node.querySelector('.lf-fix-plq')) node.querySelector('.lf-fix-plq').value = typedPlq;
+    if (typedNote && node.querySelector('.lf-fix-note')) node.querySelector('.lf-fix-note').value = typedNote;
     const anchor = host.querySelector(':scope > .mes_text');
     if (anchor) anchor.after(node); else host.append(node);
     markParas(el, open, id);
@@ -590,6 +724,9 @@ export function fixTap(ev) {
     return true;
 }
 
+/** Открыть «✎ править» у поста (плавающая ✎ — в один тап). */
+export function fixOpen(i) { on.add(Number(i)); A.paintSoon?.(); }
+
 export async function fixClick(act, el) {
     if (!act.startsWith('fx-')) return false;
     const i = Number(el.dataset.mes);
@@ -627,6 +764,33 @@ export async function fixClick(act, el) {
             return true;
         }
         case 'fx-guide': A.guideSheet?.('fix'); return true;
+        case 'fx-note': {
+            const t = (el.parentElement?.querySelector('.lf-fix-note') || box?.querySelector('.lf-fix-note'))?.value?.trim() || '';
+            if (!t) { A.toast('info', 'Напиши, что не так во всём посте', '💬 По замечанию', { timeOut: 2200 }); return true; }
+            try { document.activeElement?.blur?.(); } catch { /* */ }
+            if (A.genActive?.()) { A.toast('info', 'Модель ещё пишет — дождись конца', '💬 По замечанию', { timeOut: 2200 }); return true; }
+            if (isLastPost(i)) {
+                noteArm(i, t);
+                on.delete(i); if (pick?.mes === i) pick = null;
+                if (!reroll()) { A.toast('info', 'Замечание запомнила — свайпни ответ вправо, оно уйдёт в новый вариант', '💬 По замечанию', { timeOut: 3500 }); return true; }
+                A.toast('info', 'Переписываю по замечанию — новым свайпом', '💬 По замечанию', { timeOut: 2200 });
+                A.paintSoon?.();
+                return true;
+            }
+            await run(async () => { await noteRevise(i, t); on.delete(i); pick = null; }, 'Переписала по замечанию — это новый свайп, старый остался');
+            return true;
+        }
+        case 'fx-cap': {
+            const k = `cap${i}`;
+            if (on.has(k)) on.delete(k); else on.add(k);
+            A.paintSoon?.();
+            return true;
+        }
+        case 'fx-cap-copy': {
+            const n = noteOf(A.chatArr()[i]);
+            try { await navigator.clipboard.writeText(n?.t || ''); A.toast('success', 'Замечание скопировано', '💬', { timeOut: 1400 }); } catch { A.toast('info', A.esc(n?.t || ''), '💬 Замечание', { timeOut: 4000 }); }
+            return true;
+        }
         case 'fx-p': {
             const sel = pick?.mes === i ? pick : null;
             if (!sel) return true;
@@ -648,6 +812,7 @@ export async function fixClick(act, el) {
             return true;
         }
         case 'fx-recs': A.recsSheet?.(i); return true;
+        case 'fx-bm': { const r = A.markToggle?.(i); if (r !== null && r !== undefined) A.toast('success', r ? 'Закладка поставлена' : 'Закладка снята', '🔖', { timeOut: 1400 }); A.paintSoon?.(); A.marksBar?.(); return true; }
         case 'fx-mine': await run(() => mine(i), `${A.shortName(user())} — снова твоя`); return true;
         case 'fx-beat': { const hint = box?.querySelector('.lf-fix-in.beat')?.value?.trim() || ''; await run(() => beat(i, hint), 'Дописала бит'); return true; }
         case 'fx-mark': {

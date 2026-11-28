@@ -7,10 +7,16 @@
 // правили, и она уходит обратно. Иначе окно, открытое час назад, затирало бы правки, которые приехали на сервер мимо него.
 // Если сама запись на сервере успела измениться — спросим, чью версию оставить. Метки ядра «Священный таймлайн»
 // (эпохи, даты, тайна и кто знает — поле gc) и всё, чего редактор не показывает, сохраняются как были.
+//
+// 0.82 (по мотивам My Lorebook Manager, код свой): обложки (аватар персонажа у его основной книги или своя картинка),
+// теги, вид «в этом чате» с причинами (чат, карточка, везде, эпоха), мультивыбор и быстрое «везде» на карточке,
+// статистика (записи, ключи, токены — сколько съедают постоянные записи, тяжёлые записи, размер), мультиимпорт,
+// выгрузка книги в .json и нескольких — одним .zip. Обложки и теги живут в настройках Life, лорбуки не меняются.
 
 import { icon } from './icons.js';
 import { openWin, winRender, openSide, closeSide, sideRender, sideBox, winBox, winMod, sure, winOpen, askText } from './win.js';
 import { activeBooks } from './lore.js';
+import { makeZip, download } from './zip.js';
 
 let A = null;
 export function initBooks(api) { A = api; winMod({ pre: 'lb-', click, change, input }); }
@@ -35,11 +41,42 @@ function cfg() {
     const c = s.books;
     if (!Array.isArray(c.folders)) c.folders = [];          // { id, name, parent }
     if (!c.at || typeof c.at !== 'object') c.at = {};       // книга → папка
+    if (!c.tags || typeof c.tags !== 'object') c.tags = {};   // книга → [теги]
+    if (!c.covers || typeof c.covers !== 'object') c.covers = {};   // книга → своя обложка
     if (c.view !== 'grid') c.view = 'list';
     return c;
 }
 
-const ui = { folder: '', q: '', book: '', eq: '', filter: 'all', names: [], active: [], global: [], counts: {}, data: null, err: '', entry: null, moving: false };
+const ui = { folder: '', q: '', book: '', eq: '', filter: 'all', names: [], active: [], global: [], counts: {}, data: null, err: '', entry: null, moving: false,
+    virt: '', tag: '', multi: false, sel: new Set(), why: {}, auto: {}, stats: {}, chatTok: null };
+
+// ───────────── 0.82: теги, обложки, статистика (чистая логика — проверяется тестами) ─────────────
+
+/** Теги книги (нормализованные, без повторов). */
+export const bookTags = (c, n) => [...new Set((Array.isArray(c?.tags?.[n]) ? c.tags[n] : []).map(t => String(t).trim()).filter(Boolean))];
+/** Все теги библиотеки с числом книг: [[тег, n]] по убыванию. */
+export function allTags(c, names) {
+    const by = new Map();
+    for (const n of names) for (const t of bookTags(c, n)) by.set(t, (by.get(t) || 0) + 1);
+    return [...by.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'ru'));
+}
+const est = (t) => Math.ceil(String(t || '').length / 3.2);   // токенов примерно (кириллица ~3 знака на токен)
+/** Статистика книги по данным с сервера (токены — оценка; точные считает таверна, если может). */
+export function statsOf(data) {
+    const all = Object.values(data?.entries || {});
+    const on = all.filter(e => !e.disable);
+    const cons = on.filter(e => e.constant);
+    const keys = all.reduce((a, e) => a + (Array.isArray(e.key) ? e.key.length : 0) + (Array.isArray(e.keysecondary) ? e.keysecondary.length : 0), 0);
+    const heavy = on.map(e => ({ uid: e.uid, name: e.comment || (e.key || []).join(', ') || `#${e.uid}`, tok: est(e.content), cons: !!e.constant })).sort((a, b) => b.tok - a.tok).slice(0, 8);
+    return {
+        n: all.length, on: on.length, off: all.length - on.length, cons: cons.length, vec: on.filter(e => e.vectorized).length, keys,
+        noKeys: on.filter(e => !e.constant && !e.vectorized && !(e.key || []).length).length,
+        tok: on.reduce((a, e) => a + est(e.content), 0), tokCons: cons.reduce((a, e) => a + est(e.content), 0),
+        chars: all.reduce((a, e) => a + String(e.content || '').length, 0), size: JSON.stringify(data || {}).length, heavy,
+    };
+}
+const kb = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} МБ` : `${Math.max(1, Math.round(n / 1024))} КБ`);
+const tk = (n) => (n >= 10000 ? `${Math.round(n / 1000)} тыс.` : String(n));
 
 // ───────────── папки (чистая логика — проверяется тестами) ─────────────
 
@@ -111,7 +148,48 @@ async function reloadNames() {
     ui.names = [...(W.world_names || [])].sort((a, b) => a.localeCompare(b, 'ru'));
     ui.global = [...(W.selected_world_info || [])];
     try { ui.active = A.hasChat?.() ? (await activeBooks(W)).books : []; } catch { ui.active = []; }
+    // 0.82: почему книга в этом чате, и обложки-аватары (основная книга персонажа — его лицо)
+    const why = {};
+    const add = (n, r) => { if (!n) return; why[n] = why[n] || []; if (!why[n].includes(r)) why[n].push(r); };
+    try {
+        const c = A.ctx();
+        if (A.hasChat?.() && c.chatMetadata?.world_info) add(c.chatMetadata.world_info, 'чат');
+        for (const ch of (A.hasChat?.() ? A.chatCards?.() : null) || []) {
+            if (ch?.data?.extensions?.world) add(ch.data.extensions.world, `карточка ${A.shortName(ch.name)}`);
+            (W.world_info?.charLore || []).find(e => e.name === ch.avatar)?.extraBooks?.forEach(b => add(b, `доп. у ${A.shortName(ch.name)}`));
+        }
+        ui.global.forEach(b => add(b, 'везде'));
+        const pl = c.powerUserSettings?.persona_description_lorebook;
+        if (pl && ui.active.includes(pl)) add(pl, 'персона');
+        for (const b of ui.active) if (!why[b]) add(b, 'эпоха');
+        // подключённые к чату — это и то, что нашли причины (чат, карточки, везде), даже если общий сбор не ответил
+        if (A.hasChat?.()) ui.active = [...new Set([...ui.active, ...Object.keys(why)])].filter(b => ui.names.includes(b));
+    } catch { /* */ }
+    ui.why = why;
+    const auto = {};
+    try { for (const ch of A.ctx().characters || []) { const b = ch?.data?.extensions?.world; if (b && ch.avatar && !auto[b]) auto[b] = `/thumbnail?type=avatar&file=${encodeURIComponent(ch.avatar)}`; } } catch { /* */ }
+    ui.auto = auto;
     return W;
+}
+
+const coverOf = (n) => cfg().covers[n] || ui.auto[n] || '';
+/** Обложка книги для соседей (Кодекс): своя или аватар персонажа, чья это основная книга. */
+export function bookCover(n) {
+    if (!A || !n) return '';
+    const own = cfg().covers[n];
+    if (own) return own;
+    if (ui.auto[n]) return ui.auto[n];
+    try { const ch = (A.ctx().characters || []).find(x => x?.data?.extensions?.world === n && x.avatar); return ch ? `/thumbnail?type=avatar&file=${encodeURIComponent(ch.avatar)}` : ''; } catch { return ''; }
+}
+
+/** Сколько постоянных записей уходит модели в этом чате — по всем подключённым книгам (оценка). */
+async function chatTokens() {
+    let tok = 0, n = 0;
+    for (const b of ui.active) {
+        try { const st = ui.stats[b] || (ui.stats[b] = statsOf(await fresh(b))); tok += st.tokCons; n += st.cons; } catch { /* книга не отдалась */ }
+    }
+    ui.chatTok = { tok, n };
+    return ui.chatTok;
 }
 
 async function openBook(name) {
@@ -133,13 +211,40 @@ function libraryHtml() {
     const c = cfg();
     if (ui.err && !ui.names.length) return `<div class="lf-empty small">${esc(ui.err)}</div>`;
     const q = A.norm(ui.q);
-    const badge = (n) => `${ui.active.includes(n) ? '<i class="lw-b on" title="подключён к этому чату">в чате</i>' : ''}${ui.global.includes(n) ? '<i class="lw-b" title="глобальный: во всех чатах">везде</i>' : ''}`;
-    const bookCard = (n) => `<button class="lw-book" data-act="lb-open" data-name="${esc(n)}">${c.view === 'grid' ? `<span class="lw-book-l">${esc(n.trim().charAt(0).toUpperCase())}</span>` : icon('book')}<span class="lw-book-t"><b>${esc(n)}</b><small>${ui.counts[n] !== undefined ? `${ui.counts[n]} ${A.plural(ui.counts[n], 'запись', 'записи', 'записей')}` : ''}${badge(n)}</small></span></button>`;
-    const tools = `<div class="lw-tools"><input type="search" data-in="lb-q" placeholder="Найти лорбук" value="${esc(ui.q)}">
-        <button class="lf-chip${c.view === 'grid' ? ' on' : ''}" data-act="lb-view" title="список или плитки">${icon(c.view === 'grid' ? 'blocks' : 'menu')}</button></div>`;
-    if (q) {
-        const hit = ui.names.filter(n => A.norm(n).includes(q));
-        return `${tools}<div class="lw-books ${c.view}">${hit.map(bookCard).join('') || '<div class="lf-empty small">Ничего не нашлось.</div>'}</div>`;
+    const badge = (n) => `${ui.active.includes(n) ? `<i class="lw-b on" title="${esc((ui.why[n] || []).join(', ') || 'подключён к этому чату')}">${esc(ui.virt === 'chat' && ui.why[n]?.length ? ui.why[n].join(' · ') : 'в чате')}</i>` : ''}${ui.global.includes(n) && ui.virt !== 'chat' ? '<i class="lw-b" title="глобальный: во всех чатах">везде</i>' : ''}${bookTags(c, n).map(t => `<i class="lw-b tag">#${esc(t)}</i>`).join('')}`;
+    const cover = (n) => { const u = coverOf(n); return u ? `<span class="lw-cover"><img src="${esc(u)}" alt="" loading="lazy" onerror="this.parentElement.classList.add('no');this.remove()"><i>${esc(n.trim().charAt(0).toUpperCase())}</i></span>` : (c.view === 'grid' ? `<span class="lw-book-l">${esc(n.trim().charAt(0).toUpperCase())}</span>` : icon('book')); };
+    const bookCard = (n) => {
+        const sel = ui.multi && ui.sel.has(n);
+        const glob = ui.global.includes(n);
+        return `<div class="lw-book${sel ? ' sel' : ''}${ui.multi ? ' multi' : ''}">
+            <button class="lw-book-m" data-act="${ui.multi ? 'lb-pick' : 'lb-open'}" data-name="${esc(n)}">${ui.multi ? `<span class="lw-tick">${sel ? '✓' : ''}</span>` : ''}${cover(n)}<span class="lw-book-t"><b>${esc(n)}</b><small>${ui.counts[n] !== undefined ? `${ui.counts[n]} ${A.plural(ui.counts[n], 'запись', 'записи', 'записей')}` : ''}${badge(n)}</small></span></button>
+            ${!ui.multi && !n.includes(',') ? `<button class="lw-qglob${glob ? ' on' : ''}" data-act="lb-qglob" data-name="${esc(n)}" title="${glob ? 'во всех чатах — снять' : 'включить во всех чатах'}">${icon('globe')}</button>` : ''}
+        </div>`;
+    };
+    const tags = allTags(c, ui.names);
+    const virtN = { chat: ui.active.length, global: ui.global.length };
+    const tools = `<div class="lw-tools"><input type="search" data-in="lb-q" placeholder="Найти лорбук или #тег" value="${esc(ui.q)}">
+        <button class="lf-chip${ui.multi ? ' on' : ''}" data-act="lb-multi" title="выбрать несколько">☑</button>
+        <button class="lf-chip${c.view === 'grid' ? ' on' : ''}" data-act="lb-view" title="список или плитки">${icon(c.view === 'grid' ? 'blocks' : 'menu')}</button></div>
+        <div class="lf-chips lw-virt">${[['', 'Папки'], ['chat', `В этом чате · ${virtN.chat}`], ['global', `Везде · ${virtN.global}`]].map(([k, l]) => `<button class="lf-chip${ui.virt === k ? ' on' : ''}" data-act="lb-virt" data-v="${k}">${l}</button>`).join('')}${tags.length ? tags.slice(0, 14).map(([t, n]) => `<button class="lf-chip${ui.tag === t ? ' on' : ''}" data-act="lb-tagf" data-v="${esc(t)}">#${esc(t)} <small>${n}</small></button>`).join('') : ''}</div>`;
+    const bulk = ui.multi ? `<div class="lw-bulk"><b>Выбрано: ${ui.sel.size}</b>
+        <button class="lf-chip" data-act="lb-bulk-all">все на экране</button>
+        ${ui.sel.size ? `<button class="lf-chip" data-act="lb-bulk-glob" data-v="on">${icon('globe')} везде — вкл</button><button class="lf-chip" data-act="lb-bulk-glob" data-v="off">везде — выкл</button>
+        <button class="lf-chip" data-act="lb-bulk-tag">+ тег</button><button class="lf-chip" data-act="lb-bulk-export">⇩ выгрузить${ui.sel.size > 1 ? ' .zip' : ''}</button>
+        <select data-in="lb-bulk-move"><option value="">в папку…</option><option value="__root">— без папки —</option>${c.folders.map(f => ({ f, label: folderPath(c.folders, f.id).map(x => x.name).join(' › ') })).sort((x, y) => x.label.localeCompare(y.label, 'ru')).map(({ f, label }) => `<option value="${esc(f.id)}">${esc(label)}</option>`).join('')}</select>
+        <button class="lf-chip warn" data-act="lb-bulk-del">${icon('trash')} удалить</button>` : ''}
+        <button class="lf-chip" data-act="lb-multi">готово</button></div>` : '';
+    const tok = ui.chatTok;
+    const chatLine = ui.virt === 'chat' ? `<div class="lf-hint">${tok ? `Постоянные записи подключённых книг уходят модели в каждый ответ: ${tok.n} ${A.plural(tok.n, 'запись', 'записи', 'записей')}, ≈ ${tk(tok.tok)} токенов.${tok.tok > 20000 ? ' <b>Много</b> — часть истории может не влезть: проверь тяжёлые записи в «📊» книги.' : ''}` : '<button class="lf-chip" data-act="lb-chattok">≈ сколько токенов съедают постоянные записи</button>'}</div>` : '';
+    const imp = `<label class="lf-chip lw-imp" title="json, lorebook или png — можно несколько сразу">${icon('upload')} Импорт<input type="file" multiple accept=".json,.lorebook,.png,application/json,image/png" data-in="lb-import" hidden></label>`;
+    // поиск, «в этом чате», «везде», тег — плоским списком
+    if (q || ui.virt || ui.tag) {
+        let hit = ui.virt === 'chat' ? [...ui.active] : ui.virt === 'global' ? [...ui.global] : [...ui.names];
+        if (ui.tag) hit = hit.filter(n => bookTags(c, n).includes(ui.tag));
+        if (q) hit = hit.filter(n => A.norm(n).includes(q.replace(/^#/, '')) || bookTags(c, n).some(t => A.norm(t).includes(q.replace(/^#/, ''))));
+        hit = hit.filter(n => ui.names.includes(n)).sort((x, y) => x.localeCompare(y, 'ru'));
+        return `${tools}${bulk}${chatLine}<div class="lw-books ${c.view}">${hit.map(bookCard).join('') || `<div class="lf-empty small">${ui.virt === 'chat' ? 'К этому чату лорбуки не подключены.' : 'Ничего не нашлось.'}</div>`}</div>
+        <div class="lf-chips wrap">${imp}</div>`;
     }
     const path = folderPath(c.folders, ui.folder);
     if (ui.folder && !path.length) ui.folder = '';
@@ -148,13 +253,13 @@ function libraryHtml() {
     const books = booksIn(ui.names, c.at, c.folders, ui.folder);
     const cur = path[path.length - 1];
     const sug = !ui.folder && !c.folders.length ? suggestFolders(ui.names).slice(0, 8) : [];
-    return `${tools}${crumbs}
+    return `${tools}${bulk}${crumbs}
     ${kids.length ? `<div class="lw-folders">${kids.map(f => `<button class="lw-folder" data-act="lb-folder" data-id="${esc(f.id)}">${icon('folder')}<b>${esc(f.name)}</b><small>${folderCount(ui.names, c.at, c.folders, f.id)}</small></button>`).join('')}</div>` : ''}
     <div class="lw-books ${c.view}">${books.map(bookCard).join('') || (kids.length ? '' : `<div class="lf-empty small">${ui.folder ? 'В папке пусто — открой лорбук и выбери ему эту папку.' : 'Лорбуков нет.'}</div>`)}</div>
-    <div class="lf-chips wrap"><button class="lf-chip" data-act="lb-fnew">${icon('plus')} Папка${cur ? ` в «${esc(A.cut(cur.name, 16))}»` : ''}</button><button class="lf-chip" data-act="lb-new">${icon('plus')} Лорбук</button>
+    <div class="lf-chips wrap"><button class="lf-chip" data-act="lb-fnew">${icon('plus')} Папка${cur ? ` в «${esc(A.cut(cur.name, 16))}»` : ''}</button><button class="lf-chip" data-act="lb-new">${icon('plus')} Лорбук</button>${imp}
         ${cur ? `<button class="lf-chip" data-act="lb-fren" data-id="${esc(cur.id)}">${icon('pencil')} Переименовать папку</button><button class="lf-chip" data-act="lb-fdel" data-id="${esc(cur.id)}">${icon('trash')} Убрать папку</button>` : ''}</div>
     ${sug.length ? `${A.sec('Папки по названию', 'тап — создать')}<div class="lf-chips wrap">${sug.map(g => `<button class="lf-chip" data-act="lb-sug" data-name="${esc(g.name)}">${icon('folder')} ${esc(g.name)} · ${g.books.length}</button>`).join('')}</div>` : ''}
-    <div class="lf-hint">Папки живут в настройках Life: сами лорбуки и их подключения не меняются. Убрать папку — книги вернутся на уровень выше.</div>`;
+    <div class="lf-hint">Папки, теги и обложки живут в настройках Life: сами лорбуки и их подключения не меняются. Убрать папку — книги вернутся на уровень выше. 🌐 на карточке — включить книгу во всех чатах.</div>`;
 }
 
 // ───────────── вид: книга ─────────────
@@ -175,8 +280,11 @@ function bookHtml() {
     const globalOk = !n.includes(',');   // команда /world делит имена по запятой
     const mark = (e) => (e.disable ? '<i class="lw-dot off" title="выключена"></i>' : e.constant ? '<i class="lw-dot const" title="постоянная"></i>' : e.vectorized ? '<i class="lw-dot vec" title="по смыслу (векторы)"></i>' : '<i class="lw-dot" title="по ключам"></i>');
     return `${back}
-    <div class="lw-bookhead"><h2>${esc(n)}</h2><small>${all.length} ${A.plural(all.length, 'запись', 'записи', 'записей')}${ui.active.includes(n) ? ' · подключён к этому чату' : ''}${ui.global.includes(n) ? ' · глобальный' : ''}</small></div>
+    <div class="lw-bookhead">${coverOf(n) ? `<span class="lw-cover big"><img src="${esc(coverOf(n))}" alt="" onerror="this.parentElement.classList.add('no');this.remove()"><i>${esc(n.trim().charAt(0).toUpperCase())}</i></span>` : ''}<div><h2>${esc(n)}</h2><small>${all.length} ${A.plural(all.length, 'запись', 'записи', 'записей')}${ui.active.includes(n) ? ` · в этом чате${ui.why[n]?.length ? ` (${esc(ui.why[n].join(', '))})` : ''}` : ''}${ui.global.includes(n) ? ' · глобальный' : ''}</small></div></div>
     <div class="lf-field row"><label>Папка</label><select data-in="lb-move"><option value="">— без папки —</option>${folders.map(({ f, label }) => `<option value="${esc(f.id)}"${c.at[n] === f.id ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select></div>
+    <div class="lf-chips wrap lw-tagrow">${bookTags(c, n).map(t => `<span class="lf-chip on">#${esc(t)}<button data-act="lb-tag-del" data-v="${esc(t)}" title="убрать тег">×</button></span>`).join('')}<button class="lf-chip" data-act="lb-tag-add">+ тег</button>
+        <label class="lf-chip" title="своя обложка; без неё у основной книги персонажа — его аватар">${icon('image')} обложка<input type="file" accept="image/*" data-in="lb-cover" hidden></label>${c.covers[n] ? '<button class="lf-chip" data-act="lb-cover-del">убрать обложку</button>' : ''}
+        <button class="lf-chip" data-act="lb-stats">📊 статистика</button><button class="lf-chip" data-act="lb-export">⇩ .json</button></div>
     <div class="lw-tools"><input type="search" data-in="lb-eq" placeholder="Название, ключи, текст" value="${esc(ui.eq)}"><button class="lf-chip" data-act="lb-enew">${icon('plus')} Запись</button></div>
     <div class="lf-chips">${chips.map(([k, l]) => `<button class="lf-chip${ui.filter === k ? ' on' : ''}" data-act="lb-filter" data-v="${k}">${l}</button>`).join('')}</div>
     <div class="lw-entries">${shown.map(e => `<div class="lw-entry${e.disable ? ' off' : ''}${ui.entry?.uid === e.uid ? ' cur' : ''}">
@@ -300,6 +408,71 @@ function readEntry(box, e) {
 }
 export const readEntryForm = readEntry;
 
+// ───────────── 0.82: статистика, выгрузка, импорт ─────────────
+
+async function showStats(name) {
+    ui.statsFor = name;
+    let st = null;
+    try { const data = await fresh(name); st = statsOf(data); ui.stats[name] = st; ui.counts[name] = st.n; } catch (e) { A.toast('warning', esc(String(e?.message || e)), '✦ Лорбуки'); return; }
+    openSide({ title: `📊 ${esc(A.cut(name, 36))}`, html: () => statsHtml(name), onClose: () => { ui.statsFor = ''; } });
+    // точные токены — токенайзером таверны (если он есть); до того — оценка
+    try {
+        const tc = A.ctx().getTokenCountAsync;
+        if (typeof tc === 'function') {
+            const data = ui.data && ui.book === name ? ui.data : await fresh(name);
+            const on = Object.values(data.entries).filter(e => !e.disable);
+            const [all, cons] = await Promise.all([tc(on.map(e => e.content || '').join('\n')), tc(on.filter(e => e.constant).map(e => e.content || '').join('\n'))]);
+            if (Number.isFinite(all)) { st.tok = all; st.tokCons = Number.isFinite(cons) ? cons : st.tokCons; st.exact = true; if (ui.statsFor === name) sideRender(); }
+        }
+    } catch { /* остаётся оценка */ }
+}
+
+function statsHtml(name) {
+    const st = ui.stats[name];
+    if (!st) return '<div class="lf-empty small">Считаю…</div>';
+    const row = (k, v, hint = '') => `<div class="lw-st"><span>${k}</span><b>${v}</b>${hint ? `<small>${hint}</small>` : ''}</div>`;
+    const t = st.exact ? '' : '≈ ';
+    return `<div class="lw-stats">
+        ${row('Записей', st.n, `включены ${st.on} · выключены ${st.off}`)}
+        ${row('Постоянные', st.cons, 'уходят модели в каждый ответ')}
+        ${st.vec ? row('По смыслу (векторы)', st.vec) : ''}
+        ${row('Ключей', st.keys, st.noKeys ? `без ключей и не постоянные: ${st.noKeys} — не сработают никогда` : '')}
+        ${row('Токенов во включённых', `${t}${tk(st.tok)}`)}
+        ${row('Из них постоянные', `${t}${tk(st.tokCons)}`, st.tokCons > 12000 ? '<b>много</b>: каждый ответ платит за них и теснит историю' : '')}
+        ${row('Текста', `${tk(st.chars)} зн.`)}
+        ${row('Файл', kb(st.size))}
+    </div>
+    ${st.heavy.length ? `${A.sec('Самые тяжёлые', 'тап — открыть запись')}<div class="lw-heavy">${st.heavy.map(h => `<button data-act="lb-heavy" data-uid="${esc(h.uid)}" data-name="${esc(name)}"><span>${h.cons ? '<i class="lw-dot const"></i>' : '<i class="lw-dot"></i>'}${esc(A.cut(h.name, 60))}</span><b>≈ ${tk(h.tok)}</b></button>`).join('')}</div>` : ''}
+    <div class="lf-hint">Токены — ${st.exact ? 'токенайзером таверны' : 'оценка по длине текста'}. Однажды 63 тыс. токенов лорбуков уже вытеснили историю — следи за постоянными.</div>`;
+}
+
+async function exportBooks(names) {
+    const list = names.filter(n => ui.names.includes(n));
+    if (!list.length) return;
+    const files = [];
+    for (const n of list) { try { files.push({ name: `${n}.json`, data: JSON.stringify(await fresh(n), null, 4) }); } catch (e) { A.toast('warning', `«${esc(n)}» не отдался: ${esc(String(e?.message || e))}`, '✦ Лорбуки'); } }
+    if (!files.length) return;
+    if (files.length === 1) download(files[0].name, files[0].data, 'application/json');
+    else { const d = new Date(); download(`lorebooks-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.zip`, makeZip(files), 'application/zip'); }
+    A.toast('success', files.length === 1 ? 'Лорбук выгружен' : `Выгружено: ${files.length} одним .zip`, '✦ Лорбуки', { timeOut: 2000 });
+}
+
+async function importBooks(files) {
+    const W = await WI();
+    if (!W?.importWorldInfo) { A.toast('warning', 'Эта версия таверны не даёт импортировать лорбуки расширениям', '✦ Лорбуки'); return; }
+    let n = 0;
+    for (const f of files) { try { const r = await W.importWorldInfo(f); if (r !== false) n++; } catch (e) { A.toast('warning', `«${esc(f.name)}»: ${esc(String(e?.message || e))}`, '✦ Лорбуки'); } }
+    await reloadNames();
+    winRender();
+    if (n > 1) A.toast('success', `Импортировано: ${n}`, '✦ Лорбуки', { timeOut: 2000 });
+}
+
+async function setGlobal(n, state) {
+    if (n.includes(',')) return false;
+    await A.ctx().executeSlashCommandsWithOptions?.(`/world state=${state} silent=true ${n}`);
+    return true;
+}
+
 // ───────────── клики ─────────────
 
 function showEntry(e, extra = {}) {
@@ -326,6 +499,62 @@ async function click(act, el) {
     const save = () => A.saveSettings();
     switch (act) {
         case 'lb-view': c.view = c.view === 'grid' ? 'list' : 'grid'; save(); winRender(); return;
+        case 'lb-virt': ui.virt = el.dataset.v || ''; if (ui.virt === 'chat' && !ui.chatTok) chatTokens().then(() => winRender()).catch(() => null); winRender(); return;
+        case 'lb-tagf': ui.tag = ui.tag === el.dataset.v ? '' : el.dataset.v; winRender(); return;
+        case 'lb-chattok': await A.withBusy(el, () => chatTokens(), 'Считаю…'); winRender(); return;
+        case 'lb-multi': ui.multi = !ui.multi; if (!ui.multi) ui.sel.clear(); winRender(); return;
+        case 'lb-pick': { const n = el.dataset.name; if (ui.sel.has(n)) ui.sel.delete(n); else ui.sel.add(n); winRender(); return; }
+        case 'lb-bulk-all': winBox()?.querySelectorAll('[data-act="lb-pick"]').forEach(b => ui.sel.add(b.dataset.name)); winRender(); return;
+        case 'lb-qglob': {
+            const n = el.dataset.name;
+            try { await setGlobal(n, ui.global.includes(n) ? 'off' : 'on'); } catch (e) { A.toast('warning', esc(String(e?.message || e)), '✦ Лорбуки'); }
+            await reloadNames(); winRender();
+            return;
+        }
+        case 'lb-bulk-glob': {
+            const want = el.dataset.v === 'on' ? 'on' : 'off';
+            await A.withBusy(el, async () => { for (const n of ui.sel) { try { await setGlobal(n, want); } catch { /* */ } } }, 'Переключаю…');
+            await reloadNames(); winRender();
+            return;
+        }
+        case 'lb-bulk-tag': {
+            const t = (await askText('Тег для выбранных', ui.tag || '')).replace(/^#/, '').trim().slice(0, 30);
+            if (!t) return;
+            for (const n of ui.sel) c.tags[n] = [...new Set([...bookTags(c, n), t])];
+            save(); winRender();
+            return;
+        }
+        case 'lb-bulk-export': await A.withBusy(el, () => exportBooks([...ui.sel]), 'Собираю…'); return;
+        case 'lb-bulk-del': {
+            if (!ui.sel.size || !sure(el, `Удалить ${ui.sel.size} ${A.plural(ui.sel.size, 'лорбук', 'лорбука', 'лорбуков')} совсем?`)) return;
+            const W = await WI();
+            if (!W) return;
+            await A.withBusy(el, async () => {
+                // перед удалением — копия всех выбранных одним файлом: удалённое можно вернуть импортом
+                await exportBooks([...ui.sel]);
+                for (const n of ui.sel) { try { await W.deleteWorldInfo(n); delete c.at[n]; delete c.tags[n]; delete c.covers[n]; } catch (e) { A.toast('warning', `«${esc(n)}»: ${esc(String(e?.message || e))}`, '✦ Лорбуки'); } }
+            }, 'Удаляю…');
+            ui.sel.clear(); save();
+            await reloadNames(); winRender();
+            return;
+        }
+        case 'lb-tag-add': {
+            const t = (await askText('Тег', '')).replace(/^#/, '').trim().slice(0, 30);
+            if (!t) return;
+            c.tags[ui.book] = [...new Set([...bookTags(c, ui.book), t])];
+            save(); winRender();
+            return;
+        }
+        case 'lb-tag-del': { c.tags[ui.book] = bookTags(c, ui.book).filter(t => t !== el.dataset.v); if (!c.tags[ui.book].length) delete c.tags[ui.book]; save(); winRender(); return; }
+        case 'lb-cover-del': delete c.covers[ui.book]; save(); winRender(); return;
+        case 'lb-stats': await showStats(ui.book); return;
+        case 'lb-export': await A.withBusy(el, () => exportBooks([ui.book]), 'Выгружаю…'); return;
+        case 'lb-heavy': {
+            if (ui.book !== el.dataset.name) await openBook(el.dataset.name);
+            const e = ui.data?.entries?.[el.dataset.uid];
+            if (e) showEntry(e);
+            return;
+        }
         case 'lb-folder': ui.folder = el.dataset.id || ''; winRender(); return;
         case 'lb-back': ui.book = ''; ui.data = null; closeSide(); await reloadNames(); winRender(); return;
         case 'lb-open': await openBook(el.dataset.name); return;
@@ -383,12 +612,13 @@ async function click(act, el) {
             return;
         }
         case 'lb-del': {
-            if (!sure(el, 'Удалить лорбук совсем?')) return;
+            if (!sure(el, 'Удалить лорбук совсем? (копия скачается)')) return;
             const W = await WI();
             const n = ui.book;
             if (!W) return;
+            try { await exportBooks([n]); } catch { /* копия — по возможности */ }
             await W.deleteWorldInfo(n);
-            delete c.at[n]; save();
+            delete c.at[n]; delete c.tags[n]; delete c.covers[n]; save();
             ui.book = ''; ui.data = null; closeSide();
             await reloadNames(); winRender();
             A.toast('success', `«${esc(n)}» удалён`, '✦ Лорбуки');
@@ -454,6 +684,28 @@ function change(el) {
     const k = el?.dataset?.in;
     if (!k || !k.startsWith('lb-')) return false;
     if (k === 'lb-move') { const c = cfg(); if (el.value) c.at[ui.book] = el.value; else delete c.at[ui.book]; A.saveSettings(); return true; }
+    if (k === 'lb-bulk-move') {
+        const c = cfg();
+        const v = el.value;
+        if (!v) return true;
+        for (const n of ui.sel) { if (v === '__root') delete c.at[n]; else c.at[n] = v; }
+        A.saveSettings(); winRender();
+        A.toast('success', 'Разложила по папке', '✦ Лорбуки', { timeOut: 1400 });
+        return true;
+    }
+    if (k === 'lb-import') { const files = [...(el.files || [])]; el.value = ''; if (files.length) importBooks(files).catch(e => A.toast('warning', esc(String(e?.message || e)), '✦ Лорбуки')); return true; }
+    if (k === 'lb-cover') {
+        const f = el.files?.[0];
+        el.value = '';
+        if (!f) return true;
+        (async () => {
+            try {
+                const path = await A.uploadImage(await A.fileToJpeg(f, 700), 'life_lbcover');
+                cfg().covers[ui.book] = path; A.saveSettings(); winRender();
+            } catch (e) { A.toast('warning', `Обложка не загрузилась: ${esc(String(e?.message || e))}`, '✦ Лорбуки'); }
+        })();
+        return true;
+    }
     if (k === 'lb-on') {
         const uid = el.dataset.uid;
         const want = !el.checked;
@@ -486,7 +738,7 @@ function input(el) {
 
 /** Открыть библиотеку; book — сразу книгу, uid — сразу запись. */
 export async function openBooks({ book = '', uid = null } = {}) {
-    ui.book = ''; ui.data = null; ui.q = ''; ui.entry = null;
+    ui.book = ''; ui.data = null; ui.q = ''; ui.entry = null; ui.multi = false; ui.sel.clear(); ui.chatTok = null; ui.stats = {};
     openWin({ id: 'books', title: `${icon('book')} Лорбуки`, html: mainHtml });
     const W = await reloadNames();
     winRender();

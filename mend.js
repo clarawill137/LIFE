@@ -90,7 +90,7 @@ function check(i) {
 
 // ───────────── запрос ─────────────
 
-function chidOf(m) {
+export function chidOf(m) {
     const c = A.ctx();
     const list = c.characters || [];
     let k = m.original_avatar ? list.findIndex(x => x.avatar === m.original_avatar) : -1;

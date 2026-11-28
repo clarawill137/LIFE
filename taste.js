@@ -137,7 +137,7 @@ export function whySet(i, id, text = '', learn = true) {
         if (!own) return false;
         const hit = t.whyOwn.find(x => x.who === who && A.norm(x.t) === A.norm(own));
         if (hit) hit.n++; else t.whyOwn.push({ who, t: own, n: 1 });
-        if (t.whyOwn.length > 40) t.whyOwn.splice(0, t.whyOwn.length - 40);
+        trimOwn(t);
     } else {
         if (!reasonBy(id)) return false;
         if (learn) {   // мнение контролёра в её статистику не идёт — только её собственные тапы
@@ -151,8 +151,34 @@ export function whySet(i, id, text = '', learn = true) {
     return true;
 }
 
+/** 0.82: за потолком 40 уходят разовые причины (×1), самые старые из них, — повторённые (×2+) держатся: они и учат. */
+function trimOwn(t) {
+    while (t.whyOwn.length > 40) {
+        const k = t.whyOwn.findIndex(x => (x.n || 1) < 2);
+        t.whyOwn.splice(k >= 0 ? k : 0, 1);
+    }
+}
+
+/**
+ * 0.82: замечание ко всему посту («✎ править» → «💬 по замечанию») — в обучение «Вкуса», как своя причина реролла:
+ * повторилось дважды у одного персонажа — уходит модели в постоянное «чаще всего отвергает». Без разового «напиши иначе»:
+ * правка по замечанию — тот же ответ, переписанный, а не новый.
+ */
+export function whyLearn(who, text) {
+    if (!A) return false;
+    const own = str(text).slice(0, 200);
+    if (!own) return false;
+    const t = T();
+    const w = A.canonName(who) || '';
+    const hit = t.whyOwn.find(x => x.who === w && A.norm(x.t) === A.norm(own));
+    if (hit) { hit.n++; hit.note = true; } else t.whyOwn.push({ who: w, t: own, n: 1, note: true });
+    trimOwn(t);
+    A.saveSettings();
+    return true;
+}
+
 /** Свайп последнего ответа «вправо» — новый вариант (как тап по стрелке). Стоит не на последнем варианте — долистать. */
-function reroll() {
+export function reroll() {
     try {
         const btn = document.querySelector('#chat .mes.last_mes .swipe_right');
         if (!btn) return false;

@@ -30,8 +30,48 @@ export function cutTail(text) {
 
 const rendered = (i) => !!document.querySelector(`#chat .mes[mesid="${i}"]`);
 
+// ───────────── 0.82: &quot; &lt; &gt; от Opus (идея — чистильщики BB UI Regex Pack) ─────────────
+// Opus иногда пишет разметку экранированной: «&lt;details&gt;» вместо «<details>» — плашка GC показывается кодом,
+// а кавычки — «&quot;». Чиним только ТЕКСТ между тегами: внутри настоящих тегов (атрибуты, инструкция картинки SLAY
+// в data-iig-instruction) экранирование законное и остаётся как было.
+const entOn = () => A.settings().tidyEnt !== false;
+/** Текст с починенными сущностями или null — если чинить нечего. */
+export function fixEntities(text) {
+    const s = String(text || '');
+    if (!/&(?:quot|lt|gt|#34|#60|#62);/i.test(s)) return null;
+    let out = '', last = 0, changed = false;
+    const dec = (t) => { const r = t.replace(/&quot;|&#34;/gi, '"').replace(/&lt;|&#60;/gi, '<').replace(/&gt;|&#62;/gi, '>'); if (r !== t) changed = true; return r; };
+    const re = /<[^<>]*>/g;
+    let m;
+    while ((m = re.exec(s))) { out += dec(s.slice(last, m.index)) + m[0]; last = m.index + m[0].length; }
+    out += dec(s.slice(last));
+    return changed ? out : null;
+}
+
+/** Починить сущности в посте i (в памяти, без сохранения — как и огрызок). */
+export function tidyEnt(i) {
+    if (!A || !entOn() || tidyHold.has(i)) return false;
+    const c = A.ctx();
+    const m = c.chat?.[i];
+    if (!m || m.is_user || m.is_system || typeof m.mes !== 'string') return false;
+    const fixed = fixEntities(m.mes);
+    if (fixed == null) return false;
+    const old = m.mes;
+    m.mes = fixed;
+    if (Array.isArray(m.swipes) && m.swipes[m.swipe_id] === old) m.swipes[m.swipe_id] = fixed;
+    const dt = m.extra?.display_text;
+    if (typeof dt === 'string') { const f2 = fixEntities(dt); if (f2 != null) m.extra.display_text = f2; }
+    if (rendered(i)) {
+        try { c.updateMessageBlock?.(i, m); } catch (e) { console.warn('[Life] перерисовать пост', e); }
+        try { c.eventSource.emit(c.eventTypes.MESSAGE_UPDATED, i); } catch { /* */ }
+    }
+    console.info(`[Life] пост #${i}: починила &quot;/&lt;/&gt; (Opus)`);
+    return true;
+}
+
 /** Починить пост i в памяти: текст, свайп, текст показа ExtBlocks; перерисовать, если он на экране. */
 export function tidyMessage(i) {
+    try { tidyEnt(i); } catch (e) { console.warn('[Life] сущности', e); }
     if (!A || !on() || tidyHold.has(i)) return false;
     const c = A.ctx();
     const m = c.chat?.[i];

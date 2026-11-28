@@ -17,7 +17,7 @@
 // Чтение и правка — без запросов к модели; Летописец — в его обычном запросе; умная модель — только по кнопке.
 
 import { activeBooks, eraVisible } from './lore.js';
-import { commitEntry, entrySig, parseKeys, openBooks, freshBook, wiModule } from './books.js';
+import { commitEntry, entrySig, parseKeys, openBooks, freshBook, wiModule, bookCover } from './books.js';
 import { knowStore } from './know.js';
 import { peopleList, npcImg } from './people.js';
 import { canonText } from './canon.js';
@@ -217,6 +217,7 @@ function homeHtml() {
     try { pairs = pairList(); } catch { /* */ }
     return `<div class="lf-kx-grid">${SECS.map(([id, t, ic]) => `<button class="lf-kx-tile" data-act="kx-sec" data-v="${id}">${icon(ic)}<b>${esc(t)}</b><small>${id === 'people' ? `${people.length} · ${n(id)} зап.` : id === 'sort' ? `${n(id)}${inbox ? ` + ${inbox} новых` : ''}` : n(id)}</small></button>`).join('')}
         <button class="lf-kx-tile" data-act="kx-pairs">${icon('rings')}<b>Пары</b><small>${pairs.length}</small></button></div>
+        ${(() => { const al = list.filter(x => x.on && x.constant); const t = al.reduce((a, x) => a + Math.ceil(String(x.text || '').length / 3.2), 0); return al.length ? `<div class="lf-hint">Всегда в памяти: ${al.length} ${A.plural(al.length, 'статья', 'статьи', 'статей')} ≈ ${t >= 10000 ? `${Math.round(t / 1000)} тыс.` : t} токенов в каждом ответе${t > 20000 ? ' — много, история может не влезть' : ''}.</div>` : ''; })()}
         ${cfg().facts.length ? `<div class="lf-pu-sub">Новое из истории — у статей</div><div class="lf-kx-list">${[...new Set(cfg().facts.map(f => f.key))].slice(0, 8).map(k => byKey(k)).filter(Boolean).map(row).join('')}</div>` : ''}`;
 }
 
@@ -279,7 +280,7 @@ function artHtml() {
             ${eraBits(x).length || x.gc?.secret ? `<div>${icon('clock')} ${esc([...eraBits(x), x.gc?.secret ? 'тайна' : ''].filter(Boolean).join(' · '))}</div>` : ''}
             ${kn.length ? `<div>${icon('eye')} ${kn.map(k => `${esc(A.cut(k.t, 70))} — знают: ${esc(k.who.join(', ') || 'никто')}`).join('<br>')}</div>` : ''}
             <div>${icon('book')} ${fired >= 0 ? `срабатывала в посте <button class="lf-link" data-act="jump" data-mes="${fired}">#${fired}</button>` : 'в последних постах не срабатывала'} · ${esc(!x.on ? 'выключена' : x.constant ? 'всегда в памяти' : x.vectorized ? 'по смыслу' : 'когда звучат слова')}</div>
-            <div>${icon('file')} ${esc(srcLine(x))}</div>
+            <div>${bookCover(x.book) ? `<img class="lf-kx-bk" src="${esc(bookCover(x.book))}" alt="" onerror="this.remove()">` : icon('file')} ${esc(srcLine(x))} · ≈ ${Math.ceil(String(x.text || '').length / 3.2)} ток.${x.on && x.constant ? ' в каждом ответе' : ''}</div>
         </div>
         ${rel.length ? `${A.sec('Связано с')}<div class="lf-chips wrap">${rel.map(y => `<button class="lf-chip" data-act="kx-art" data-k="${esc(y.key)}">${icon((SECS.find(s => s[0] === y.sec) || SECS[9])[2])} ${esc(A.cut(y.title.replace(/^[★◇\s]+/, ''), 40))}</button>`).join('')}</div>` : ''}
         ${facts.length ? `${A.sec('Новое из истории', String(facts.length))}<div class="lf-kx-facts">${facts.map(f => `<div><span>${esc(f.fact)}</span><button class="lf-link" data-act="jump" data-mes="${f.mes}">#${f.mes}</button><button class="lf-iconbtn sm" data-act="kx-fact-x" data-v="${esc(f.id)}">${icon('x')}</button></div>`).join('')}</div>

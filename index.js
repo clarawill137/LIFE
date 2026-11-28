@@ -49,7 +49,9 @@ import { initHabits, habitsPrompt, habitsHtml, habitsClick } from './habits.js';
 import { initCrowd, crowdPrompt, crowdSceneHtml, crowdClick } from './crowd.js';
 import { initStones, stonesNow, stonesPrompt, stonesChron, stonesAfterPost, stonesHtml, stonesClick, stonesOwns } from './stones.js';
 import { initEra, applyEra, eraHtml, eraClick } from './era.js';
-import { initFix, paintFix, fixTap, fixClick, rewriteFor } from './fix.js';
+import { initFix, paintFix, fixTap, fixClick, rewriteFor, noteOnce, noteGenEnd, fixOpen } from './fix.js';
+import { initMarks, paintMarks, paintMarksBar, marksClick, marksHtml, markToggle, markOn as markOnPost } from './marks.js';
+import { initTrap, syncTrap, trapHtml, trapClick } from './trap.js';
 import { initLore, coreRefresh, loreFor, cardText } from './lore.js';
 import { initSeed, seedApply } from './seed.js';
 import { makeChronMemory } from './memory.js';
@@ -92,7 +94,7 @@ import { initPress, renderPress, pressPrompt, pressClick } from './press.js';
 import { initPlates, platesSync, platesPrompt } from './plates.js';
 import { initCast, castPrompt } from './cast.js';
 import { initKnock, knockClick, paintKnock, knockSceneHtml } from './knock.js';
-import { initTidy, tidyMessage } from './tidy.js';
+import { initTidy, tidyMessage, tidyEnt } from './tidy.js';
 import { initMend, mendWanted, mendPost, mendLast, setMesText } from './mend.js';
 import { initTaste, tastePrompt, tasteOnce, tasteChron, tasteAfterPost, paintTaste, tasteClick, tasteHtml, polish, tasteSnap, tasteEdited, tasteGenEnd, paintOocBar, oocFor } from './taste.js';
 import { initArt, onArtClick, artOnReceived, artTidy, paintArt, onArtPick } from './art.js';
@@ -165,7 +167,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '0.81.0';
+const VERSION = '0.82.0';
 const PROMPT_KEY = 'life_move';
 const WARDROBE_DRAW = '/scripts/extensions/third-party/wardrobe/draw.js';
 
@@ -173,6 +175,7 @@ const DEFAULTS = {
     enabled: true,
     showFab: true,
     fabPos: null,
+    tidyEnt: true,
     chatMarks: 'off',
     chapterBy: 'top',
     aliases: '',
@@ -1018,6 +1021,8 @@ function updateMovePrompt(type, consume = false) {
     try { const tp = settings().enabled && hasChat() ? twistPrompt(type, consume) : ''; if (tp) modes = [modes, tp].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] твист', e); }
     if (drama) modes = [modes, drama].filter(Boolean).join('\n');
     try { const tp = settings().enabled && hasChat() ? tasteOnce(type) : ''; if (tp) modes = [modes, tp].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] вкус', e); }
+    // 0.82: «💬 по замечанию» — тот же ответ, переписанный с замечанием (свайп последнего ответа)
+    try { const np = settings().enabled && hasChat() ? noteOnce(type) : ''; if (np) modes = [modes, np].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] по замечанию', e); }
     try { const ap = settings().enabled && hasChat() ? arcOnce(type, consume) : ''; if (ap) modes = [modes, ap].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] ружьё', e); }
     try { const cp = settings().enabled && hasChat() ? castPrompt(type, consume) : ''; if (cp) modes = [modes, cp].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] каждый за себя', e); }
     try { const dp = settings().enabled && hasChat() ? duoPrompt(type, consume) : ''; if (dp) modes = [modes, dp].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] вдвоём', e); }
@@ -2056,7 +2061,8 @@ function decorate() {
         const s = settings();
         const mesEls = chatEl.querySelectorAll(':scope > .mes[mesid]');
         if (!s.enabled || !hasChat()) {
-            mesEls.forEach(el => { el.classList.remove('lf-out', 'lf-marker'); el.querySelectorAll('.lf-pchips, .lf-shot, .lf-shot-sug, .lf-shot-btn, .lf-pm-btn, .lf-pm-re').forEach(x => x.remove()); });
+            mesEls.forEach(el => { el.classList.remove('lf-out', 'lf-marker'); el.querySelectorAll('.lf-pchips, .lf-shot, .lf-shot-sug, .lf-shot-btn, .lf-pm-btn, .lf-pm-re, .lf-mark-flag, .lf-mark-wrap').forEach(x => x.remove()); });
+            try { paintMarksBar(); } catch { /* */ }
             return;
         }
         // чат остаётся сплошным: только прячем служебные отметки Life и (по желанию) ставим тонкую черту, где сменилось место
@@ -2072,6 +2078,7 @@ function decorate() {
             if (st && st.idx > 0) el.insertAdjacentHTML('beforebegin', thinHtml(st));
         }
         paintChips();
+        try { paintMarksBar(); } catch (e) { console.warn('[Life] закладки: полоса', e); }
     } catch (e) {
         console.error('[Life] decorate', e);
     } finally {
@@ -2945,7 +2952,7 @@ function renderWorld() {
     }
     let body = '';
     if (tab === 'days') {
-        body = (() => { try { return daysHtml() + (() => { try { return sagaHtml(); } catch (e) { console.warn('[Life] хроника', e); return ''; } })() + recapCfgHtml(); } catch (e) { console.warn('[Life] дни', e); return ''; } })();
+        body = (() => { try { return daysHtml() + (() => { try { return marksHtml(); } catch (e) { console.warn('[Life] закладки', e); return ''; } })() + (() => { try { return sagaHtml(); } catch (e) { console.warn('[Life] хроника', e); return ''; } })() + recapCfgHtml(); } catch (e) { console.warn('[Life] дни', e); return ''; } })();
     } else if (tab === 'cal') {
         body = (() => { try { return calHtml(); } catch (e) { console.warn('[Life] календарь', e); return ''; } })();
     } else if (tab === 'events') {
@@ -3045,6 +3052,8 @@ function renderCfg() {
         <div class="lf-field"><label>Главы в самом чате</label>
             <select data-set="chatMarks"><option value="off" ${s.chatMarks !== 'thin' ? 'selected' : ''}>никак — сплошной чат, главы только здесь</option><option value="thin" ${s.chatMarks === 'thin' ? 'selected' : ''}>тонкая строчка, где сменилось место</option></select></div>
         ${sw('showFab', 'Плавающая кнопка со свечой')}
+        ${sw('tidyEnt', 'Чинить &amp;quot; &amp;lt; &amp;gt; в ответах (бывает у Opus: плашки показываются кодом)')}
+        ${(() => { try { return trapHtml(); } catch (e) { console.warn('[Life] ловушка', e); return ''; } })()}
         <div class="lf-field"><label>Новая глава, когда меняется</label>
             <select data-set="chapterBy"><option value="top" ${s.chapterBy !== 'full' ? 'selected' : ''}>место целиком (квартира → бар)</option><option value="full" ${s.chapterBy === 'full' ? 'selected' : ''}>даже комната (кухня → спальня)</option></select></div>
         ${sec('Летописец')}
@@ -4209,6 +4218,7 @@ async function onChange(ev) {
         obj[k] = el.type === 'checkbox' ? el.checked : el.value;
         saveSettings();
         if (k === 'showFab' || k === 'enabled') syncFab();
+        if (k === 'enabled') { try { syncTrap(); paintMarksBar(); } catch { /* */ } }
         if (['enabled', 'chatMarks', 'chapterBy', 'aliases'].includes(k)) { invalidate(); decorate(); }
         if (k === 'sceneBg' || k === 'enabled') updateSceneBg();
         if (path[0] === 'detail' || path[0] === 'shot' || path[0] === 'call') paintChips();
@@ -4722,7 +4732,17 @@ jQuery(async () => {
     addRecs((i) => coreRecs(i), calRecs, stanceRecs, ritualRecs, stepsRecs, shardsRecs, johariRecs, trigRecs, hurtRecs, simRecs, innerRecs, replyRecs, echoRecs);
     addRecs(rulesRecs);
     hubMods.push({ pre: 'rec-', click: recsClick, label: 'Что записал пост' });
-    initFix({ ...extApi, openHub, closeHub, queueChron: (i) => queueChron(i), shootPost: (i, kind, at) => shootShot(i, { kind, at }), recsSheet: (i) => recsSheet(i), guideSheet: (k) => guideSheet(k), coreOf: (w) => coreOf(w) });
+    initFix({ ...extApi, openHub, closeHub, queueChron: (i) => queueChron(i), shootPost: (i, kind, at) => shootShot(i, { kind, at }), recsSheet: (i) => recsSheet(i), guideSheet: (k) => guideSheet(k), coreOf: (w) => coreOf(w),
+        genActive: () => genActive, markToggle: (i) => markToggle(i), markHas: (i) => !!markOnPost(chatArr(), Array.isArray(chatMeta().marks) ? chatMeta().marks : [], i), marksBar: () => paintMarksBar() });
+    // 0.82: закладки, полоса над чатом, плавающая ✎ (marks.js)
+    try {
+        initMarks({ ...extApi, jumpTo: (i) => jumpTo(i), closeHub, openHub, openDays: () => { ui.worldTab = 'days'; openHub('world'); }, fixOpen: (i) => fixOpen(i) });
+        painters.push((el, id) => paintMarks(el, id));
+        chatClicks.push((act, el) => marksClick(act, el));
+        hubMods.push({ pre: 'mk-', click: marksClick, label: 'Закладки' });
+    } catch (e) { console.warn('[Life] закладки', e); }
+    // 0.82: ловушка плавающих кнопок (trap.js)
+    try { initTrap(extApi); hubMods.push({ pre: 'tp-', click: trapClick, label: 'Ловушка кнопок' }); syncTrap(1800); } catch (e) { console.warn('[Life] ловушка', e); }
     initLore(extApi);
     initOoc({ ...extApi, namesInText, rewriteFor: (i, q, w, why) => rewriteFor(i, q, w, why) });
     initLang(extApi);
@@ -5137,6 +5157,8 @@ jQuery(async () => {
     const onAi = (id, type) => {
         later();
         const i = Number(id);
+        // 0.82: «&lt;details&gt;» от Opus — сразу, до редактора «Вкуса» и Летописца
+        try { if (Number.isFinite(i)) tidyEnt(i); } catch (e) { console.warn('[Life] сущности', e); }
         // оборванный пост (Gemini рвёт хвост) — дописать; Летописец — уже по целому посту
         const mending = Number.isFinite(i) && i === lastAiIndex() && mendWanted(i, type);
         // сперва редактор «Вкуса» (чинит мелочи; грубый провал — прицельный реролл), потом Летописец читает уже причёсанное
@@ -5181,6 +5203,7 @@ jQuery(async () => {
         genActive = false;
         const cm = chatMeta();
         if (cm.director?.once && lastAiIndex() > (cm.director.after ?? -1)) { cm.director = null; saveMeta(); }
+        try { noteGenEnd(); } catch (e) { console.warn('[Life] по замечанию', e); }
         try { tasteGenEnd(); } catch (e) { console.warn('[Life] вкус', e); }
         updateMovePrompt();
     };

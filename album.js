@@ -38,10 +38,20 @@ function photoOf(a, b, m) {
 
 const tilt = (k) => { let h = 0; for (const ch of k) h = (h * 31 + ch.charCodeAt(0)) | 0; return ((h >>> 0) % 7) - 3; };
 
+// 0.82 (DreamAlbum): фото можно спрятать из альбома — не удаляется, лежит в «Скрытых», возвращается тапом.
+const view = { hidden: false, all: false };
+
 export function albumHtml(who, other, moments) {
     if (!moments?.length) return '<div class="lf-empty small">Моментов пары пока нет — Летописец отмечает их сам (первый поцелуй, ключ от квартиры, ссора и примирение).</div>';
-    const list = [...moments].reverse().slice(0, 40);
-    return `<div class="lf-album">${list.map(m => {
+    const rev = [...moments].reverse();
+    const isHid = (m) => !!M()[momentKey(who, other, m)]?.hidden;
+    const vis = rev.filter(m => !isHid(m));
+    const hid = rev.filter(isHid);
+    if (view.hidden && !hid.length) view.hidden = false;
+    const pool = view.hidden ? hid : vis;
+    const list = view.all ? pool : pool.slice(0, 40);
+    const foot = `<div class="lf-chips wrap lf-album-foot">${pool.length > list.length ? `<button class="lf-chip" data-act="al-all">ещё ${pool.length - list.length}</button>` : ''}${hid.length ? `<button class="lf-chip${view.hidden ? ' on' : ''}" data-act="al-hidden">${view.hidden ? '← к альбому' : `🙈 скрытые: ${hid.length}`}</button>` : ''}</div>`;
+    return `${view.hidden ? '<div class="lf-hint">Скрытые фото: в альбоме их не видно, но они на месте. 👁 — вернуть.</div>' : ''}<div class="lf-album">${list.map(m => {
         const k = momentKey(who, other, m);
         const ph = photoOf(who, other, m);
         const q = quoteOf(m.mes);
@@ -59,9 +69,10 @@ export function albumHtml(who, other, moments) {
                 <button data-act="al-shoot" data-k="${esc(k)}" data-mes="${m.mes}" data-a="${esc(who)}" data-b="${esc(other)}" data-t="${esc(m.text)}" title="Снять заново">${A.icon('camera')}</button>
                 <label title="Своё фото">${A.icon('upload')}<input type="file" accept="image/*" data-file="album" data-k="${esc(k)}" hidden></label>
                 ${ph?.own ? `<button data-act="al-clear" data-k="${esc(k)}" title="Убрать фото">${A.icon('x')}</button>` : ''}
+                <button data-act="al-hide" data-k="${esc(k)}" title="${view.hidden ? 'вернуть в альбом' : 'спрятать из альбома (не удаляется)'}">${view.hidden ? '👁' : '🙈'}</button>
             </div>
         </figure>`;
-    }).join('')}</div>`;
+    }).join('')}</div>${foot}`;
 }
 
 export function albumSetImg(k, path) { if (!k) return; M()[k] = { ...(M()[k] || {}), img: path }; A.saveMeta(); }
@@ -88,5 +99,8 @@ export async function albumClick(act, el) {
         return true;
     }
     if (act === 'al-clear') { delete M()[el.dataset.k]?.img; A.saveMeta(); A.render(); return true; }
+    if (act === 'al-hide') { const k = el.dataset.k; const cur = M()[k] || {}; if (cur.hidden) delete cur.hidden; else cur.hidden = true; M()[k] = cur; A.saveMeta(); A.render(); return true; }
+    if (act === 'al-hidden') { view.hidden = !view.hidden; view.all = false; A.render(); return true; }
+    if (act === 'al-all') { view.all = true; A.render(); return true; }
     return false;
 }

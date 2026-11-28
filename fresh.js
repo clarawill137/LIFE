@@ -3,6 +3,11 @@
 // Модель получает «не повторять» (а фирменное, но слишком частое — «реже»). Список сам обновляется:
 // что снова нашлось — крепнет, что пропало — через пару проверок уходит. Руками: снять (больше не ловить) и добавить своё.
 
+// 0.82: «затёрто» считается по тексту, а не на глаз модели. Если стоит anti-slop — берутся его числа (C-value, скрытые им
+// обороты не берутся); нет — свой счётчик Life: повторяющиеся обороты 3–6 слов по основам (русские окончания), в
+// разных постах, имена — барьер. Счёт уходит дешёвой модели как опора («это посчитано кодом — разнеси по персонажам»),
+// а самое частое и не затихшее — сразу в «не повторять». В окне — «По счёту»: ×N, в каких постах, «затих».
+
 let A = null;
 export function initFresh(api) { A = api; }
 
@@ -31,6 +36,98 @@ function M() {
 
 const same = (a, b) => A.norm(a).replace(/[«»"'.,!?…—-]/g, '').trim() === A.norm(b).replace(/[«»"'.,!?…—-]/g, '').trim();
 
+// ───────────── счёт по тексту (без модели) ─────────────
+
+const STOP = new Set('и в во не что он на я с со как а то все всё она так его но да ты к у же вы за бы по только ее её мне было вот от меня еще ещё нет о об из ему теперь когда даже ну вдруг ли если уже или ни быть был него до вас нибудь опять уж вам ведь там потом себя ничего ей может они тут где есть надо ней для мы тебя их чем была сам чтоб без будто чего раз тоже себе под будет ж тогда кто этот того потому этого какой совсем ним здесь этом один почти мой тем чтобы нее сейчас были куда зачем всех никогда можно при наконец два другой хоть после над больше тот через эти нас про всего них какая много разве три эту моя впрочем хорошо свою этой перед иногда лучше чуть том нельзя такой им более всегда конечно всю между это свой своё своей свои своих её им ему ими the a an and of to in is it'.split(' '));
+const ENDS = ['иями', 'ями', 'ами', 'ого', 'его', 'ому', 'ему', 'ыми', 'ими', 'ией', 'ией', 'иях', 'ах', 'ях', 'ов', 'ев', 'ей', 'ой', 'ий', 'ый', 'ая', 'яя', 'ое', 'ее', 'ые', 'ие', 'ом', 'ем', 'ам', 'ям', 'ую', 'юю', 'ешь', 'ете', 'ет', 'ут', 'ют', 'ит', 'ат', 'ят', 'ала', 'ило', 'али', 'или', 'ала', 'ял', 'ал', 'ил', 'ыл', 'ла', 'ло', 'ли', 'лся', 'лась', 'лось', 'лись', 'ся', 'сь', 'ть', 'а', 'я', 'о', 'е', 'ы', 'и', 'у', 'ю', 'ь', 'й'];
+/** Основа слова: снять окончание, основа — не короче трёх букв. */
+export function stemRu(w) {
+    let x = String(w || '').toLowerCase().replace(/ё/g, 'е');
+    if (x.length <= 3 || !/[а-я]/.test(x)) return x;
+    for (let pass = 0; pass < 2; pass++) {
+        const e = ENDS.find(end => x.endsWith(end) && x.length - end.length >= 3);
+        if (!e) break;
+        x = x.slice(0, -e.length);
+    }
+    return x;
+}
+
+/**
+ * Повторяющиеся обороты: posts — [{ i, text }], names — имена (барьер). → [{ t, n, posts, first, last, at: [номера] }].
+ * Не через границу фразы и не через имя; 3–6 слов, в них хотя бы два не служебных; трижды и в двух постах.
+ * Кусок длинного оборота с тем же счётом выбрасывается — остаётся оборот целиком.
+ */
+export function countWorn(posts, names = [], { min = 3, top = 30 } = {}) {
+    const nameSet = new Set(names.flatMap(n => String(n || '').toLowerCase().replace(/ё/g, 'е').split(/[\s.-]+/)).filter(x => x.length > 1).map(stemRu));
+    const grams = new Map();   // ключ основ → { n, posts:Set, first, last, form, at:[] }
+    for (const p of posts) {
+        const segs = String(p.text || '').replace(/ё/g, 'е').split(/[.!?…;:()«»"“”„\n]+|\s[—–-]\s/);
+        const seen = new Set();
+        for (const seg of segs) {
+            const words = seg.match(/[A-Za-zА-Яа-я][A-Za-zА-Яа-я-]*/g) || [];
+            // имена — барьер: оборот не перешагивает через имя
+            const runs = [[]];
+            for (const w of words) { const st = stemRu(w); if (nameSet.has(st)) runs.push([]); else runs[runs.length - 1].push({ w, st }); }
+            for (const run of runs) {
+                for (let len = 3; len <= 6; len++) {
+                    for (let k = 0; k + len <= run.length; k++) {
+                        const part = run.slice(k, k + len);
+                        const content = part.filter(x => !STOP.has(x.w.toLowerCase()) && x.st.length > 2).length;
+                        if (content < 2 || STOP.has(part[part.length - 1].w.toLowerCase())) continue;
+                        const key = part.map(x => x.st).join(' ');
+                        let g = grams.get(key);
+                        if (!g) { g = { n: 0, posts: new Set(), first: p.i, last: p.i, form: part.map(x => x.w).join(' ').toLowerCase(), at: [] }; grams.set(key, g); }
+                        g.n++;
+                        g.posts.add(p.i);
+                        g.last = Math.max(g.last, p.i);
+                        g.first = Math.min(g.first, p.i);
+                        if (!seen.has(key)) { g.at.push(p.i); seen.add(key); }
+                    }
+                }
+            }
+        }
+    }
+    const cand = [...grams.entries()].filter(([, g]) => g.n >= min && g.posts.size >= 2);
+    // кусок длинного оборота — вон, если длинный встречается почти так же часто
+    const keep = cand.filter(([k, g]) => !cand.some(([k2, g2]) => k2 !== k && k2.length > k.length && ` ${k2} `.includes(` ${k} `) && g2.n >= g.n * 0.8));
+    return keep.map(([key, g]) => ({ key, t: g.form, n: g.n, posts: g.posts.size, first: g.first, last: g.last, at: g.at }))
+        .sort((a, b) => b.n * (1 + a.t.split(' ').length / 6) - a.n * (1 + b.t.split(' ').length / 6) || b.n - a.n).slice(0, top);
+}
+
+/** Затих: тишина после последнего раза вдвое длиннее его обычного шага (как у anti-slop). */
+export function cooled(x, nowIdx) {
+    if (!x || (x.n || 0) < 3 || !Number.isFinite(x.first) || !Number.isFinite(x.last)) return false;
+    const step = (x.last - x.first) / Math.max(1, x.n - 1);
+    return nowIdx - x.last > Math.max(6, step * 2);
+}
+
+let wornCache = null;   // { sig, list, src }
+
+/** Затёртое по счёту: anti-slop, если стоит и посчитал этот чат; иначе свой счётчик по последним 40 ответам. */
+export function wornNow() {
+    if (!A?.hasChat?.()) return { list: [], src: '' };
+    const chat = A.chatArr();
+    const sig = `${A.ctx().getCurrentChatId?.() || ''}:${chat.length}:${A.hash(String(chat[chat.length - 1]?.mes || '').slice(-400))}`;
+    const as = globalThis.antislop;
+    const r = as?.state?.result;
+    if (r && Array.isArray(r.top) && as.state.hasChat !== false) {
+        const ign = new Set((as.settings?.ignored || []).map(e => e?.key));
+        const key = (it) => (Array.isArray(it?.stems) && it.stems.length ? it.stems.join(' ') : String(it?.text || '').trim().toLowerCase());
+        const list = r.top.filter(it => it?.text && !ign.has(key(it))).slice(0, 30).map(it => ({ t: String(it.text).trim(), n: Number(it.count) || 0, first: it.firstMessage, last: it.lastMessage, cv: it.cvalue }));
+        return { list, src: 'anti-slop', index: Number.isFinite(r.index) ? r.index : null };
+    }
+    if (wornCache?.sig === sig) return wornCache;
+    const posts = [];
+    for (let i = chat.length - 1; i >= 0 && posts.length < 40; i--) { const m = chat[i]; if (m && !m.is_user && !m.is_system) posts.push({ i, text: A.plainText(m.mes) }); }
+    posts.reverse();
+    let names = [];
+    try { names = [...A.groupMembers(), A.ctx().name1, A.ctx().name2].filter(Boolean); } catch { /* */ }
+    let list = [];
+    try { list = countWorn(posts, names); } catch (e) { console.warn('[Life] свежесть: счёт', e); }
+    wornCache = { sig, list, src: 'Life' };
+    return wornCache;
+}
+
 // ───────────── проверка ─────────────
 
 const SYSTEM = `Ты редактор длинной русской литературной ролевой. Найди ЗАТЁРТОЕ — то, что кочует из поста в пост и уже режет глаз:
@@ -57,7 +154,11 @@ export async function runFresh({ force = false } = {}) {
         await A.genIdle?.();
         const posts = ai.reverse().map(i => `### ${chat[i].name || ''} (#${i})\n${A.cut(A.plainText(chat[i].mes), 1800)}`).join('\n\n');
         const have = Object.entries(f.list).map(([k, v]) => `${k === PROSE ? 'проза' : k}: ${v.map(x => x.t).join('; ')}`).join('\n');
-        const input = `${have ? `Уже в списке (проверь, держится ли):\n${have}\n\n` : ''}${f.ban.length ? `Не выписывать (снято игроком): ${f.ban.slice(-40).join('; ')}\n\n` : ''}Последние посты:\n\n${posts}`;
+        const w = wornNow();
+        const lastI = chat.length - 1;
+        const counted = w.list.filter(x => !cooled(x, lastI) && !f.ban.some(b => same(b, x.t))).slice(0, 20);
+        const cnt = counted.length ? `Посчитано по тексту (${w.src === 'anti-slop' ? 'anti-slop' : 'кодом'}, без модели) — эти обороты правда повторяются: ${counted.map(x => `«${x.t}» ×${x.n}${Number.isFinite(x.first) ? ` (#${x.first}–#${x.last})` : ''}`).join('; ')}.\nРазнеси их по персонажам и прозе в своём ответе; что из этого нормальная речь, имя или нужная деталь, а не затёртость, — пропусти.\n\n` : '';
+        const input = `${cnt}${have ? `Уже в списке (проверь, держится ли):\n${have}\n\n` : ''}${f.ban.length ? `Не выписывать (снято игроком): ${f.ban.slice(-40).join('; ')}\n\n` : ''}Последние посты:\n\n${posts}`;
         const out = await A.askModel([{ role: 'system', content: SYSTEM }, { role: 'user', content: input }], 1500);
         const j = A.extractJson(out);
         if (!j || A.chatMeta() !== cm) return 0;
@@ -114,6 +215,14 @@ export function freshPrompt(type) {
     }
     const pr = f.list[PROSE]?.length ? lineFor(f.list[PROSE]) : '';
     if (pr) parts.push(`проза — ${pr}`);
+    // 0.82: по счёту — самое частое и не затихшее, чего ещё нет в списке
+    try {
+        const w = wornNow();
+        const lastI = A.chatArr().length - 1;
+        const have = Object.values(f.list).flat().map(x => x.t);
+        const hot = w.list.filter(x => x.n >= 4 && !cooled(x, lastI) && !f.ban.some(b => same(b, x.t)) && !have.some(h => same(h, x.t) || A.norm(h).includes(A.norm(x.t)))).slice(0, 6);
+        if (hot.length) parts.push(`по счёту в тексте — ${hot.map(x => `«${x.t}» ×${x.n}`).join('; ')}`);
+    } catch (e) { console.warn('[Life] свежесть: счёт', e); }
     if (!parts.length) return '';
     return `[Свежесть — это в истории уже затёрто: не используй ни дословно, ни пересказом, найди новое (а «реже» — можно, но редко): ${parts.join('. ')}.]`;
 }
@@ -131,6 +240,7 @@ export function freshHtml() {
         ${rows.length ? rows.map(([k, arr]) => `<div class="lf-fr-row"><b>${k === PROSE ? 'Рассказчик' : esc(A.shortName(k))}</b><div class="lf-fr-chips">${arr.map((x, n) => chip(k, x, n)).join('')}<button class="lf-fr-add" data-act="fr-add" data-k="${esc(k)}">${A.icon('plus')}</button></div></div>`).join('')
             : '<div class="lf-empty small">Затёртого пока не нашлось — проверка идёт сама раз в несколько постов.</div>'}
     </div>
+    ${wornHtml()}
     <div class="lf-actions">
         <button class="lf-btn" data-act="fr-run">${A.icon('refresh')} Проверить сейчас</button>
         <button class="lf-btn" data-act="fr-add" data-k="">${A.icon('plus')} Своё</button>
@@ -139,11 +249,23 @@ export function freshHtml() {
     <div class="lf-hint">Модель получает «не повторять» по тем, кто в сцене, и по прозе; «↓» — фирменное, но слишком частое: реже, а не никогда. ✕ — снять и больше не ловить.</div>`;
 }
 
+function wornHtml() {
+    const w = wornNow();
+    const f = M();
+    const lastI = A.chatArr().length - 1;
+    const list = w.list.filter(x => !f.ban.some(b => same(b, x.t))).slice(0, 18);
+    if (!list.length) return `<div class="lf-hint">По счёту повторов пока нет${w.src === 'anti-slop' ? ' (anti-slop: нажми «Проанализировать чат» у него в расширениях)' : ''}.</div>`;
+    return `<div class="lf-pu-sub">По счёту в тексте · ${w.src === 'anti-slop' ? `anti-slop${w.index != null ? ` · индекс ${Math.round(w.index)}` : ''}` : 'Life, последние 40 ответов'}</div>
+    <div class="lf-worn">${list.map(x => { const cool = cooled(x, lastI); return `<div class="lf-worn-r${cool ? ' cool' : ''}"><span>«${esc(x.t)}»</span><b>×${x.n}</b><small>${Number.isFinite(x.first) ? `#${x.first}–<button class="lf-link" data-act="jump" data-mes="${x.last}">#${x.last}</button>` : ''}${cool ? ' · затих' : ''}</small><button data-act="fr-worn-x" data-t="${esc(x.t)}" title="не считать затёртым">${A.icon('x')}</button></div>`; }).join('')}</div>
+    <div class="lf-hint">Посчитано без модели: ${w.src === 'anti-slop' ? 'числа anti-slop (скрытое там сюда не попадает)' : 'обороты 3–6 слов в разных постах'}. Частое и не затихшее уходит модели в «не повторять» сразу; при проверке модель разносит их по персонажам. ✕ — не считать.</div>`;
+}
+
 export async function freshClick(act, el) {
     if (!act.startsWith('fr-')) return false;
     const f = M();
     const done = () => { A.saveMeta(); A.updatePrompt(); A.render(); return true; };
     switch (act) {
+        case 'fr-worn-x': { const t = String(el.dataset.t || '').trim(); if (t && !f.ban.some(b => same(b, t))) f.ban.push(t); return done(); }
         case 'fr-run': await A.withBusy(el, async () => { const n = await runFresh({ force: true }); A.toast('success', n ? `Нового затёртого: ${n}` : 'Нового не нашлось', '✦ Свежесть', { timeOut: 2200 }); }, 'Читаю…'); A.render(); return true;
         case 'fr-every': { const v = Number(el.dataset.v); cfg().on = v > 0; if (v > 0) cfg().every = v; A.saveSettings(); A.updatePrompt(); A.render(); return true; }
         case 'fr-del': {
