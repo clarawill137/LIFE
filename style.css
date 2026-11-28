@@ -2110,6 +2110,17 @@ body.lf-theme.lf-ava-wide #chat .mes_block > .lf-detpick { margin: -10px -16px 1
 .mes .lf-dguard .lf-slip-chip { cursor: default; align-items: center; gap: 6px; }
 .mes .lf-dguard button { border: 1px solid rgba(233, 196, 138, .38); background: transparent; color: inherit; border-radius: 8px; padding: 2px 9px; font: inherit; cursor: pointer; }
 .mes .lf-dguard button.main { background: rgba(233, 196, 138, .16); }
+/* 0.78 Хронометр: чип «⚠ Время» под постом и карточка «сейчас» в Мир → Дни */
+.mes .lf-clock .lf-slip-chip { cursor: default; align-items: center; gap: 6px; flex-wrap: wrap; }
+.mes .lf-clock button { border: 1px solid rgba(233, 196, 138, .38); background: transparent; color: inherit; border-radius: 8px; padding: 2px 9px; font: inherit; font-size: .92em; cursor: pointer; }
+.mes .lf-clock button.main { background: rgba(233, 196, 138, .16); }
+.lf-clock-now .lf-clock-rows { margin: 6px 0 8px; padding-left: 0; list-style: none; display: grid; gap: 3px; }
+.lf-clock-now .lf-clock-rows li { font-size: .92em; line-height: 1.35; }
+.lf-clock-now .lf-clock-rows li b { display: inline-block; min-width: 3.2em; opacity: .85; font-variant-numeric: tabular-nums; }
+.lf-clock-meal { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 4px 0; }
+.lf-clock-meal > b { margin-right: 2px; }
+.lf-clock-meal .lf-chip button { border: 0; background: transparent; color: inherit; opacity: .6; margin-left: 4px; padding: 0 2px; cursor: pointer; font: inherit; }
+.lf-clock-meal small { flex-basis: 100%; }
 .lf-day-fix .lf-chip.on { background: rgba(242, 200, 121, .18); border-color: rgba(242, 200, 121, .55); color: #f5e3bd; }
 .lf-day-moved { margin: 0 0 12px; padding: 12px; border-radius: 14px; border: 1px solid rgba(233, 181, 108, .35); background: rgba(233, 181, 108, .07); display: grid; gap: 8px; }
 .lf-day-moved b { display: flex; align-items: center; gap: 6px; color: #ecd6a6; font-size: 14px; }

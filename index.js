@@ -15,7 +15,8 @@ import { initMood, MOOD_RULE, normalizeScene, moodPrompt, moodHtml, setMood, cyc
 import { initModes, MODES_KEY, MODES, modesOn, modesBrief, modesPrompt, modesHtml, toggleMode, armOnce, disarmOnce, syncBody } from './modes.js';
 import { initTwists, twistPrompt, twistsHtml, twistClick, twistChron, twistAfterPost, armTwist, clearTwist, twistByWord, TWISTS } from './twists.js';
 import { hurtLevel, initHurt, hurtPrompt, hurtChron, hurtAfterPost, hurtSceneHtml, hurtClick } from './hurt.js';
-import { initDays, daysPrompt, daysAfterPost, daysHtml, daysClick, daysBrief, paintDateGuard } from './days.js';
+import { initDays, daysPrompt, daysAfterPost, daysHtml, daysClick, daysBrief, paintDateGuard, shiftDates } from './days.js';
+import { initChrono, chronoChron, chronoAfterPost, paintClock, chronoClick } from './chrono.js';
 import { initArcs, arcPrompt, arcOnce, arcChron, arcAfterPost, arcSceneHtml, arcClick } from './arcs.js';
 import { initAlbum, albumHtml, albumClick, albumSetImg } from './album.js';
 import { initEmo, emoChron, emoAfterPost, emoSrc, emoStripHtml, emoClick, emoSetImg, EMOS } from './emo.js';
@@ -4557,6 +4558,8 @@ jQuery(async () => {
         hubMods.push({ pre: 'nv-', click: navClick, label: 'Навигация' });
     } catch (e) { console.warn('[Life] навигация', e); }
     initDays(extApi);
+    // 0.78 Хронометр: время словами, сегодня по часам, журнал еды, сверка Horae (чип «⚠ Время» под постом)
+    try { initChrono(extApi, { shiftDays: (i, d) => shiftDates(i, d) }); } catch (e) { console.warn('[Life] хронометр', e); }
     initSeed(extApi);
     initCare({ ...extApi, version: VERSION, rekeySwipe: (i, cur) => rekeySwipe(i, cur) });
     hubMods.push({ pre: 'care-', click: careClick, label: 'Обслуживание' });
@@ -4582,7 +4585,9 @@ jQuery(async () => {
     initSlip(extApi);
     painters.push((el, id) => paintReply(el, id), (el, id) => paintFrame(el, id), (el, id) => paintSlip(el, id));
     chatClicks.push((act, el) => frameClick(act, el), (act, el) => slipClick(act, el), (act, el) => daysClick(act, el));
-    painters.push((el, id) => paintDateGuard(el, id));
+    painters.push((el, id) => paintDateGuard(el, id), (el, id) => paintClock(el, id));
+    chatClicks.push((act, el) => chronoClick(act, el));
+    hubMods.push({ pre: 'clk-', click: chronoClick, label: 'Хронометр' });
     hubMods.push({ pre: 'vo-', click: voiceClick, label: 'Голос' }, { pre: 'sl-', click: slipClick, label: 'Ляп-фикс' });
     hubInputs.push(slipInput);
     initCal({ ...extApi, horaeAgenda, bridgeEvents });
@@ -4832,6 +4837,11 @@ jQuery(async () => {
             prompt: (type) => stagePrompt(type),
             chron: (i) => stageChron(i),
             afterPost: (i, j) => stageAfterPost(i, j),
+        });
+        globalThis.LifeBridge.register({
+            id: 'life-chrono',
+            chron: (i) => chronoChron(i),
+            afterPost: (i, j) => chronoAfterPost(i, j),
         });
         globalThis.LifeBridge.register({
             id: 'life-cal',

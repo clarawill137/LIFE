@@ -4,6 +4,7 @@
 // Вид — Мир → Дни: карточки по дням, правка руками, пересобрать.
 
 import { splitSummary } from './hsplit.js';
+import { chronoOn, nowLine, nowStamp, todayLine, mealsLine, dayWords, relDay, wdOf, chronoHtml } from './chrono.js';
 
 let A = null;
 export function initDays(api) { A = api; }
@@ -265,6 +266,10 @@ export function daysPrompt(type, opt = {}) {
     const t = todayOf(days);
     const closed = days.slice(0, -1).slice(-cfg().n);
     const ty = t ? t.key.slice(0, 4) : '';
+    // 0.78 Хронометр: дни с днём недели и «вчера / позавчера / N дней назад» от сегодняшнего
+    const clock = chronoOn();
+    const tk = t?.key || nowStamp()?.key || '';
+    const todayName = (k, raw) => (clock && /^\d{4}-/.test(k) ? `${wdOf(k)}, ${dayLabel(k, raw)}` : dayLabel(k, raw));
     // глухие стены (walls.js): на ход героя — только то, что он видел; сводка дня — если видел весь день, иначе его куски
     const who = (Array.isArray(opt.who) ? opt.who : opt.who ? [opt.who] : []).filter(Boolean);
     const sees = who.length && typeof A.wallsSees === 'function' ? (i) => A.wallsSees(i, who) : null;
@@ -282,7 +287,8 @@ export function daysPrompt(type, opt = {}) {
         const frags = all ? d.frags : d.frags.filter(f => sees(f.i));
         let body = all && s?.text && !s.today && !hollow(s) ? s.text : [frags.filter(f => f.imp).concat(frags.filter(f => !f.imp)).slice(0, 4).map(f => f.t).join('; '), fb ? `(${fb})` : ''].filter(Boolean).join(' ');
         if (!all && !body) body = `${whoName} — весь день не рядом, что было, не ${who.length > 1 ? 'знают' : 'знает'}`;
-        if (body) lines.push(`• ${dayLabel(d.key, d.raw, d.key.slice(0, 4) !== ty)} — ${dot(body)}${all && s?.open?.length ? ` Открыто: ${s.open.join('; ')}.` : ''}`);
+        const name = clock && tk ? dayWords(d.key, tk, d.key.slice(0, 4) !== ty) : dayLabel(d.key, d.raw, d.key.slice(0, 4) !== ty);
+        if (body) lines.push(`• ${name} — ${dot(body)}${all && s?.open?.length ? ` Открыто: ${s.open.join('; ')}.` : ''}`);
         prev = d;
     }
     if (t) {
@@ -291,12 +297,21 @@ export function daysPrompt(type, opt = {}) {
         const s = sum[t.key];
         const all = allSeen(t);
         const seenToday = all ? [] : t.frags.filter(f => sees(f.i)).slice(0, 4).map(f => f.t);
-        if (all && s?.today && s.text) lines.push(`• Сегодня, ${dayLabel(t.key, t.raw)}, раньше в этот день — ${dot(s.text)}${s.open?.length ? ` Открыто: ${s.open.join('; ')}.` : ''}`);
-        else if (seenToday.length) lines.push(`• Сегодня, ${dayLabel(t.key, t.raw)}, раньше — из виденного своими глазами: ${dot(seenToday.join('; '))}`);
-        else if (closed.length) lines.push(`• Сегодня — ${dayLabel(t.key, t.raw)}.`);
+        if (all && s?.today && s.text) lines.push(`• Сегодня, ${todayName(t.key, t.raw)}, раньше в этот день — ${dot(s.text)}${s.open?.length ? ` Открыто: ${s.open.join('; ')}.` : ''}`);
+        else if (seenToday.length) lines.push(`• Сегодня, ${todayName(t.key, t.raw)}, раньше — из виденного своими глазами: ${dot(seenToday.join('; '))}`);
+        else if (closed.length) lines.push(`• Сегодня — ${todayName(t.key, t.raw)}.`);
     }
-    if (!lines.some(l => l.startsWith('•'))) return '';
-    return `[Последние дни — это уже было; помни, не противоречь и не пересказывай заново:\n${lines.join('\n')}]`;
+    // 0.78 Хронометр: «сейчас», «сегодня по часам» и что ели — код считает, модель получает готовое
+    const extra = [];
+    if (clock) {
+        try { const tl = todayLine({ sees }); if (tl) extra.push(tl); } catch (e) { console.warn('[Life] хронометр: сегодня', e); }
+        try { const ml = mealsLine({ sees }); if (ml) extra.push(ml); } catch (e) { console.warn('[Life] хронометр: еда', e); }
+    }
+    const hasDays = lines.some(l => l.startsWith('•'));
+    if (!hasDays && !extra.length) return '';
+    if (!clock) return `[Последние дни — это уже было; помни, не противоречь и не пересказывай заново:\n${lines.join('\n')}]`;
+    const now = nowLine();
+    return `[Время и последние дни — посчитано кодом по Horae, сам даты и «сколько прошло» не пересчитывай; это уже было — помни, не противоречь и не пересказывай заново:\n${[now, ...lines, ...extra].filter(Boolean).join('\n')}]`;
 }
 
 /** Коротко для других модулей (сюжетка, идеи): последние дни без обёртки. */
@@ -397,6 +412,29 @@ async function changeDates(mutate) {
     try { await A.ctx().saveChat?.(); } catch (e) { console.warn('[Life] дни: сохранить чат', e); }
     A.saveMeta();
     return { ...res, moved: delta.size, stamps, before, after };
+}
+
+/** 0.78 Хронометр, «поправить»: сдвинуть на delta дней дату поста from и тех, что идут за ним подряд с той же
+ *  (сбитой) датой; первый пост с другой датой — Horae уже выправился сам, дальше не трогаем. Таймеры Life едут вместе.
+ *  У самого поста from, если своей даты нет (тянется от прошлого), она ставится. */
+export async function shiftDates(from, delta) {
+    if (!delta) return { moved: 0 };
+    return changeDates((chat) => {
+        const { raw } = postDates(chat);
+        const wrong = raw[from] ? dayKey(raw[from]) : '';
+        for (let k = from; k < chat.length; k++) {
+            if (k > from && raw[k] && dayKey(raw[k]) !== wrong) break;
+            const m = chat[k];
+            const meta = m?.horae_meta;
+            const own = !!meta?.timestamp?.story_date && !meta._skipHorae;
+            if (!own && k !== from) continue;
+            const src = own ? meta.timestamp.story_date : raw[k];
+            const d = A.parseDate(src);
+            if (!src || !d || isNaN(d)) continue;
+            d.setDate(d.getDate() + delta);
+            setDate(m, restamp(src, d));
+        }
+    });
 }
 
 /** Где в чате этот день: куски подряд идущих постов (разрыв больше 12 сообщений — уже другой кусок). */
@@ -666,7 +704,8 @@ export function daysHtml() {
     const c = cfg();
     const sum = M().sum;
     const head = `<div class="lf-field"><label>Модели — последние дни</label><div class="lf-seg">${[[0, 'Выкл'], [3, '3'], [5, '5'], [7, '7']].map(([v, l]) => `<button class="${c.n === v ? 'on' : ''}" data-act="days-n" data-v="${v}">${l}</button>`).join('')}</div></div>`;
-    if (!days.length) return `${head}<div class="lf-empty small">Horae ещё не записал ни одной даты — дни появятся, как только у постов будет дата истории.</div>`;
+    const clockCard = (() => { try { return chronoHtml(); } catch (e) { console.warn('[Life] хронометр: экран', e); return ''; } })();
+    if (!days.length) return `${clockCard}${head}<div class="lf-empty small">Horae ещё не записал ни одной даты — дни появятся, как только у постов будет дата истории.</div>`;
     const imgs = A.imgs?.() || [];
     const list = [...days].reverse();
     const out = [];
@@ -678,7 +717,7 @@ export function daysHtml() {
         const stale = s && !s.edited && !s.today && s.to !== d.to;
         out.push(`<article class="lf-day${isToday ? ' today' : ''}">
             ${cover ? `<div class="lf-day-img" style="background-image:url('${esc(cover)}')"></div>` : ''}
-            <header><b>${esc(dayLabel(d.key, d.raw, true))}</b><small>${isToday ? 'сегодня · ' : ''}${esc(d.locs.slice(0, 3).join(' · '))}${d.locs.length ? ' · ' : ''}${d.posts} ${A.plural(d.posts, 'пост', 'поста', 'постов')}${(() => { const ch = dayChunks(d.key); return ch.length > 1 ? ` · <span class="lf-warn">в ${ch.length} местах чата</span>` : ''; })()}</small></header>
+            <header><b>${esc(dayLabel(d.key, d.raw, true))}</b><small>${esc([wdOf(d.key, true), relDay(d.key, list[0].key)].filter(Boolean).join(' · '))}${/^\d{4}-/.test(d.key) ? ' · ' : isToday ? 'сегодня · ' : ''}${esc(d.locs.slice(0, 3).join(' · '))}${d.locs.length ? ' · ' : ''}${d.posts} ${A.plural(d.posts, 'пост', 'поста', 'постов')}${(() => { const ch = dayChunks(d.key); return ch.length > 1 ? ` · <span class="lf-warn">в ${ch.length} местах чата</span>` : ''; })()}</small></header>
             ${s?.text && !hollow(s) ? `<p>${esc(s.text)}${s.today ? ' <i>(до этого места)</i>' : ''}</p>` : `<p class="lf-dim">${d.frags.length ? esc(d.frags.slice(0, 3).map(f => f.t).join(' · ')) : hasStuff(d) ? 'Итога ещё нет — «Собрать».' : 'В этом дне нет ни постов, ни событий.'}</p>`}
             ${s?.open?.length ? `<div class="lf-day-open">${s.open.map(o => `<span>${A.icon('pin')} ${esc(o)}</span>`).join('')}</div>` : ''}
             ${d.flash?.length ? `<div class="lf-day-flash">${d.flash.map(f => `<button class="lf-chip" data-act="jump" data-mes="${f.from}">${A.icon('film')} флешбек · ${esc(dayLabel(f.key, f.raw, true))}</button>`).join('')}</div>` : ''}
@@ -694,7 +733,7 @@ export function daysHtml() {
     }
     const missing = days.slice(0, -1).filter(d => hasStuff(d) && (!sum[d.key]?.text || sum[d.key].today || hollow(sum[d.key]))).length;
     const moved = movedDates();
-    return `${head}
+    return `${clockCard}${head}
     ${moved.length ? `<div class="lf-day-moved"><b>${A.icon('calendar')} Даты переставлены в ${moved.length} ${A.plural(moved.length, 'посте', 'постах', 'постах')}</b><small>В тексте этих постов у Horae своя дата. «Вернуть, где Horae прав» — только там, где его дата ложится между соседними днями (правка ноября останется, а настоящий декабрь вернётся); «Вернуть все» — как было до правок.</small>
         <div class="lf-actions"><button class="lf-btn" data-act="days-restore">${A.icon('refresh')} Вернуть, где Horae прав</button><button class="lf-btn ghost" data-act="days-restore" data-all="1">Вернуть все</button></div></div>` : ''}
     ${missing ? `<button class="lf-btn full" data-act="days-all">${A.icon('sparkles')} Собрать все дни (${missing})</button>` : ''}
