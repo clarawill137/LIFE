@@ -268,7 +268,7 @@ export function daysPrompt(type, opt = {}) {
     const ty = t ? t.key.slice(0, 4) : '';
     // 0.78 Хронометр: дни с днём недели и «вчера / позавчера / N дней назад» от сегодняшнего
     const clock = chronoOn();
-    const tk = t?.key || nowStamp()?.key || '';
+    const tk = t?.key || (clock ? nowStamp()?.key : '') || '';
     const todayName = (k, raw) => (clock && /^\d{4}-/.test(k) ? `${wdOf(k)}, ${dayLabel(k, raw)}` : dayLabel(k, raw));
     // глухие стены (walls.js): на ход героя — только то, что он видел; сводка дня — если видел весь день, иначе его куски
     const who = (Array.isArray(opt.who) ? opt.who : opt.who ? [opt.who] : []).filter(Boolean);

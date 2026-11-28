@@ -23,7 +23,7 @@ const WD = ['воскресенье', 'понедельник', 'вторник'
 const WDS = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
 const FRAME_OFF = ['flashback', 'dream', 'vision', 'memory'];
 const isPost = (m) => (A.isPost ? A.isPost(m) : !!m && (!m.is_system || (!m.extra?.type && !m.extra?.life)));
-const plural = (n, a, b, c) => (A.plural ? A.plural(n, a, b, c) : (n % 10 === 1 && n % 100 !== 11 ? a : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? b : c));
+const plural = (n, a, b, c) => (A?.plural ? A.plural(n, a, b, c) : (n % 10 === 1 && n % 100 !== 11 ? a : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? b : c));
 
 function cfg() {
     const s = A.settings();
