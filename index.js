@@ -167,7 +167,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '0.82.0';
+const VERSION = '0.83.0';
 const PROMPT_KEY = 'life_move';
 const WARDROBE_DRAW = '/scripts/extensions/third-party/wardrobe/draw.js';
 
@@ -5129,7 +5129,7 @@ jQuery(async () => {
     } catch (e) { console.warn('[Life] 0.62', e); }
     // 0.74: Должки, Ивенты, Наружка, Допросная — флигель (wing.js)
     try {
-        initWing({ ...globalThis.LifeBridge.api, ...extApi, peopleList, invalidate },
+        initWing({ ...globalThis.LifeBridge.api, ...extApi, peopleList, invalidate, faceRef, refData, wardrobeWorn, wardrobeSets, wardrobeItem, setImg, painters, chatClicks, hubInputs },
             { hubMods, mindParts, addRecs, names: BRIDGE_NAMES, hudKeys: HUD_KEYS, tracker: (t) => addTracker(t), register: (m) => globalThis.LifeBridge.register(m) });
     } catch (e) { console.warn('[Life] 0.74', e); }
     setTimeout(() => { try { artTidy(); } catch (e) { console.warn('[Life] карточки', e); } }, 4000);
