@@ -145,7 +145,7 @@ export function paintOoc(el, id) {
             ${list.map(x => `<div class="lf-ooc-i${x.done ? ' done' : ''}">
                 <div class="lf-ooc-why"><b>${esc(A.shortName(x.who))}</b> — ${esc(x.why)}</div>
                 <q>${esc(x.q)}</q>
-                <div class="lf-ooc-b">${x.done ? '<span>✓ переписано</span>' : busy.has(`${id}:${x.n}`) ? '<span>переписываю…</span>' : `<button class="main" data-act="oc-fix" data-mes="${id}" data-n="${x.n}">Переписать голосом ${esc(A.shortName(x.who))}</button><button data-act="oc-no" data-mes="${id}" data-n="${x.n}">это он</button>`}</div>
+                <div class="lf-ooc-b">${x.done ? '<span>✓ переписано</span>' : busy.has(`${id}:${x.n}`) ? '<span>переписываю…</span>' : `<button class="main" data-act="oc-fix" data-mes="${id}" data-n="${x.n}">Переписать голосом ${esc(A.shortName(x.who))}</button><button data-act="oc-no" data-mes="${id}" data-n="${x.n}">это он</button><button data-act="oc-grow" data-mes="${id}" data-n="${x.n}" title="это не ляп, он теперь такой — запомнить в ядро">🌱 он вырос</button>`}</div>
             </div>`).join('')}
         </div>`;
     const sig = A.hash(html);
@@ -158,6 +158,22 @@ export function paintOoc(el, id) {
     node.dataset.sig = sig;
     const anchor = host.querySelector(':scope > .mes_text');
     if (anchor) anchor.after(node); else host.append(node);
+}
+
+const GROW_SYSTEM = `Персонаж ролевой истории повёл себя иначе, чем записано в его ядре характера, и игрок решила: это не ошибка, а рост — он теперь такой. Сформулируй ОДНУ строку для ядра: что теперь в нём есть, как черта или «если …, то он …», 8–22 слова, по-русски, без оценок и без пересказа сцены. Не противоречь ядру целиком — уточни: где и с кем это теперь бывает. Ответь только JSON: {"line":"…"}`;
+
+/** Строка роста для ядра: модель формулирует по цитате и замечанию радара; не вышло — сами, из того же. */
+async function growLine(it, i) {
+    const core = coreOf(it.who);
+    try {
+        const j = await A.askJson([{ role: 'system', content: GROW_SYSTEM }, { role: 'user', content: [
+            `Персонаж: ${A.shortName(it.who)}`, core ? `Ядро сейчас:\n${A.cut(core, 1800)}` : '',
+            `Что он сказал или сделал (пост #${i}): «${A.cut(it.q, 300)}»`, `Почему радар счёл это «не им»: ${it.why}`,
+        ].filter(Boolean).join('\n\n') }], 400, { what: 'Рост', check: (x) => typeof x?.line === 'string' && x.line.trim().length > 6 });
+        const line = str(j.line).replace(/\s+/g, ' ').slice(0, 200);
+        if (line) return `${line} (рост, с поста #${i})`;
+    } catch (e) { console.warn('[Life] рост', e); }
+    return `Теперь бывает и так (рост, с поста #${i}): «${A.cut(it.q, 90)}» — уже не «${it.why}»`;
 }
 
 /** «Вкус»: переписать реплики «не он» его голосом без тапа (до двух на пост). */
@@ -190,6 +206,25 @@ export async function oocClick(act, el) {
     switch (act) {
         case 'oc-open': if (open.has(i)) open.delete(i); else open.add(i); A.paintSoon?.(); return true;
         case 'oc-no': { const it = e?.ooc?.list?.[n]; if (it) { it.off = true; A.saveMeta(); } A.paintSoon?.(); return true; }
+        case 'oc-grow': {
+            // 0.88 (по мотивам Card Evolution Auditor у Marinara): «не он» — на деле рост; строка в ядро, радар больше не ругает
+            const it = e?.ooc?.list?.[n];
+            const k = `${i}:${n}:grow`;
+            if (!it || busy.has(k)) return true;
+            busy.add(k);
+            A.paintSoon?.();
+            try {
+                const line = await growLine(it, i);
+                if (coreAdd(it.who, line)) A.toast('success', `В ядро ${esc(A.shortName(it.who))}: ${esc(line)}`, '🌱 Он вырос', { timeOut: 4500 });
+                else A.toast('info', 'Это в ядре уже есть', '🌱 Он вырос', { timeOut: 2500 });
+                it.off = true;
+                it.grown = true;
+                A.saveMeta();
+            } catch (err) {
+                A.toast('warning', esc(String(err?.message || err)), '🌱 Он вырос', { timeOut: 4000 });
+            } finally { busy.delete(k); A.paintSoon?.(); }
+            return true;
+        }
         case 'oc-fix': {
             const it = e?.ooc?.list?.[n];
             const k = `${i}:${n}`;

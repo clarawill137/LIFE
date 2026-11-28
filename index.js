@@ -25,7 +25,7 @@ import { initReply, replyReady, replyPrompt, replyChron, replyAfterPost, paintRe
 import { initRules, rulesJoin, rulesWarm, rulesReady, rulesPrompt, paintRules, rulesClick, rulesHtml, rulesRecs } from './rules.js';
 import { initFresh, freshPrompt, freshAfterPost, freshHtml, freshClick } from './fresh.js';
 import { initFrames, framesChron, framesAfterPost, paintFrame, frameRowHtml, frameClick, FRAMES } from './frames.js';
-import { initWeather, updateWeather, cycleWx, wxLevel, wxLabel } from './weather.js';
+import { initWeather, updateWeather, cycleWx, wxLevel, wxLabel, moonGlyph, moonPrompt } from './weather.js';
 import { initZr } from './zr.js';
 import { initVoice, voicePrompt, voiceHtml, voiceRowHtml, voiceClick } from './voice.js';
 import { initSlip, slipChron, slipAfterPost, paintSlip, slipClick, slipCfgHtml, slipInput, slipAuto, locate } from './slip.js';
@@ -55,6 +55,9 @@ import { initTrap, syncTrap, trapHtml, trapClick } from './trap.js';
 import { initMapx, mapxChron, mapxAfterPost, mapxPrompt, mapxCardHtml, mapxClick, mapxInput, threatDot, placeHits, placePop } from './mapx.js';
 import { initEpisodes, paintEpisode, episodeClick } from './episodes.js';
 import { initFmt, fmtPrompt, fmtStrip, paintFmt, applyFmt } from './fmt.js';
+import { initRisk, riskJoin, riskPrompt, paintRisk, riskClick, riskRecs } from './risk.js';
+import { initLed, ledCapture, ledRecs, paintLed, ledClick } from './led.js';
+import { initQcolor, paintQcolor, qcolorHtml, qcolorInput, qcolorClick } from './qcolor.js';
 import { initDomlink, domOn, domAnchor, domSync, domPickHome, domImg, domSetImg, domItemsAt, domInHome, domPlaceBtn, domRoomHtml, domMapOpen, domClick } from './domlink.js';
 import { initLore, coreRefresh, loreFor, cardText } from './lore.js';
 import { initSeed, seedApply } from './seed.js';
@@ -100,7 +103,7 @@ import { initCast, castPrompt } from './cast.js';
 import { initKnock, knockClick, paintKnock, knockSceneHtml } from './knock.js';
 import { initTidy, tidyMessage, tidyEnt } from './tidy.js';
 import { initMend, mendWanted, mendPost, mendLast, setMesText } from './mend.js';
-import { initTaste, tastePrompt, tasteOnce, tasteChron, tasteAfterPost, paintTaste, tasteClick, tasteHtml, polish, tasteSnap, tasteEdited, tasteGenEnd, paintOocBar, oocFor } from './taste.js';
+import { initTaste, tastePrompt, tasteOnce, tasteChron, tasteAfterPost, paintTaste, tasteClick, tasteHtml, polish, tasteSnap, tasteEdited, tasteGenEnd, paintOocBar, oocFor, junkOf } from './taste.js';
 import { initArt, onArtClick, artOnReceived, artTidy, paintArt, onArtPick } from './art.js';
 import { initShots, paintShots, onShotClick, shoot as shootShot, styleChips, chatStyle, styleText, styleName, shotAct, SHOT_STYLES, shotsHeal } from './shots.js';
 import { initPrompts, paintPrompts, onPromptClick, pmPrompt, openPromptManager, pmCommand } from './prompts.js';
@@ -171,7 +174,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '0.87.0';
+const VERSION = '0.88.0';
 const PROMPT_KEY = 'life_move';
 const WARDROBE_DRAW = '/scripts/extensions/third-party/wardrobe/draw.js';
 
@@ -1011,6 +1014,8 @@ function updateMovePrompt(type, consume = false) {
         try { who = wallsWho(type); } catch (e) { console.warn('[Life] глухие стены: дни', e); }
         try { add('дни', daysPrompt(type, { who }), true); } catch (e) { console.warn('[Life] дни', e); }
         try { add('свежесть', freshPrompt(type)); } catch (e) { console.warn('[Life] свежесть', e); }
+        // 0.88: луна по дате истории — ночью, если небо не затянуто
+        try { add('луна', moonPrompt(type)); } catch (e) { console.warn('[Life] луна', e); }
         // 0.87: оформление — модель метит шёпот, мысли и воспоминания (на экране — вариант Б, в контекст не идёт)
         try { add('оформление', fmtPrompt(type)); } catch (e) { console.warn('[Life] оформление', e); }
     }
@@ -1037,6 +1042,7 @@ function updateMovePrompt(type, consume = false) {
     try { const dp = settings().enabled && hasChat() ? duoPrompt(type, consume) : ''; if (dp) modes = [modes, dp].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] вдвоём', e); }
     try { const lp = settings().enabled && hasChat() ? rulesPrompt(type) : ''; if (lp) modes = [modes, lp].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] правила сцены', e); }
     try { const rp = settings().enabled && hasChat() ? replyPrompt(type) : ''; if (rp) modes = [modes, rp].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] не пропусти', e); }
+    try { const kp = settings().enabled && hasChat() ? riskPrompt(type) : ''; if (kp) modes = [modes, kp].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] шанс', e); }
     // твои команды (пульты боя, спора, близости, перепалок) — тоже в самый конец, как нежнятинка
     try { const qp = settings().enabled && hasChat() ? cuePrompt(type) : ''; if (qp) modes = [modes, qp].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] команды', e); }
     try { paintKnock(); } catch (e) { console.warn('[Life] стук', e); }
@@ -1045,6 +1051,7 @@ function updateMovePrompt(type, consume = false) {
     try { applyFeel(); } catch (e) { console.warn('[Life] экран', e); }
     try { applyFmt(); } catch (e) { console.warn('[Life] оформление', e); }
     try { c.setExtensionPrompt(MODES_KEY, modes, c.extension_prompt_types?.IN_CHAT ?? 1, 0, false, c.extension_prompt_roles?.SYSTEM ?? 0); } catch (e) { console.warn('[Life] режимы', e); }
+    if (consume) { try { ledCapture(type, modes, named); } catch (e) { console.warn('[Life] что вело ответ', e); } }
     if (modes) named.push({ label: 'режимы и на один ответ', text: modes });
     promptParts = named;
     return [text, modes].filter(Boolean).join('\n');
@@ -2315,7 +2322,7 @@ const seg = (items, cur, act) => `<div class="lf-seg">${items.map(([k, t]) => `<
 const sec = (t, small = '') => `<div class="lf-sec"><span>${t}</span>${small ? `<i class="lf-sec-line"></i><small>${small}</small>` : ''}</div>`;
 
 function pillHtml(st) {
-    const parts = [weekday(st.timestamp?.story_date) || st.timestamp?.story_date, st.timestamp?.story_time, weatherWord(st.scene?.atmosphere)].filter(Boolean);
+    const parts = [weekday(st.timestamp?.story_date) || st.timestamp?.story_date, st.timestamp?.story_time, weatherWord(st.scene?.atmosphere), (() => { try { return moonGlyph(); } catch { return ''; } })()].filter(Boolean);
     return parts.length ? `<div class="lf-pill">${parts.map(esc).join(' <b>·</b> ')}</div>` : '';
 }
 
@@ -3075,6 +3082,9 @@ function renderCfg() {
         ${sw('on', 'Связать карту с Домом: дом эпохи и комнаты — из Дома, «Дом» и «Внутри» открывают Дом', s.domlink || (s.domlink = { on: true }), 'domlink.on')}
         ${sw('on', 'Оформление: шёпот мельче и тише, мысли антиквой, воспоминание с пунктиром (Life просит модель метить, из контекста метки убираются)', s.fmt || (s.fmt = { on: true, hr: true }), 'fmt.on')}
         ${sw('hr', 'Разделитель *** — тонкая линия с точкой', s.fmt || (s.fmt = { on: true, hr: true }), 'fmt.hr')}
+        ${sw('moon', 'Луна по дате истории: ночью на небе, в шапке сцены, модели и в кадрах', s.wx || (s.wx = { level: 'live', moon: true }), 'wx.moon')}
+        ${sw('on', 'Цвет реплик: прямая речь — цветом того, кто говорит (из аватарки; свой цвет — ниже)', s.qcolor || (s.qcolor = { on: true, map: {} }), 'qcolor.on')}
+        ${(() => { try { return qcolorHtml(); } catch (e) { console.warn('[Life] цвет реплик', e); return ''; } })()}
         ${(() => { try { return trapHtml(); } catch (e) { console.warn('[Life] ловушка', e); return ''; } })()}
         <div class="lf-field"><label>Новая глава, когда меняется</label>
             <select data-set="chapterBy"><option value="top" ${s.chapterBy !== 'full' ? 'selected' : ''}>место целиком (квартира → бар)</option><option value="full" ${s.chapterBy === 'full' ? 'selected' : ''}>даже комната (кухня → спальня)</option></select></div>
@@ -3161,6 +3171,8 @@ function renderCfg() {
         ${(() => { try { return wingCfgHtml(s, sw); } catch (e) { console.warn('[Life] 0.74: настройки', e); return ''; } })()}
         ${sec('Прочее')}
         ${(() => { try { return navCfgHtml(); } catch (e) { console.warn('[Life] навигация: настройка', e); return ''; } })()}
+        <label class="lf-switch"><input type="checkbox" data-set="risk.on" ${(s.risk || (s.risk = { on: true })).on !== false ? 'checked' : ''}><span></span>Шанс на попытку: рискованное в твоём посте (вскрыть, проскочить, соврать) — кубик бросает Life, модель получает исход; 🎲 под постом</label>
+        <label class="lf-switch"><input type="checkbox" data-set="stall.on" ${(s.stall || (s.stall = { on: true, sec: 90 })).on !== false ? 'checked' : ''}><span></span>Сторож: модель молчит полторы минуты (или 45 секунд посреди ответа) — плашка «Стоп / Стоп и заново»</label>
         <label class="lf-switch"><input type="checkbox" data-set="errHelp" ${s.errHelp !== false ? 'checked' : ''}><span></span>Объяснять ошибки по-русски: что случилось и что делать</label>
         ${sec('Карты и картинки')}
         <div class="lf-field"><label>Новый район</label><select data-set="autoMaps">
@@ -4248,6 +4260,8 @@ async function onChange(ev) {
         if (path[0] === 'plates') platesSync().then(() => { updateMovePrompt(); render(); });
         if (path[0] === 'cast') updateMovePrompt();
         if (path[0] === 'fmt') { updateMovePrompt(); applyFmt(); decorateSoon(60); }
+        if (path[0] === 'wx') { try { updateWeather(true); } catch { /* */ } updateMovePrompt(); }
+        if (path[0] === 'qcolor') decorateSoon(60);
         if (path[0] === 'wit' || path[0] === 'pick') { updateMovePrompt(); decorateSoon(80); }
         if (HUD_KEYS.includes(path[0])) { updateMovePrompt(); decorateSoon(80); }
         if (k === 'autopay' && obj[k]) runAutopay();
@@ -4671,7 +4685,28 @@ jQuery(async () => {
     hubInputs.push((el) => { if (el?.dataset?.in === 'care-file') { careInput(el); return true; } return false; });
     // копия настроек Life на сервер — раз в день, тихо
     setTimeout(() => { backupAuto().then(ok => { if (ok) console.info('[Life] копия настроек — на сервере'); }).catch(e => console.warn('[Life] копия настроек', e)); }, 30000);
-    initReply({ ...extApi, onChoice: (u, c) => echoAdd(u, c), rulesJoin: (u) => rulesJoin(u), johariJoin: (u) => johariJoin(u) });
+    initReply({ ...extApi, onChoice: (u, c) => echoAdd(u, c), rulesJoin: (u) => rulesJoin(u), johariJoin: (u) => johariJoin(u), riskJoin: (u) => riskJoin(u) });
+    // 0.88: шанс на попытку — кубик кодом, разбор тем же запросом «Не пропусти»
+    try {
+        initRisk(extApi);
+        painters.push((el, id) => paintRisk(el, id));
+        chatClicks.push((act, el) => riskClick(act, el));
+        addRecs(riskRecs);
+    } catch (e) { console.warn('[Life] шанс', e); }
+    // 0.88: что вело ответ (в «Что записал пост») и «пост правлен — перечитать?»
+    try {
+        initLed({ ...extApi, rerun: (i) => queueChron(i, { force: true }) });
+        painters.push((el, id) => paintLed(el, id));
+        chatClicks.push((act, el) => ledClick(act, el));
+        addRecs(ledRecs);
+    } catch (e) { console.warn('[Life] что вело ответ', e); }
+    // 0.88: цвет реплик — прямая речь цветом говорящего
+    try {
+        initQcolor({ ...extApi, peopleList });
+        painters.push((el, id) => paintQcolor(el, id));
+        hubMods.push({ pre: 'qc-', click: qcolorClick, label: 'Цвет реплик' });
+        hubInputs.push((el) => qcolorInput(el));
+    } catch (e) { console.warn('[Life] цвет реплик', e); }
     // «Правила сцены» (0.54): свои «когда → что подсказать», сверяются запросом «не пропусти»
     try {
         initRules(extApi);
@@ -5186,7 +5221,7 @@ jQuery(async () => {
             { hubMods, mindParts, addRecs, names: BRIDGE_NAMES, hudKeys: HUD_KEYS, tracker: (t) => addTracker(t), register: (m) => globalThis.LifeBridge.register(m) });
     } catch (e) { console.warn('[Life] 0.74', e); }
     setTimeout(() => { try { artTidy(); } catch (e) { console.warn('[Life] карточки', e); } }, 4000);
-    try { initErrors({ settings, chatMeta, esc }); } catch (e) { console.warn('[Life] разбор ошибок', e); }
+    try { initErrors({ settings, chatMeta, esc, ctx }); } catch (e) { console.warn('[Life] разбор ошибок', e); }
     try { initControl(controlApi); } catch (e) { console.warn('[Life] пульт не поднялся', e); }
     renderSettingsDrawer();
     registerSlash();
@@ -5213,7 +5248,8 @@ jQuery(async () => {
         // 0.82: «&lt;details&gt;» от Opus — сразу, до редактора «Вкуса» и Летописца
         try { if (Number.isFinite(i)) tidyEnt(i); } catch (e) { console.warn('[Life] сущности', e); }
         // оборванный пост (Gemini рвёт хвост) — дописать; Летописец — уже по целому посту
-        const mending = Number.isFinite(i) && i === lastAiIndex() && mendWanted(i, type);
+        // 0.88: брак (повтор по кругу, каша, отказ) не дописываем — его разберёт «Вкус»
+        const mending = Number.isFinite(i) && i === lastAiIndex() && !junkOf(i) && mendWanted(i, type);
         // сперва редактор «Вкуса» (чинит мелочи; грубый провал — прицельный реролл), потом Летописец читает уже причёсанное
         const read = (j) => {
             try { tasteSnap(j); } catch { /* */ }

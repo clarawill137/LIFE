@@ -23,8 +23,12 @@ function M() {
     if (!Array.isArray(a.past)) a.past = [];
     if (!Array.isArray(a.next)) a.next = [];
     if (!Number.isFinite(a.seq)) a.seq = 0;
+    if (a.blind === undefined) a.blind = false;   // 0.88: следующие сюжетки — сюрпризом (Life выбирает сама, биты спрятаны)
     return a;
 }
+// 0.88: подсмотреть спрятанную сюжетку — только до перезагрузки, в чат не пишется
+const peek = new Set();
+const hidden = (c) => !!(c?.hid && !peek.has(c.id));
 export const arcNow = () => (A?.hasChat?.() ? M().cur || null : null);
 
 const aiCount = (from) => { const chat = A.chatArr(); let n = 0; for (let i = Math.max(0, from + 1); i < chat.length; i++) if (chat[i] && !chat[i].is_user && !chat[i].is_system) n++; return n; };
@@ -82,13 +86,14 @@ function mkArc(j, title, by) {
     return { id: ++a.seq, title: String(title || j?.title || 'Сюжетка').trim().slice(0, 80), beats, guns, at: A.lastAiIndex(), by };
 }
 
-export async function planArc(title) {
+export async function planArc(title, opts = {}) {
     const wrap = (m) => (A.withStory ? A.withStory(m, { world: true, max: 9000 }) : m);
     const out = await A.askModel(wrap([{ role: 'system', content: PLAN_SYSTEM }, { role: 'user', content: `Сюжетка: ${title}\n\n${context()}` }]), 1400);
     const j = A.extractJson(out);
     const a = M();
     if (a.cur) closeArc(false);
     a.cur = mkArc(j, title || j?.title, 'ai');
+    if (opts.hid) a.cur.hid = true;
     a.next = [];
     A.saveMeta();
     A.updatePrompt();
@@ -106,12 +111,21 @@ function closeArc(withNext = true) {
     if (withNext) suggestNext().catch(e => console.warn('[Life] что дальше', e));
 }
 
-export async function suggestNext() {
+export async function suggestNext(force = false) {
     const out = await A.askModel(A.withStory ? A.withStory([{ role: 'system', content: NEXT_SYSTEM }, { role: 'user', content: context() }], { world: true, max: 9000 }) : [{ role: 'system', content: NEXT_SYSTEM }, { role: 'user', content: context() }], 900);
     const j = A.extractJson(out);
     const list = (Array.isArray(j?.next) ? j.next : []).map(x => ({ title: String(x?.title || '').trim().slice(0, 60), why: String(x?.why || '').trim().slice(0, 200) })).filter(x => x.title).slice(0, 3);
     M().next = list;
     A.saveMeta();
+    // 0.88 (Secret Plot у Marinara): сюрпризом — Life сама берёт одну из идей и прячет биты
+    if ((M().blind || force) && list.length && !M().cur) {
+        const x = list[Math.floor(Math.random() * list.length)];
+        await planArc(`${x.title}: ${x.why}`, { hid: true });
+        if (M().cur) M().cur.title = x.title;
+        M().next = [];
+        A.saveMeta();
+        A.toast('info', 'Следующая сюжетка — сюрприз: Life выбрала сама и спрятала биты. Подсмотреть — в Сцене.', '🙈 Сюжетка', { timeOut: 5000 });
+    }
     A.render?.();
     return list;
 }
@@ -152,7 +166,7 @@ export function arcPultInfo() {
     const a = arcNow();
     if (!a) return null;
     const nb = nextBeat(a);
-    return { title: a.title, done: doneCount(a), total: a.beats.length, next: nb?.t || '', pace: a.pace || '', hold: holdLeft(a), subs: (a.subs || []).slice(0, 8), surprise: !!a.surprise, guns: a.guns.length };
+    return { title: a.title, done: doneCount(a), total: a.beats.length, next: nb?.t || '', pace: a.pace || '', hold: holdLeft(a), subs: (a.subs || []).slice(0, 8), surprise: !!a.surprise, guns: a.guns.length, hid: hidden(a) };
 }
 /** Пульт: pace (slow|fast|''), hold (n ответов, 0 — снять), surprise (взвести/снять), sub-add (текст), sub-done/sub-del (номер). */
 export function arcPultSet(k, v) {
@@ -286,8 +300,10 @@ export function arcSceneHtml() {
     if (!c) {
         return `${A.sec('Сюжетка', a.next.length ? 'что дальше' : '')}
         ${a.next.length ? `<div class="lf-arc-next">${a.next.map((x, n) => `<button class="lf-arc-idea" data-act="arc-pick" data-n="${n}"><b>${esc(x.title)}</b><small>${esc(x.why)}</small></button>`).join('')}</div>` : ''}
-        <div class="lf-actions"><button class="lf-btn" data-act="arc-new">${A.icon('plus')} Своя сюжетка</button>${a.past.length && !a.next.length ? `<button class="lf-btn" data-act="arc-ideas">${A.icon('sparkles')} Что дальше?</button>` : ''}</div>`;
+        <div class="lf-actions"><button class="lf-btn" data-act="arc-new">${A.icon('plus')} Своя сюжетка</button>${a.past.length && !a.next.length && !a.blind ? `<button class="lf-btn" data-act="arc-ideas">${A.icon('sparkles')} Что дальше?</button>` : ''}<button class="lf-btn" data-act="arc-surprise">🙈 Сюрприз</button></div>
+        <div class="lf-chips wrap sm"><button class="lf-chip${a.blind ? ' on' : ''}" data-act="arc-blind">🙈 Следующие — сюрпризом</button></div>`;
     }
+    if (hidden(c)) return hiddenHtml(a, c);
     const d = doneCount(c);
     const nb = nextBeat(c);
     const gunSt = (g) => g.fired != null ? `💥 выстрелило · #${g.fired}` : g.arm === 'fire' ? '🔫 выстрелит в следующем ответе' : g.planted != null ? `🔫 заложено · #${g.planted}` : g.arm === 'plant' ? '🌱 заложится в следующем ответе' : `ждёт · к биту ${g.beat}`;
@@ -302,7 +318,22 @@ export function arcSceneHtml() {
             ${g.fired == null ? `<button class="lf-iconbtn sm" data-act="arc-gun-due" data-id="${g.id}" title="срок и вес">${A.icon('calendar')}</button>` : ''}
             ${g.fired == null ? `<button class="lf-chip" data-act="arc-gun" data-id="${g.id}">${g.planted == null ? (g.arm === 'plant' ? 'не сейчас' : 'Заложить') : (g.arm === 'fire' ? 'не сейчас' : 'Выстрелить')}</button>` : ''}
         </div>`).join('')}</div>` : ''}
-        <div class="lf-actions tight"><button class="lf-btn" data-act="arc-gun-add">${A.icon('plus')} Ружьё</button><button class="lf-btn" data-act="arc-poster">${A.icon('film')} ${c.poster ? 'Другой постер' : 'Постер'}</button><button class="lf-btn ghost" data-act="arc-close">${A.icon('check')} Закрыть сюжетку</button></div>
+        <div class="lf-actions tight">${c.hid ? '<button class="lf-btn" data-act="arc-peek">🙈 Спрятать</button>' : ''}<button class="lf-btn" data-act="arc-gun-add">${A.icon('plus')} Ружьё</button><button class="lf-btn" data-act="arc-poster">${A.icon('film')} ${c.poster ? 'Другой постер' : 'Постер'}</button><button class="lf-btn ghost" data-act="arc-close">${A.icon('check')} Закрыть сюжетку</button></div>
+    </section>`;
+}
+
+/** 0.88: спрятанная сюжетка — видно, сколько пройдено и что уже было; что впереди — «???». */
+function hiddenHtml(a, c) {
+    const d = doneCount(c);
+    const nb = nextBeat(c);
+    const shot = c.guns.filter(g => g.fired != null).length;
+    return `${A.sec('Сюжетка', `${d} из ${c.beats.length}`)}
+    <section class="lf-arc lf-arc-hid">
+        <header><b>🙈 Сюрприз</b><small>Life выбрала линию сама — что впереди, не видно</small></header>
+        <div class="lf-arc-bar">${c.beats.map((b) => `<span class="lf-arc-dot${b.done != null ? ' done' : b === nb ? ' next' : ''}"><i></i></span>`).join('<span class="lf-arc-line"></span>')}</div>
+        <ol class="lf-arc-beats">${c.beats.map((b, n) => `<li class="${b.done != null ? 'done' : b === nb ? 'next' : ''}"><span>${b.done != null ? `${esc(b.t)} <i>#${b.done}</i>` : `бит ${n + 1} · ???`}</span></li>`).join('')}</ol>
+        ${c.guns.length ? `<div class="lf-hint">🔫 ружей: ${c.guns.length}${shot ? `, выстрелило ${shot}` : ''} — где и когда, тоже сюрприз</div>` : ''}
+        <div class="lf-actions tight"><button class="lf-btn" data-act="arc-peek">👁 Подсмотреть</button><button class="lf-btn ghost" data-act="arc-reveal">Раскрыть насовсем</button><button class="lf-btn ghost" data-act="arc-close">${A.icon('x')} Закрыть</button></div>
     </section>`;
 }
 
@@ -352,6 +383,14 @@ export async function arcClick(act, el) {
             return done();
         }
         case 'arc-ideas': await A.withBusy(el, async () => { await suggestNext(); }, 'Думаю…'); return done();
+        case 'arc-blind': a.blind = !a.blind; A.toast('info', a.blind ? 'Следующие сюжетки Life выберет сама и спрячет биты' : 'Следующие — снова на выбор', '🙈 Сюжетка', { timeOut: 2500 }); return done();
+        case 'arc-surprise': {
+            if (c) return true;
+            await A.withBusy(el, async () => { try { await suggestNext(true); } catch (e) { A.toast('warning', esc(String(e?.message || e)), '🙈 Сюжетка'); } }, 'Выбираю…');
+            return done();
+        }
+        case 'arc-peek': if (c) { if (peek.has(c.id)) peek.delete(c.id); else peek.add(c.id); } A.render(); return true;
+        case 'arc-reveal': if (c) { delete c.hid; peek.delete(c.id); } return done();
         case 'arc-beat': {
             if (!c) return true;
             const n = Number(el.dataset.n);

@@ -5,10 +5,12 @@
 // Ничего не режет «на всякий случай»: штампов — короткий список с переключателем на каждый, правки редактора — с ↩.
 
 import { eraId } from './scope.js';
+import { junkCheck, JUNK, JUNK_HINT, junkProse, median } from './junk.js';
 
 let A = null;
 export function initTaste(api) {
     A = api;
+    try { holdInit(); } catch (e) { console.warn('[Life] вкус: придержать', e); }
     try {
         document.addEventListener('input', (ev) => { if (ev.target?.id === 'lf-ooc-in') { oocSet(ev.target.value); paintOocBar(true); } }, true);
         document.addEventListener('focusin', (ev) => { if (ev.target?.id === 'send_textarea') paintOocBar(); }, true);
@@ -38,7 +40,36 @@ export const SLOP = [
     { id: 'velvet', t: 'низкий бархатный голос', re: `бархатн${W}\\s+голос${W}|голос${W}[^.!?]{0,20}(?:как|словно|будто)\\s+(?:бархат${W}|грави${W})`, on: true },
     { id: 'time', t: 'время остановилось / замерло', re: `время\\s+(?:словно\\s+|будто\\s+|как\\s+будто\\s+)?(?:остановил${W}|замерл${W}|застыл${W})`, on: true },
     { id: 'notx', t: '«Это был не вопрос. Это было…»', re: `это\\s+был${W}\\s+не\\s+[^.!?]{2,40}[.!?]\\s+это\\s+был${W}`, on: true },
+    // 0.88 — тики под модель (по мотивам Model Errata у Vellum Engine; списки свои, по-русски)
+    { id: 'rhet', t: 'риторические вопросы подряд вместо мысли', fn: 'rhet', on: true, fix: 'вместо вопросов подряд — одна прямая мысль или действие' },
+    { id: 'truth', t: '«вселенская истина» отдельной строкой', fn: 'truth', on: true, fix: 'вместо общей истины — конкретная деталь этой сцены' },
+    { id: 'gesture', t: 'объяснение жеста («словно говоря», «молчаливое согласие»)', re: `(?:словно|будто|как\\s+бы)\\s+(?:говоря|спрашивая|соглашаясь|отвечая|признавая|извиняясь)|[—–]\\s+(?:молчалив${W}|безмолвн${W}|нем${W})\\s+(?:согласи${W}|ответ${W}|вопрос${W}|признани${W}|обещани${W}|извинени${W})|(?:сказал${W}|говорил${W})\\s+больше,?\\s+чем\\s+(?:любые|тысяч${W}|слова)`, on: true, fix: 'жест оставь, объяснение убери' },
+    { id: 'chest', t: '«что-то сжалось в груди»', re: `что-то\\s+(?:сжал${W}|дрогнул${W}|оборвал${W}|перевернул${W}|екнул${W}|кольнул${W}|шевельнул${W}|надломил${W}|треснул${W}|отозвал${W})\\s+(?:у\\s+(?:нее|него)\\s+)?(?:в\\s+(?:груди|животе|горле|ней|нем|сердце)|внутри)|в\\s+груди\\s+(?:что-то\\s+)?(?:сжал${W}|защемил${W}|заныл${W})`, on: true, fix: 'вместо «что-то сжалось» — конкретная реакция тела или действие' },
+    { id: 'yet', t: 'разворот «И всё же…»', fn: 'yet', on: true, fix: 'без разворота — прямо, что он(а) делает' },
+    { id: 'moment', t: '«в этот момент она поняла» — объявление значимости', re: `в\\s+(?:это|тот|этот|то)\\s+(?:самое\\s+)?(?:мгновени${W}|момент${W}|секунд${W})[^.!?]{0,40}(?:понял${W}|осознал${W}|изменил${W}|перевернул${W}|стало\\s+ясно)`, on: true, fix: 'без объявления значимости — просто покажи' },
 ];
+
+// 0.88: структурные тики — не фраза, а форма (их ищет код по строкам авторской речи)
+const RHET_RE = /((?:[^.!?…\n]{8,}\?+\s*){2,})/g;
+const YET_RE = /(?:^|[.!?…]\s+)((?:И|Но)\s+(?:вс[её]\s+же|вс[её]-таки)|И\s+тем\s+не\s+менее)([^.!?…]*[.!?…]?)/g;
+const TRUTH_START = /^(?:Некоторые|Иногда|Бывают|Есть\s+(?:вещи|раны|слова|моменты|люди)|Такие\s+(?:вещи|раны|слова|моменты)|Любовь|Время|Правда|Молчание|Тишина|Прошлое|Страх|Боль|Доверие|Война|Память|Надежда|Семья)(?![а-яё])/i;
+const PAST_WORD = /(?:^|[\s,])(?:был|была|было|были|стал|стала|стало|стали|[а-яё]{2,}(?:ал|ял|ел|ил|ыл|ул)(?:а|о|и)?(?:сь|ся)?)(?=[\s,.!?…]|$)/i;
+function shapeHits(fn, body) {
+    const out = [];
+    for (const raw of body.split(/\n+/)) {
+        if (isSpeech(raw)) continue;
+        const line = raw.replace(/[*_]+/g, '').replace(/«[^»]*»/g, (m) => ' '.repeat(m.length)).trim();
+        if (!line) continue;
+        if (fn === 'rhet') for (const m of line.matchAll(RHET_RE)) { const q = m[1].trim(); if ((q.match(/\?/g) || []).length >= 2) out.push(q); }
+        if (fn === 'yet') for (const m of line.matchAll(YET_RE)) out.push(`${m[1]}${m[2]}`.trim());
+        if (fn === 'truth') {
+            const one = line.split(/(?<=[.!?…])\s+/).filter(Boolean);
+            const n = line.split(/\s+/).length;
+            if (one.length === 1 && n >= 3 && n <= 10 && /\.$/.test(line) && TRUTH_START.test(line) && !PAST_WORD.test(line)) out.push(line);
+        }
+    }
+    return out;
+}
 
 function T() {
     const s = A.settings();
@@ -58,6 +89,9 @@ function T() {
     if (t.tempo === undefined) t.tempo = 'auto';
     if (t.pulse === undefined) t.pulse = true;
     if (t.bar === undefined) t.bar = true;
+    if (!t.junk || typeof t.junk !== 'object') t.junk = {};       // 0.88: брак кодом — id → вкл/выкл поверх по умолчанию
+    if (t.junkOn === undefined) t.junkOn = true;
+    if (t.hold === undefined) t.hold = true;                       // 0.88: придержать пост, пока редактор правит
     return t;
 }
 function CM() {
@@ -101,11 +135,12 @@ export function slopHits(text) {
             }
             continue;
         }
+        if (s.fn) { for (const q of shapeHits(s.fn, body)) out.push({ id: s.id, t: s.t, q, fix: s.fix }); continue; }
         let re = null;
         try { re = new RegExp(`[^.!?…\\n]*(?:${s.re})[^.!?…\\n]*[.!?…]?`, 'gi'); } catch { continue; }
         for (const m of body.replace(/ё/g, 'е').matchAll(re)) {
             const q = body.slice(m.index, m.index + m[0].length).trim();   // та же позиция в исходном (ё → е длину не меняет)
-            if (q) out.push({ id: s.id, t: s.t, q });
+            if (q) out.push({ id: s.id, t: s.t, q, fix: s.fix });
         }
     }
     return out.slice(0, 8);
@@ -568,7 +603,16 @@ const EDIT_SYSTEM = (S, P) => `Ты — редактор ответа в рол�
  * Редактор: сразу после ответа. Вернёт { fixed, grave, why, rerolled }.
  * Правки — точечные, по цитате; исходные фразы лежат в чате (↩ под постом). Грубый провал — один прицельный реролл на её пост.
  */
+/** Редактор и контролёр после ответа; 0.88 — снимает дымку «придержать», когда закончил (кроме реролла). */
 export async function polish(i, type = 'normal') {
+    let r = null;
+    try { r = await polishRun(i, type); return r; } finally {
+        // ответ ещё «идёт» (таверна не закончила генерацию или пишет следующий в группе) — снять дымку по её концу
+        if (!r?.rerolled) { if (A.genActive?.()) holdAfterGen = true; else holdEnd(); }
+    }
+}
+
+async function polishRun(i, type = 'normal') {
     const res = { fixed: 0, grave: '', why: '', rerolled: false };
     if (!tasteOn() || !A.hasChat() || type === 'impersonate' || type === 'quiet') return res;
     const t = T();
@@ -579,9 +623,13 @@ export async function polish(i, type = 'normal') {
     const key = pkey(i);
     const cm = CM();
     if (busy.has(key) || cm.polish[key]) return res;
+    // 0.88: брак кодом — раньше длины и редактора: мусор править нечего, а вызов платный
+    const junk = junkOf(i);
+    if (junk) return junkHandle(i, key, junk, res);
     const body = bodyOf(m.mes);
     if (body.length < 120) return res;
     busy.add(key);
+    holdPhase(i);
     A.paintSoon?.();
     try {
         const turn = turnBefore(i);
@@ -593,7 +641,7 @@ export async function polish(i, type = 'normal') {
         const j = await A.askJson([{ role: 'system', content: EDIT_SYSTEM(S, P) }, {
             role: 'user', content: [turn.earlier.length ? `Раньше в сцене (это уже было — упоминать и откликаться можно):\n${turn.earlier.map(k => `[${A.shortName(A.canonName(chat[k].name) || chat[k].name || '?')}] ${cutMid(A.plainText(chat[k].mes), 4000)}`).join('\n—\n')}` : '',
                 mineText ? `Ход игрока (${P}) — всё, что она написала перед ответом:\n${mineText}` : 'Поста игрока перед ответом нет.',
-                hits.length ? `Штампы, найденные в ответе:\n${hits.map(h => `- «${h.q}» (${h.t})`).join('\n')}` : '',
+                hits.length ? `Штампы, найденные в ответе:\n${hits.map(h => `- «${h.q}» (${h.t}${h.fix ? ` → ${h.fix}` : ''})`).join('\n')}` : '',
                 rules.length ? `Правила игрока:\n${rules.map(r => `- ${r}`).join('\n')}` : '',
                 `Ответ модели (${S}):\n${A.cut(body, 9000)}`].filter(Boolean).join('\n\n'),
         }], 1800, { what: 'Редактор', check: (x) => Array.isArray(x?.fixes) });
@@ -660,6 +708,108 @@ async function polishUndo(i) {
     return true;
 }
 
+// ───────────── 0.88: брак кодом ─────────────
+
+/** Брак ли этот ответ — { id, t, q } или null. Обычная длина — медиана прозы прошлых ответов того же персонажа. */
+export function junkOf(i) {
+    try {
+        if (!tasteOn() || T().junkOn === false) return null;
+        const chat = A.chatArr();
+        const m = chat[i];
+        if (!m || m.is_user || m.is_system) return null;
+        const who = A.canonName(m.name || '');
+        const lens = [];
+        for (let k = i - 1; k >= 0 && lens.length < 10; k--) {
+            const x = chat[k];
+            if (x && !x.is_user && !x.is_system && A.canonName(x.name || '') === who) lens.push(junkProse(x.mes).length);
+        }
+        return junkCheck(m.mes, { reasoning: m.extra?.reasoning, usual: lens.length >= 4 ? median(lens) : 0, on: T().junk });
+    } catch (e) { console.warn('[Life] вкус: брак', e); return null; }
+}
+
+/** Причина для следующей попытки: это сбой, не стиль (и без «отвергнутого варианта» — мусор не показываем модели). */
+function junkWhy(i, junk) {
+    CM().why = { i, id: 'own', text: `это сбой, не стиль — ${JUNK_HINT[junk.id] || junk.t}`, old: '', at: Date.now(), junk: junk.id };
+}
+
+function junkHandle(i, key, junk, res) {
+    const t = T(), cm = CM();
+    const turn = turnBefore(i);
+    const u = turn.mine.length ? turn.mine[turn.mine.length - 1] : -1;
+    res.grave = 'junk';
+    res.why = junk.t;
+    if (t.auto.reroll && cm.autoRe !== u && !A.genActive?.()) {
+        cm.autoRe = u;
+        cm.polish[key] = { list: [], grave: 'junk', junk: junk.id, why: junk.t, q: junk.q || '', rerolled: true };
+        junkWhy(i, junk);
+        A.saveMeta();
+        if (reroll()) {
+            res.rerolled = true;
+            A.toast('info', `Перегенерирую сама: брак — ${esc(junk.t)}${junk.q ? ` («${esc(junk.q)}»)` : ''}`, '✦ Контролёр', { timeOut: 5000 });
+            return res;
+        }
+    }
+    cm.polish[key] = { list: [], grave: 'junk', junk: junk.id, why: junk.t, q: junk.q || '' };
+    A.saveMeta();
+    A.paintSoon?.();
+    return res;
+}
+
+// ───────────── 0.88: придержать пост, пока «Вкус» правит ─────────────
+// Пока модель пишет и пока редактор чинит — новый ответ под дымкой, чтобы не читать версию со штампами и не видеть,
+// как она меняется на глазах. Тап по дымке — показать сразу. Классы на body, текст поста не трогается.
+
+let holdTimer = null;
+let holdSeen = false;
+let holdAfterGen = false;
+const holdWanted = () => { try { const t = T(); return tasteOn() && t.hold !== false && (t.auto.fix || t.auto.reroll); } catch { return false; } };
+function holdSet(on, phase = '') {
+    try {
+        document.body.classList.toggle('lf-hold', !!on);
+        document.body.classList.toggle('lf-hold-ed', !!on && phase === 'ed');
+    } catch { /* без документа (тесты) */ }
+}
+export function holdEnd() {
+    clearTimeout(holdTimer);
+    holdTimer = null;
+    holdSet(false);
+}
+function holdPhase(i) {
+    if (holdSeen || !document.body?.classList?.contains('lf-hold')) return;
+    clearTimeout(holdTimer);
+    holdTimer = setTimeout(holdEnd, 60000);   // редактор завис — не держать дольше минуты
+    holdSet(true, 'ed');
+}
+function holdInit() {
+    const { eventSource, eventTypes: E } = A.ctx?.() || {};
+    if (!eventSource || !E) return;
+    if (E.GENERATION_STARTED) eventSource.on(E.GENERATION_STARTED, (type, _o, dry) => {
+        if (dry || ['quiet', 'impersonate'].includes(type) || !holdWanted()) return;
+        holdSeen = false;
+        holdAfterGen = false;
+        clearTimeout(holdTimer);
+        holdTimer = setTimeout(holdEnd, 240000);   // генерация шла четыре минуты — дальше не держим
+        holdSet(true);
+    });
+    if (E.GENERATION_STOPPED) eventSource.on(E.GENERATION_STOPPED, () => holdEnd());
+    // ответ не пришёл (ошибка) или редактор не взялся (короткий пост, выключен) — через несколько секунд показать
+    if (E.GENERATION_ENDED) eventSource.on(E.GENERATION_ENDED, () => {
+        if (holdAfterGen) { holdAfterGen = false; holdEnd(); return; }
+        clearTimeout(holdTimer);
+        holdTimer = setTimeout(() => { if (!busy.size) holdEnd(); }, 6000);
+    });
+    document.addEventListener('click', (ev) => {
+        if (!document.body.classList.contains('lf-hold')) return;
+        const mes = ev.target?.closest?.('#chat .mes.last_mes');
+        if (!mes || mes.getAttribute('is_user') === 'true' || !ev.target.closest('.mes_text, .mes_block')) return;
+        if (ev.target.closest('.lf-own, button, a, input, textarea')) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        holdSeen = true;
+        holdEnd();
+    }, true);
+}
+
 // ───────────── под постом ─────────────
 
 const open = new Set();
@@ -680,7 +830,8 @@ export function paintTaste(el, id) {
     const rows = [];
     if (isBusy) rows.push('<span class="lf-taste-note">✨ редактор смотрит…</span>');
     if (rec?.list?.length) rows.push(`<span class="lf-taste-note">✨ причесано: ${rec.list.length} <button data-act="ts-what" data-mes="${id}">что</button><button data-act="ts-undo" data-mes="${id}">↩ вернуть</button></span>`);
-    if (rec?.grave && !rec.rerolled) rows.push(`<span class="lf-taste-note warn">⚠ ${esc(reasonBy(rec.grave)?.[1].replace('{U}', U()) || rec.grave)}${rec.why ? `: ${esc(rec.why)}` : ''} <button class="main" data-act="ts-why" data-mes="${id}" data-id="${rec.grave}">↻ переписать с этим</button></span>`);
+    if (rec?.grave === 'junk' && !rec.rerolled) rows.push(`<span class="lf-taste-note warn">⚠ брак: ${esc(rec.why)}${rec.q ? ` — «${esc(rec.q)}»` : ''} <button class="main" data-act="ts-junk" data-mes="${id}" data-id="${esc(rec.junk || '')}">↻ ещё раз</button><button data-act="ts-junk-ok" data-mes="${id}">это не брак</button></span>`);
+    else if (rec?.grave && !rec.rerolled) rows.push(`<span class="lf-taste-note warn">⚠ ${esc(reasonBy(rec.grave)?.[1].replace('{U}', U()) || rec.grave)}${rec.why ? `: ${esc(rec.why)}` : ''} <button class="main" data-act="ts-why" data-mes="${id}" data-id="${rec.grave}">↻ переписать с этим</button></span>`);
     if (isOpen && rec?.list?.length) rows.push(`<div class="lf-taste-diff">${rec.list.map(f => `<div><i>${KIND[f.kind] || ''}</i><s>${esc(A.cut(f.from, 220))}</s>${f.to ? `<ins>${esc(A.cut(f.to, 220))}</ins>` : '<ins>— убрано —</ins>'}</div>`).join('')}</div>`);
     if (last) rows.push(`<span class="lf-taste-why"><b>↻ не то:</b>${REASONS.map(([rid, l]) => `<button data-act="ts-why" data-mes="${id}" data-id="${rid}">${esc(l.replace('{U}', U()))}</button>`).join('')}<button data-act="ts-own" data-mes="${id}">своё…</button></span>`);
     if (last && open.has(`own${id}`)) rows.push(`<span class="lf-taste-own"><input type="text" class="lf-taste-in" placeholder="что не так — своими словами"><button class="main" data-act="ts-why" data-mes="${id}" data-id="own">↻ переписать</button></span>`);
@@ -714,6 +865,25 @@ export async function tasteClick(act, el) {
             if (!reroll()) A.toast('info', 'Причину запомнила — свайпни ответ, она уйдёт в новую попытку', '✦ Вкус', { timeOut: 3500 });
             return true;
         }
+        case 'ts-junk': {
+            const rec = CM().polish[pkey(i)];
+            junkWhy(i, { id: el.dataset.id || rec?.junk || '', t: rec?.why || 'брак' });
+            if (rec) rec.rerolled = true;
+            A.saveMeta();
+            if (!reroll()) A.toast('info', 'Свайпни ответ — новая попытка узнает, что прошлая сломалась', '✦ Вкус', { timeOut: 3000 });
+            A.paintSoon?.();
+            return true;
+        }
+        case 'ts-junk-ok': {
+            // ложная тревога: этот вид больше не ловить сам (включить обратно — Мир → Вкус → Брак)
+            const rec = CM().polish[pkey(i)];
+            if (rec?.junk) { t.junk[rec.junk] = false; A.saveSettings(); A.toast('info', `«${esc(rec.why)}» больше не ловлю — включить: Мир → Вкус → Брак`, '✦ Вкус', { timeOut: 4000 }); }
+            CM().polish[pkey(i)] = { list: [], off: true };
+            A.saveMeta();
+            A.paintSoon?.();
+            return true;
+        }
+        case 'ts-junk-set': { const j = JUNK.find(x => x.id === el.dataset.id); if (j) t.junk[j.id] = !(t.junk[j.id] ?? j.on); return done(); }
         case 'ts-own': { const k = `own${i}`; if (open.has(k)) open.delete(k); else open.add(k); A.paintSoon?.(); return true; }
         case 'ts-gold': { const on = goldToggle(i); A.toast('success', on ? 'В образцы — модель будет равняться' : 'Убрала из образцов', '✦ Вкус', { timeOut: 1800 }); A.paintSoon?.(); return true; }
         case 'ts-what': if (open.has(i)) open.delete(i); else open.add(i); A.paintSoon?.(); return true;
@@ -768,6 +938,7 @@ export function tasteHtml() {
         ${A.sec('Чинит сам', 'сразу после ответа')}
         ${sw('ts-auto', 'fix', t.auto.fix, 'Редактор', `убирает написанное за ${esc(U())}, включённые штампы и нарушения твоих правил — точечно, под постом «что» и ↩`)}
         ${sw('ts-auto', 'reroll', t.auto.reroll, 'Контролёр', 'грубый провал (галоп, не ответил, пол-поста за тебя) — один прицельный реролл сам; дальше только подскажет')}
+        ${sw('ts-set', 'hold', t.hold !== false, 'Придержать пост, пока правит', 'новый ответ под дымкой, пока модель пишет и редактор чинит — не читать версию со штампами; тап по дымке — показать сразу')}
         ${sw('ts-auto', 'slip', t.auto.slip, 'Ляпы — сам', 'готовые правки ляп-фикса применяются без тапа (отмена — в его чипе)')}
         ${sw('ts-auto', 'ooc', t.auto.ooc, '«Не он» — сам', 'реплики не в характере переписываются его голосом без тапа')}
         ${A.sec('Перед ответом')}
@@ -783,6 +954,9 @@ export function tasteHtml() {
         ${A.sec('Золотые посты', `${t.gold.length} — образцы для модели`)}
         ${t.gold.length ? [...t.gold].reverse().map(g => `<div class="lf-taste-gold-card"><div><b>${esc(A.shortName(g.who))}</b>${g.era ? ` <i>${esc(g.era)}</i>` : ''}<button data-act="ts-gold-del" data-id="${g.id}">✕</button></div><q>${esc(A.cut(g.text, 220))}</q>
             ${modes.length ? `<div class="lf-chips wrap">${modes.map(([id, l]) => `<button class="lf-chip${g.tag === id ? ' on' : ''}" data-act="ts-gold-tag" data-id="${g.id}" data-v="${id}">${l}</button>`).join('')}</div>` : ''}</div>`).join('') : '<div class="lf-hint">☆ под ответом, который зашёл, — и модель получает его образцом (под режим сцены, по кругу).</div>'}
+        ${A.sec('Брак', 'ловит код, без модели и без денег')}
+        <div class="lf-hint">Сломанный ответ — Контролёр сам перегенерирует один раз (с пометкой «это сбой»), дальше — чип под постом. Тап — выключить вид.</div>
+        <div class="lf-chips wrap">${JUNK.map(j => { const on = t.junk[j.id] ?? j.on; return `<button class="lf-chip${on ? ' on' : ''}" data-act="ts-junk-set" data-id="${j.id}">${esc(j.t)}</button>`; }).join('')}</div>
         ${A.sec('Штампы', 'тап — выключить, если это для тебя классика')}
         <div class="lf-chips wrap">${slopList().map(s => `<button class="lf-chip${s.on ? ' on' : ''}" data-act="ts-slop" data-id="${s.id}">${esc(s.t)}</button>${s.own ? `<button class="lf-chip x" data-act="ts-slop-del" data-id="${s.id}">✕</button>` : ''}`).join('')}</div>
         ${t.slopSug.length ? `<div class="lf-hint">Ты это вырезаешь — в штампы?</div>${t.slopSug.map(s => `<div class="lf-taste-card"><span>«${esc(s.t)}»</span><button data-act="ts-sug-ok" data-id="${s.id}">да</button><button data-act="ts-sug-no" data-id="${s.id}">нет</button></div>`).join('')}` : ''}

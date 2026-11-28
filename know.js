@@ -225,5 +225,15 @@ export function knowAdd(t, who = []) {
 }
 
 /** Для «Секретов» (vault.js): тот же список записей, без копии, и «знает ли». */
+/** 0.88, мост для черновика: чего who НЕ знает — секреты первыми, с легендой (что он видит вместо правды). */
+export function knowBlind(who, n = 8) {
+    try {
+        if (!A?.hasChat?.() || !on() || !who) return [];
+        const b = M().facts.filter(f => !f.pub && !f.off && !f.done && !knows(f, who));
+        const sec = b.filter(f => f.sec);
+        return [...sec.slice(-Math.min(sec.length, n)), ...b.filter(f => !f.sec).slice(-(n - Math.min(sec.length, n)))]
+            .slice(0, n).map(f => (f.legend ? `${f.t} (для неё это выглядит так: ${f.legend})` : f.t));
+    } catch { return []; }
+}
 export const knowStore = () => M();
 export const knowsFact = (f, who) => knows(f, who);

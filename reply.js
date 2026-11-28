@@ -71,7 +71,7 @@ async function extract(u) {
     const here = (A.worldState().scene?.characters_present || []).map(A.canonName).filter(Boolean);
     // «Правила сцены» и «Узнавание» сверяются этим же запросом: их списки — в конец, отбор — своими полями
     const joins = [];
-    for (const f of [A.rulesJoin, A.johariJoin]) { try { const x = f?.(u); if (x) joins.push(x); } catch (e) { console.warn('[Life] не пропусти: присоединённое', e); } }
+    for (const f of [A.rulesJoin, A.johariJoin, A.riskJoin]) { try { const x = f?.(u); if (x) joins.push(x); } catch (e) { console.warn('[Life] не пропусти: присоединённое', e); } }
     const input = [`Игрок пишет за: ${userName()}`, here.length ? `В сцене: ${here.join(', ')}` : '', prev ? `Конец предыдущего поста:\n${prev}` : '', `Пост игрока:\n${A.cut(text, 4000)}`, ...joins.map(x => x.input || '')].filter(Boolean).join('\n\n');
     let j = null;
     try {

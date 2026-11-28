@@ -238,7 +238,7 @@ function phaseOf(g, t = chat().length) {
     const k0 = PHASES.findIndex(p => p[0] === g.phase);
     if (k0 >= 0) return { k: k0, src: 'вручную' };
     const a = arcPultInfo();
-    if (a && a.total) { const q = a.done / a.total; return { k: q < 1 / 3 ? 0 : q < 2 / 3 ? 1 : 2, src: `по Сюжетке «${a.title}»: ${a.done} из ${a.total}` }; }
+    if (a && a.total) { const q = a.done / a.total; return { k: q < 1 / 3 ? 0 : q < 2 / 3 ? 1 : 2, src: `по Сюжетке ${a.hid ? '(сюрприз)' : `«${a.title}»`}: ${a.done} из ${a.total}` }; }
     const n = aiBetween(g.at, t);
     const L = g.len || 24;
     return { k: n < L / 3 ? 0 : n < (2 * L) / 3 ? 1 : 2, src: `ответ ${n + 1} из ~${L}` };
@@ -542,7 +542,7 @@ function genreBlock() {
             <div class="lf-seg sm">${chipSeg('pu-gn-ph', [['', 'авто'], ...PHASES.map(([k, l]) => [k, l])], g.phase || '')}</div>
             <div class="lf-hint">${esc(G.ph[ph.k])}</div>
             <div class="lf-pu-row"><label class="lf-switch"><input type="checkbox" data-in="pu-gn-el" ${g.el !== false ? 'checked' : ''}><span></span>Ружьё жанра: <b>${esc(G.el.n)}</b> <small>(${G.el.at === 1 ? 'разгон' : 'развязка'})</small></label></div>
-            ${arc && !g.gun && g.el !== false ? `<button class="lf-chip" data-act="pu-gn-gun">🔫 повесить в Сюжетку «${esc(arc.title)}»</button>` : g.gun ? '<small>🔫 ружьё в Сюжетке — ведёт она</small>' : ''}
+            ${arc && !g.gun && g.el !== false ? `<button class="lf-chip" data-act="pu-gn-gun">🔫 повесить в Сюжетку ${arc.hid ? '(сюрприз)' : `«${esc(arc.title)}»`}</button>` : g.gun ? '<small>🔫 ружьё в Сюжетке — ведёт она</small>' : ''}
             <button class="lf-chip" data-act="pu-gn-info" data-v="${G.id}">карточка жанра</button>
         </div>
         <button class="lf-btn ghost full" data-act="pu-gn-pick">Другой жанр</button>
@@ -580,8 +580,9 @@ function orderHtml() {
 function leadBlock() {
     const a = arcPultInfo();
     if (!a) return `<section class="lf-pu-sec">${head('Куда ведём', 'сюжетки нет')}<div class="lf-hint">Сюжетка — в Сцене: «Своя сюжетка», Летописец разложит на биты и ружья. Здесь потом — темп, «не раньше», подзадачи и бит-сюрприз.</div><button class="lf-btn full" data-act="pu-arc-go">${icon('flag')} В Сцену — к Сюжетке</button></section>`;
-    return `<section class="lf-pu-sec">${head('Куда ведём', `«${esc(a.title)}» · ${a.done} из ${a.total}`)}
-        ${a.next ? `<div class="lf-pu-armed">→ следующий бит: <b>${esc(a.next)}</b></div>` : ''}
+    // 0.88: сюжетка-сюрприз — ни названия, ни следующего бита
+    return `<section class="lf-pu-sec">${head('Куда ведём', `${a.hid ? '🙈 сюрприз' : `«${esc(a.title)}»`} · ${a.done} из ${a.total}`)}
+        ${a.next ? `<div class="lf-pu-armed">→ следующий бит: <b>${a.hid ? '???' : esc(a.next)}</b></div>` : ''}
         <div class="lf-seg sm">${chipSeg('pu-arc-pace', [['slow', 'медленно'], ['', 'как идёт'], ['fast', 'быстрее']], a.pace)}</div>
         <div class="lf-chips wrap sm"><small>бит не раньше чем через</small>${[0, 2, 4, 6].map(n => chipBtn('pu-arc-hold', n ? `${n}` : 'сразу', n ? a.hold > 0 && a.hold <= n && a.hold > n - 2 : !a.hold, ` data-v="${n}"`)).join('')}${a.hold ? `<small>осталось ${a.hold}</small>` : ''}</div>
         <div class="lf-chips wrap sm">${chipBtn('pu-arc-sur', a.surprise ? '⚡ бит-сюрприз взведён — снять' : '⚡ бит-сюрприз в следующем ответе', a.surprise)}</div>

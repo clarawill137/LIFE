@@ -5,6 +5,7 @@
 // Модель картинки не видит: они живут только в чате у игрока.
 
 import { icon } from './icons.js';
+import { moonEn } from './weather.js';
 import { playCut, lightbox } from './media.js';
 import { moodNow } from './mood.js';
 import { DP_BRIEF } from './dpcore.js';
@@ -442,7 +443,7 @@ export async function shoot(i, { kind = 'frame', at = '', caption = '', sug = fa
             ? `The moment to show: paragraph ${para + 1} — «${A.cut(at, 160)}»${caption ? ` (${caption})` : ''}.`
             : 'Pick the single most cinematic moment of the post yourself.';
         const user = [
-            `Place: ${loc || '?'}. Time: ${time || '?'}${date ? `, ${date}` : ''}. Weather: ${atm || '?'}.`,
+            `Place: ${loc || '?'}. Time: ${time || '?'}${date ? `, ${date}` : ''}. Weather: ${atm || '?'}.${(() => { const mo = moonEn(date, time, atm); return mo ? ` Sky: ${mo}.` : ''; })()}`,
             `People in the story: ${A.castNames(st).join(', ')}.`,
             `Clothes now:\n${clothesLine(st) || '?'}`,
             sex ? 'Right now the scene is sexual — keep the picture atmospheric and covered.' : '',

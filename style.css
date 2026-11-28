@@ -5200,3 +5200,80 @@ body.lf-fmt-hr #chat .mes_text > hr { border: 0; height: 1px; margin: 18px 0; po
 body.lf-fmt-hr #chat .mes_text > hr::after { content: ''; position: absolute; left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border-radius: 50%; background: var(--t-accent, #e8a0b4); opacity: .85; }
 body.lf-fmt #chat .mes_text .lf-f-memb > br.lf-f-edge { display: none; }
 body.lf-fmt #chat .mes_text .lf-f-memb:has(+ .lf-f-memb) { margin-bottom: 0; padding-bottom: .65em; }
+
+/* ───────────── 0.88: идеи чужих фронтендов ───────────── */
+
+/* «Вкус»: придержать пост, пока модель пишет и редактор чинит (тап по дымке — показать) */
+body.lf-hold #chat .mes.last_mes:not([is_user="true"]) .mes_block { position: relative; }
+body.lf-hold #chat .mes.last_mes:not([is_user="true"]) .mes_text { filter: blur(5px) saturate(.6); opacity: .5; transition: filter .35s ease, opacity .35s ease; cursor: pointer; user-select: none; }
+body.lf-hold #chat .mes.last_mes:not([is_user="true"]) .mes_block::after { content: '✨ пишет… · тап — показать'; position: absolute; left: 50%; top: 42px; transform: translateX(-50%); z-index: 3; pointer-events: none; white-space: nowrap; font-size: 12.5px; letter-spacing: .02em; padding: 5px 12px; border-radius: 999px; color: var(--lf-text, #f3e9ea); background: rgba(var(--lf-bg2-rgb, 30, 22, 26), .82); border: 1px solid rgba(var(--lf-rose-rgb, 210, 140, 160), .35); box-shadow: 0 6px 20px rgba(0, 0, 0, .25); animation: lfHoldPulse 2.4s ease-in-out infinite; }
+body.lf-hold.lf-hold-ed #chat .mes.last_mes:not([is_user="true"]) .mes_block::after { content: '✨ Вкус дочищает… · тап — показать'; }
+@keyframes lfHoldPulse { 0%, 100% { opacity: .75; } 50% { opacity: 1; } }
+
+/* Сторож генерации: кнопки на плашке */
+.lf-err-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.lf-err-acts button { border: 1px solid rgba(var(--lf-line-rgb, 255, 255, 255), .22); background: rgba(var(--lf-bg2-rgb, 30, 22, 26), .5); color: var(--lf-text, #f3e9ea); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+.lf-err-acts button.main { border-color: rgba(var(--lf-rose-rgb, 210, 140, 160), .6); background: rgba(var(--lf-rose-rgb, 210, 140, 160), .18); }
+
+/* Шанс на попытку — 🎲 под постом */
+.mes .lf-risk { margin: 8px 0 2px; font-size: 12.5px; line-height: 1.35; color: #e6c98f; animation: lf-rise .4s cubic-bezier(.2, .8, .2, 1) both; }
+.mes .lf-risk-chip { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: baseline; max-width: 100%; border: 1px solid rgba(230, 201, 143, .4); background: rgba(230, 201, 143, .07); color: inherit; border-radius: 10px; padding: 4px 10px; font: inherit; text-align: left; cursor: pointer; }
+.mes .lf-risk.r-fail .lf-risk-chip, .mes .lf-risk.r-fumble .lf-risk-chip { border-color: rgba(232, 120, 110, .45); background: rgba(232, 120, 110, .08); color: #f0a49b; }
+.mes .lf-risk.r-crit .lf-risk-chip, .mes .lf-risk.r-ok .lf-risk-chip { border-color: rgba(140, 200, 150, .45); background: rgba(140, 200, 150, .08); color: #a9dcb1; }
+.mes .lf-risk.off .lf-risk-chip { opacity: .6; text-decoration: line-through; }
+.mes .lf-risk-card { margin-top: 6px; padding: 8px 10px; border-radius: 12px; border: 1px solid rgba(var(--lf-line-rgb, 255, 255, 255), .14); background: rgba(var(--lf-bg2-rgb, 30, 22, 26), .55); color: var(--lf-text, #f3e9ea); }
+.mes .lf-risk-card small { display: block; margin-top: 4px; color: var(--lf-dim, #b9a9ad); }
+.mes .lf-risk-b { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.mes .lf-risk-b button { border: 1px solid rgba(var(--lf-line-rgb, 255, 255, 255), .2); background: none; color: inherit; border-radius: 999px; padding: 4px 10px; font: inherit; cursor: pointer; }
+
+/* Пост правлен — перечитать */
+.mes .lf-led { display: flex; gap: 6px; align-items: center; margin: 8px 0 2px; font-size: 12.5px; animation: lf-rise .4s cubic-bezier(.2, .8, .2, 1) both; }
+.mes .lf-led button { border: 1px solid rgba(var(--lf-line-rgb, 255, 255, 255), .2); background: rgba(var(--lf-bg2-rgb, 30, 22, 26), .45); color: var(--lf-dim, #b9a9ad); border-radius: 10px; padding: 4px 10px; font: inherit; cursor: pointer; text-align: left; }
+.mes .lf-led button.main { color: var(--lf-text, #f3e9ea); border-color: rgba(var(--lf-rose-rgb, 210, 140, 160), .4); }
+
+/* Сюжетка-сюрприз */
+.lf-arc-hid header { flex-direction: column; align-items: flex-start; gap: 2px; }
+.lf-arc-hid header small { display: block; color: var(--lf-dim); font-size: 12px; font-weight: 400; margin-top: 2px; }
+.lf-arc-hid .lf-arc-beats li span { display: inline-block; padding: 2px 0; }
+.lf-arc-hid .lf-arc-beats li:not(.done) span { letter-spacing: .04em; opacity: .7; }
+.lf-arc-hid .lf-arc-dot { cursor: default; }
+
+/* Цвет реплик */
+.mes_text span.lf-qd { transition: color .3s ease; }
+.lf-qc-list { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 4px; }
+.lf-qc-row { display: flex; align-items: center; gap: 10px; }
+.lf-qc-row span { flex: 1; font-weight: 600; }
+.lf-qc-row input[type="color"] { width: 38px; height: 28px; padding: 0; border: 1px solid rgba(var(--lf-line-rgb, 255, 255, 255), .25); border-radius: 8px; background: none; }
+.lf-qc-row small { color: var(--lf-dim); font-size: 11.5px; }
+
+/* Погода: град, пепел, искры, марево */
+#lf-wx .g { position: absolute; top: 0; left: var(--x); width: var(--s); height: var(--s); border-radius: 50%; background: radial-gradient(circle at 35% 35%, rgba(255, 255, 255, .95), rgba(210, 225, 245, .6) 60%, rgba(210, 225, 245, 0) 72%); opacity: var(--o); animation: lfWxRain var(--d) linear var(--del) infinite; will-change: transform; }
+#lf-wx .ash { position: absolute; top: 0; left: var(--x); width: var(--s); height: calc(var(--s) * .7); border-radius: 40%; background: rgba(150, 148, 150, .8); opacity: var(--o); animation: lfWxAsh var(--d) linear var(--del) infinite; will-change: transform; }
+@keyframes lfWxAsh { 0% { transform: translate3d(0, -8vh, 0) rotate(0deg); } 50% { transform: translate3d(calc(var(--dx) * .6), 50vh, 0) rotate(160deg); } 100% { transform: translate3d(var(--dx), 108vh, 0) rotate(320deg); } }
+#lf-wx .em { position: absolute; bottom: 0; left: var(--x); width: var(--s); height: var(--s); border-radius: 50%; background: radial-gradient(circle, rgba(255, 214, 140, 1), rgba(255, 120, 40, .8) 45%, rgba(255, 90, 20, 0) 72%); opacity: 0; animation: lfWxEmber var(--d) ease-out var(--del) infinite; will-change: transform, opacity; }
+@keyframes lfWxEmber { 0% { transform: translate3d(0, 6vh, 0); opacity: 0; } 12% { opacity: var(--o); } 70% { opacity: calc(var(--o) * .6); } 100% { transform: translate3d(var(--dx), -70vh, 0); opacity: 0; } }
+#lf-wx .haze { position: absolute; inset: 40% -10% 0; background: linear-gradient(180deg, rgba(255, 190, 120, 0), rgba(255, 180, 110, .1) 60%, rgba(255, 160, 90, .14)); animation: lfWxHaze 7s ease-in-out infinite alternate; }
+@keyframes lfWxHaze { 0% { opacity: .55; transform: translate3d(0, 0, 0) scaleY(1); } 100% { opacity: 1; transform: translate3d(0, -1.5%, 0) scaleY(1.04); } }
+
+/* Погода: сезонное — листопад, лепестки, светлячки */
+#lf-wx .lv { position: absolute; top: 0; left: var(--x); width: var(--s); height: calc(var(--s) * .62); background: var(--c); border-radius: 80% 10% 80% 10%; opacity: .72; animation: lfWxLeaf var(--d) linear var(--del) infinite; will-change: transform; }
+#lf-wx .lv.petals { border-radius: 70% 40% 70% 40%; opacity: .8; }
+@keyframes lfWxLeaf { 0% { transform: translate3d(0, -8vh, 0) rotate(0deg); } 25% { transform: translate3d(calc(var(--dx) * .5), 22vh, 0) rotate(calc(var(--r) * .25)); } 50% { transform: translate3d(calc(var(--dx) * -.3), 50vh, 0) rotate(calc(var(--r) * .5)); } 75% { transform: translate3d(calc(var(--dx) * .8), 78vh, 0) rotate(calc(var(--r) * .75)); } 100% { transform: translate3d(var(--dx), 108vh, 0) rotate(var(--r)); } }
+#lf-wx .ff { position: absolute; left: var(--x); top: var(--y); width: 4px; height: 4px; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px 3px rgba(220, 245, 140, .45); opacity: 0; animation: lfWxFly var(--d) ease-in-out var(--del) infinite; will-change: transform, opacity; }
+@keyframes lfWxFly { 0% { transform: translate3d(0, 0, 0); opacity: 0; } 20% { opacity: .9; } 50% { transform: translate3d(calc(var(--dx) * .6), calc(var(--dy) * .6), 0); opacity: .25; } 75% { opacity: .85; } 100% { transform: translate3d(var(--dx), var(--dy), 0); opacity: 0; } }
+
+/* Погода: стекло в помещении — запотевание и капли по краю, иней по углам */
+#lf-wx .mist { position: absolute; inset: 0; background: radial-gradient(130% 95% at 50% 45%, transparent 62%, rgba(210, 222, 240, .1) 82%, rgba(210, 222, 240, .2)); }
+#lf-wx .drop { position: absolute; left: var(--x); top: var(--y); width: var(--s); height: calc(var(--s) * 1.25); border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%; background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, .55), rgba(190, 210, 235, .18) 45%, rgba(190, 210, 235, .05) 70%); box-shadow: inset 0 -1px 2px rgba(255, 255, 255, .25); opacity: 0; animation: lfWxDrop var(--d) ease-in var(--del) infinite; will-change: transform, opacity; }
+@keyframes lfWxDrop { 0% { transform: translate3d(0, 0, 0); opacity: 0; } 10% { opacity: .9; } 55% { transform: translate3d(0, 4vh, 0); opacity: .85; } 100% { transform: translate3d(0, 46vh, 0) scaleY(1.4); opacity: 0; } }
+#lf-wx .frost { position: absolute; inset: 0; background: radial-gradient(38% 30% at 0% 0%, rgba(235, 242, 255, .22), transparent 70%), radial-gradient(38% 30% at 100% 0%, rgba(235, 242, 255, .18), transparent 70%), radial-gradient(42% 32% at 0% 100%, rgba(235, 242, 255, .2), transparent 72%), radial-gradient(42% 32% at 100% 100%, rgba(235, 242, 255, .22), transparent 72%); }
+
+/* Погода: луна — полудиск и эллипс терминатора */
+#lf-wx { --lf-moon-lit: #eef0f7; --lf-moon-dark: #1a2036; }
+#lf-wx .moon { position: absolute; top: 7%; right: 8%; width: 34px; height: 34px; border-radius: 50%; overflow: hidden; background: var(--lf-moon-dark); box-shadow: 0 0 24px 7px rgba(225, 232, 255, var(--glow)); opacity: .82; }
+#lf-wx .moon b { position: absolute; top: 0; bottom: 0; width: 50%; background: var(--lf-moon-lit); }
+#lf-wx .moon.wax b { right: 0; }
+#lf-wx .moon.wane b { left: 0; }
+#lf-wx .moon u { position: absolute; top: 0; bottom: 0; left: 50%; width: calc(var(--tw) * 100%); transform: translateX(-50%); border-radius: 50%; background: var(--tc); }
+#lf-wx .moon.in { opacity: .5; width: 26px; height: 26px; }
+body.lf-pal-paper #lf-wx { --lf-moon-lit: #f6f3ea; --lf-moon-dark: #5a6075; }

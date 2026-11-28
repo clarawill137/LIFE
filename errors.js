@@ -92,6 +92,88 @@ export function initErrors(api) {
     };
     t.error = wrap(t.error);
     t.__lifeErr = true;
+    try { stallInit(); } catch (e) { console.warn('[Life] сторож генерации', e); }
+}
+
+// ───────────── 0.88: модель молчит (идея — lumiverse-auto-retry, код свой) ─────────────
+// Генерация идёт, а ни слова: ни мыслей, ни текста. Через полторы минуты (или 45 секунд тишины посреди ответа) —
+// плашка «Стоп» / «Стоп и заново». Сама ничего не останавливает: думающая модель иногда и правда долго молчит.
+
+const STALL = { gap: 45, flat: 200 };   // сек: пауза посреди ответа; ответ без стрима целиком
+let gen = null;
+let stallIv = null;
+function stallCfg() {
+    const s = A.settings();
+    if (!s.stall || typeof s.stall !== 'object') s.stall = {};
+    if (s.stall.on === undefined) s.stall.on = true;
+    if (!Number.isFinite(s.stall.sec)) s.stall.sec = 90;
+    return s.stall;
+}
+function streaming() {
+    try { const c = A.ctx(); return c.mainApi === 'openai' ? c.chatCompletionSettings?.stream_openai !== false : true; } catch { return true; }
+}
+function stallHide() { const el = document.getElementById('lf-err'); if (el?.classList.contains('lf-stall')) el.remove(); }
+function stallStop() { gen = null; clearInterval(stallIv); stallIv = null; stallHide(); }
+/** Сколько ждать тишины, сек: до первого слова — из настроек, посреди ответа — 45, без стрима — 200. */
+export function stallLimit(g, first = 90) { return g.tokens ? STALL.gap : (g.stream ? first : STALL.flat); }
+function stallCheck() {
+    if (!gen || gen.shown) return;
+    const quiet = (Date.now() - gen.last) / 1000;
+    if (quiet < stallLimit(gen, stallCfg().sec)) return;
+    gen.shown = true;
+    stallShow(Math.round(quiet), gen.tokens > 0);
+}
+function stallRetry() {
+    const c = A.ctx();
+    const chat = c.chat || [];
+    const last = chat[chat.length - 1];
+    if (last && !last.is_user && !last.is_system) { document.querySelector('#chat .mes.last_mes .swipe_right')?.click(); return; }
+    try { c.executeSlashCommandsWithOptions?.('/trigger'); } catch (e) { console.warn('[Life] сторож: заново', e); }
+}
+function stallShow(sec, mid) {
+    document.getElementById('lf-err')?.remove();
+    const el = document.createElement('div');
+    el.id = 'lf-err';
+    el.className = 'lf-stall';
+    el.innerHTML = `<div class="lf-err-card" role="alert">
+        <span class="lf-err-ava">${companion()}</span>
+        <div class="lf-err-t">
+            <b>Модель молчит уже ${sec} с</b>
+            <p>${mid ? 'Начала писать и замолчала — похоже, ответ повис.' : 'Генерация идёт, а не пришло ни слова и ни мысли.'} Думающая модель иногда и правда долго молчит; ждать не хочется — останови.</p>
+            <div class="lf-err-acts"><button class="main" data-stall="retry">⏹ Стоп и ↻ заново</button><button data-stall="stop">⏹ Стоп</button><button data-stall="wait">Подождать</button></div>
+        </div>
+        <button class="lf-err-x" aria-label="Закрыть">${icon('x')}</button>
+    </div>`;
+    el.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-stall], .lf-err-x');
+        if (!b) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const act = b.dataset.stall || 'wait';
+        if (act === 'wait') { if (gen) { gen.last = Date.now(); gen.shown = false; } el.remove(); return; }
+        el.remove();
+        try { A.ctx().stopGeneration?.(); } catch (err) { console.warn('[Life] сторож: стоп', err); }
+        if (act === 'retry') setTimeout(stallRetry, 1500);
+    });
+    document.body.append(el);
+    requestAnimationFrame(() => el.classList.add('on'));
+}
+function stallInit() {
+    const { eventSource, eventTypes: E } = A.ctx?.() || {};
+    if (!eventSource || !E) return;
+    if (E.GENERATION_STARTED) eventSource.on(E.GENERATION_STARTED, (type, _o, dry) => {
+        stallStop();
+        if (dry || type === 'quiet' || A.settings().enabled === false || stallCfg().on === false) return;
+        gen = { at: Date.now(), last: Date.now(), tokens: 0, stream: streaming(), shown: false };
+        stallIv = setInterval(stallCheck, 5000);
+    });
+    if (E.STREAM_TOKEN_RECEIVED) eventSource.on(E.STREAM_TOKEN_RECEIVED, () => {
+        if (!gen) return;
+        gen.last = Date.now();
+        gen.tokens++;
+        if (gen.shown) { gen.shown = false; stallHide(); }   // ожила — плашку убрать
+    });
+    for (const ev of [E.GENERATION_ENDED, E.GENERATION_STOPPED]) if (ev) eventSource.on(ev, stallStop);
 }
 
 function explain(text) {
