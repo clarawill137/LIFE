@@ -114,7 +114,8 @@ import { initViews, viewBar, viewsClick, facHeroClick, trustViewHtml, fearsHtml,
 import { initRadio, radioPrompt, radioSceneHtml, radioHtml, radioClick, radioInput, radioChatChanged } from './radio.js';
 import { handOf } from './hand.js';
 import { initKnow, knowPrompt, knowChron, knowAfterPost, paintKnow, knowSceneHtml, knowClick, knowRecs, knowAdd } from './know.js';
-import { initPair, pairPrompt, pairHtml, pairClick } from './pair.js';
+import { initPair, pairPrompt, pairHtml, pairClick, pairTropes } from './pair.js';
+import { initKodeks, kodeksHtml, kodeksClick, kodeksInput, kodeksChron, kodeksAfterPost, kodeksPrompt, paintKodeks, kodeksChatClick, openKodeksTo, kodeksLoad } from './kodeks.js';
 import { initHome, homePrompt, homeChron, homeAfterPost, homeSceneHtml, homeClick, homeRecs } from './home.js';
 import { initPowers, powersPrompt, powersChron, powersAfterPost, powersHtml, powersSceneHtml, powersClick, powersRecs } from './powers.js';
 import { initPeek, peekSceneHtml, peekClick } from './peek.js';
@@ -164,7 +165,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '0.80.1';
+const VERSION = '0.81.0';
 const PROMPT_KEY = 'life_move';
 const WARDROBE_DRAW = '/scripts/extensions/third-party/wardrobe/draw.js';
 
@@ -2218,6 +2219,39 @@ function openPult(after) {
     if (typeof after === 'function') setTimeout(() => { try { after(); } catch (e) { console.warn('[Life] пульт', e); } }, 380);
 }
 
+/** 0.81: Кодекс мира — Мир → Кодекс; key — сразу статья. */
+function openKodeks(key = '') {
+    openKodeksTo(key);
+    ui.worldTab = 'kodeks';
+    openHub('world');
+}
+
+/** 0.81: страница пары для Кодекса — всё из «Связей» одной лентой. */
+function pairPageHtml(who, other) {
+    const pairs = relationsState();
+    const pp = pairs[pairKey(who, other)];
+    const mine = pp ? relSide(pp, who) : scaleBase(), theirs = pp ? relSide(pp, other) : scaleBase();
+    const A1 = shortName(canonName(who)), B1 = shortName(canonName(other));
+    const pinA = relPinOf(who, other), pinB = relPinOf(other, who);
+    const meter = (v, locked) => `<i class="lf-meter${locked ? ' locked' : ''}"><b style="width:${v}%"></b></i><small>${locked ? icon('lock') : v}</small>`;
+    const pairImg = settings().pairs?.[pairKey(who, other)] || '';
+    const tr = (() => { try { return pairTropes(who, other); } catch { return null; } })();
+    const moments = [...(pp?.moments || [])].reverse().slice(0, 14);
+    const secrets = secretsState().filter(x => x.knows.some(k => sameName(k, who) || sameName(k, other))).slice(-8).reverse();
+    const events = horaeEvents().filter(e => { const t = norm(e.event?.summary); return [who, other].every(n => nameKeys(n).some(a => t.includes(norm(a).split(' ')[0]))); }).slice(-12).reverse();
+    const part = (f, label) => { try { return f() || ''; } catch (e) { console.warn(`[Life] пара: ${label}`, e); return ''; } };
+    return `<section class="lf-pairhero${pairImg ? ' lf-fit' : ''}"${fitAttr(pairImg)}>${pairImg ? '<i class="lf-fit-i"></i>' : `<div class="lf-pair-avas">${ava(who, 'xl')}${ava(other, 'xl')}</div>`}<h2>${esc(A1)} <i>×</i> ${esc(B1)}</h2></section>
+    ${tr ? `<div class="lf-hint">${tr.tropes.length ? `Тропы: ${esc(tr.tropes.join(', '))}. ` : ''}${tr.course ? `Курс: ${esc(tr.course)}` : ''}</div>` : ''}
+    <div class="lf-bars2"><div class="lf-b2-head"><span></span><span></span><b>${esc(A1)} → ${esc(B1)}</b><b>${esc(B1)} → ${esc(A1)}</b></div>
+        ${SCALES.filter(([f]) => { try { return tiesHas(who, other, f) !== false; } catch { return true; } }).map(([f, label, ic]) => `<div class="lf-b2-row${Math.abs(mine[f] - theirs[f]) >= 25 ? ' asym' : ''}">${icon(ic)}<span>${label}</span><span class="lf-b2-m">${meter(mine[f], Number.isFinite(pinA[f]))}</span><span class="lf-b2-m">${meter(theirs[f], Number.isFinite(pinB[f]))}</span></div>`).join('')}</div>
+    ${sec('Прожитые моменты', moments.length ? String(moments.length) : '')}${moments.length ? `<div class="lf-timeline">${moments.map(m => `<button class="lf-tl" data-act="jump" data-mes="${m.mes}"><span class="lf-tl-dot"></span><span class="lf-tl-txt"><b>${esc(m.text)}</b><small>${esc(whenLabel(m.ts?.story_date, m.ts?.story_time))}</small></span></button>`).join('')}</div>` : '<div class="lf-hint">Пока пусто.</div>'}
+    ${part(() => stepsHtml(who, other), 'ступени')}
+    ${part(() => ritualHtml(who, other), 'своё')}
+    ${sec('Секреты', secrets.length ? String(secrets.length) : '')}${part(() => vaultPairHtml(who, other), 'тайны')}${secrets.length ? secrets.map(x => `<button class="lf-secret" data-act="jump" data-mes="${x.mes}">${icon('lock')}<span><b>Знает ${esc(x.knows.map(n => shortName(canonName(n))).join(', ') || '—')}</b>${esc(x.text)}</span></button>`).join('') : ''}
+    ${events.length ? `${sec('Хронология')}<div class="lf-timeline">${events.map(e => `<button class="lf-tl" data-act="jump" data-mes="${e.messageIndex}"><span class="lf-tl-dot"></span><span class="lf-tl-txt"><small>${esc(whenLabel(e.timestamp?.story_date, e.timestamp?.story_time))}</small><b>${esc(e.event?.summary || '')}</b></span></button>`).join('')}</div>` : ''}
+    <button class="lf-btn ghost full" data-act="pair-open" data-a="${esc(who)}" data-b="${esc(other)}">${icon('rings')} Править в «Связях»</button>`;
+}
+
 function closeHub() {
     ui.open = false;
     ui.focus = 'last';
@@ -2899,6 +2933,9 @@ function renderWorld() {
     const st = worldState();
     const tab = ui.worldTab;
     // 0.80.1: Режиссёр = Пульт мастера — своя страница (раньше вставал под «Памятью мира» и его не находили)
+    if (tab === 'kodeks') {
+        try { return kodeksHtml(); } catch (e) { console.warn('[Life] кодекс', e); return `<div class="lf-empty small">${esc(String(e?.message || e))}</div>`; }
+    }
     if (tab === 'pult') {
         let pb = '';
         try { pb = pultHtml(); } catch (e) { console.warn('[Life] пульт', e); pb = `<div class="lf-empty small">${esc(String(e?.message || e))}</div>`; }
@@ -3720,6 +3757,7 @@ async function onClick(ev) {
         }
         case 'director': openPult(); break;
         case 'director-atmo': directorSheet(); break;
+        case 'pair-open': ui.who = canonName(el.dataset.a); ui.pTab = 'rel'; ui.pair = canonName(el.dataset.b); ui.relTab = 'common'; ui.tab = 'person'; render(); break;
         case 'bill-add': billSheet(); break;
         case 'fill-bill': { const i = box?.querySelector('[data-in="bname"]'); if (i) i.value = el.dataset.text; break; }
         case 'bill-save': {
@@ -4436,6 +4474,7 @@ const controlApi = {
     modesHtml: (tt) => (hasChat() && settings().enabled ? modesHtml(esc, tt) : ''),
     pultNowHtml: () => (hasChat() && settings().enabled ? pultNowHtml() : ''),
     openPult: () => openPult(),
+    openKodeks: () => openKodeks(),
     toggleMode: (v) => toggleMode(v),
     armOnce: (v) => { const id = armOnce(v); if (id) clearTwist(); return id; },
     wxLabel: () => wxLabel(), wxLevel: () => wxLevel(), cycleWx: () => cycleWx(),
@@ -4622,6 +4661,12 @@ jQuery(async () => {
     chatClicks.push((act, el) => pultChatClick(act, el));
     hubMods.push({ pre: 'pu-', click: pultClick, label: 'Пульт мастера' });
     hubInputs.push((el) => pultInput(el));
+    // 0.81: Кодекс мира
+    try { initKodeks({ ...extApi, openKodeks, pairPage: (a, b) => pairPageHtml(a, b), relationsState: () => relationsState(), avatarUrl, knownLocations, placeCover }); } catch (e) { console.warn('[Life] кодекс', e); }
+    painters.push((el, id) => paintKodeks(el, id));
+    chatClicks.push((act, el) => kodeksChatClick(act, el));
+    hubMods.push({ pre: 'kx-', click: kodeksClick, label: 'Кодекс' });
+    hubInputs.push((el) => kodeksInput(el));
     hubMods.push({ pre: 'vo-', click: voiceClick, label: 'Голос' }, { pre: 'sl-', click: slipClick, label: 'Ляп-фикс' });
     hubInputs.push(slipInput);
     initCal({ ...extApi, horaeAgenda, bridgeEvents });
@@ -4871,6 +4916,12 @@ jQuery(async () => {
             prompt: (type) => stagePrompt(type),
             chron: (i) => stageChron(i),
             afterPost: (i, j) => stageAfterPost(i, j),
+        });
+        globalThis.LifeBridge.register({
+            id: 'life-kodeks',
+            prompt: (type) => kodeksPrompt(type),
+            chron: (i) => kodeksChron(i),
+            afterPost: (i, j) => kodeksAfterPost(i, j),
         });
         globalThis.LifeBridge.register({
             id: 'life-pult',

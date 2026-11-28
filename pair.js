@@ -3,7 +3,7 @@
 // всегда спит у двери», «Тони мирится едой»). Пока оба в сцене, модель получает тропы и курс; хедканоны
 // подмешиваются по два-три — сперва те, что перекликаются с последними постами. Ничего не выдумывает само.
 
-import { str, mains, present } from './hudkit.js';
+import { str, arr, mains, present } from './hudkit.js';
 
 let A = null;
 export function initPair(api) { A = api; }
@@ -30,6 +30,8 @@ function M() {
 const keyOf = (a, b) => [A.canonName(a), A.canonName(b)].sort().join('|');
 function pairOf(a, b) { const s = M(); const k = keyOf(a, b); if (!s.pairs[k]) s.pairs[k] = { tropes: [], course: '' }; return s.pairs[k]; }
 const everyone = () => [A.canonName(A.ctx().name1), ...mains(A)].filter(Boolean);
+/** 0.81: для Кодекса — тропы и курс пары (или null). */
+export function pairTropes(a, b) { if (!A?.hasChat?.()) return null; const p = M().pairs[keyOf(a, b)]; return p && (arr(p.tropes).length || p.course) ? { tropes: arr(p.tropes), course: String(p.course || '') } : null; }
 
 /** Хедканоны для тех, кто в сцене: сначала перекликающиеся с последними постами, остальные по кругу. */
 function pickHc(here) {

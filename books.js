@@ -72,6 +72,9 @@ async function fresh(name) {
 }
 
 export const entrySig = (e) => A.hash(JSON.stringify(e ?? null));
+/** 0.81: для Кодекса — книга прямо с сервера и модуль лорбуков таверны. */
+export const freshBook = (name) => fresh(name);
+export const wiModule = () => WI();
 
 /**
  * Применить правку к записи на свежей книге. patch — { поле: значение } (поля записи ST), del — убрать запись.

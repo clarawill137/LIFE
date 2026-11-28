@@ -68,6 +68,10 @@ const TREE = [
             w('heroes', 'Герои и маски', 'shield', 'тайна личности костюм популярность подвиги мемориалы'),
             w('fac', 'Фракции', 'flag', 'группы отношение'),
         ] },
+        // 0.81: четвёртой — worldHome разбирает подгруппы по местам
+        { id: 'lore', t: 'Кодекс мира', ic: 'book', items: [
+            w('kodeks', 'Кодекс мира', 'book', 'энциклопедия лорбуки статьи люди места организации события вещи способности камни обычаи тайны термины пары'),
+        ] },
     ] },
     { id: 'story', t: 'История', subs: [
         { id: 'arch', t: 'Главы', ic: 'folder', items: [
@@ -366,7 +370,7 @@ function worldHome() {
     let places = 0;
     try { places = A.knownLocations().size; } catch { /* */ }
     const placeLine = [loc ? A.placeName(A.locTop(loc)) : '', places ? `${places} ${A.plural(places, 'место', 'места', 'мест')}` : ''].filter(Boolean).join(' · ');
-    const [sPlaces, sTime, sSoc] = g.subs;
+    const [sPlaces, sTime, sSoc, sLore] = g.subs;
     return `<div class="lf-pagehead"><h1>Мир</h1></div>
     ${subCard(g, sPlaces, { cover: mapImg() || A.placeCover(loc), line: placeLine, big: true })}
     <section class="lf-nv-sub">
@@ -376,7 +380,8 @@ function worldHome() {
         </button>
         <div class="lf-chips wrap lf-nv-items">${sTime.items.map(it => `<button class="lf-chip" ${goAttrs(it.go)}>${icon(it.ic)} ${esc(it.t)}</button>`).join('')}</div>
     </section>
-    ${subCard(g, sSoc, { cover: pressImg(), line: 'что говорят и пишут' })}`;
+    ${subCard(g, sSoc, { cover: pressImg(), line: 'что говорят и пишут' })}
+    ${sLore ? subCard(g, sLore, { line: 'энциклопедия из лорбуков: люди, места, тайны, пары' }) : ''}`;
 }
 
 function storyHome() {

@@ -455,6 +455,7 @@ function renderCC() {
         <button class="cc-tile" data-cc="wardrobe">${icon('shirt')}<span>Гардероб</span></button>
         ${f40 ? '' : `<button class="cc-tile" data-cc="phone">${icon('smartphone')}<span>Телефон</span></button>`}
         <button class="cc-tile" data-cc="director">${icon('sliders')}<span>Режиссёр</span></button>
+        <button class="cc-tile" data-cc="kodeks">${icon('book')}<span>Кодекс</span></button>
         <button class="cc-tile" data-cc="newch">${icon('feather')}<span>Глава</span></button>
         <button class="cc-tile" data-cc="world">${icon('globe')}<span>Память</span></button>
         <button class="cc-tile" data-cc="morning">${icon('sunrise')}<span>Утро</span></button>
@@ -591,6 +592,7 @@ async function onCCClick(ev) {
         case 'person': goLife('person'); break;
         case 'world': goLife('world'); break;
         case 'director': closeCC(); setTimeout(() => api.openPult?.(), 280); break;
+        case 'kodeks': closeCC(); setTimeout(() => api.openKodeks?.(), 280); break;
         case 'pult': closeCC(); setTimeout(() => api.openPult?.(), 280); break;
         case 'newch': goLife('scene', () => api.newChapterSheet()); break;
         case 'morning': goLife('scene', () => api.newChapterSheet({ title: 'Утро', note: 'Прошла ночь, наступило утро.' })); break;
