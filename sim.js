@@ -4,6 +4,7 @@
 
 import { icon } from './icons.js';
 import { CRAFT_SHORT } from './craft.js';
+import { guessFacet, facetOf, kindOf, prefsLineFor, boardHtml, editHtml, draftHtml, COLLECT_SYSTEM, SORT_SYSTEM, parseCollect, parseSort, FACET_LORE_RE, FACET_IDS } from './facets.js';
 import { eraCommsNote } from './era.js';
 import { IDEA_KINDS, ideasSystem } from './chronicler.js';
 import { initPeople, peopleChronOpts, peopleAfterPost } from './people.js';
@@ -93,7 +94,7 @@ export function hoursSince(a, b = rpNow()) {
 function prefsOf(who) { return M().prefs[A.canonName(who)] || []; }
 
 /** Для соседних модулей (мост): вкусы персонажа и его короткая внутренняя сводка. */
-export function tastesOf(who) { try { return prefsOf(who).map(x => ({ t: x.t, k: x.k === 'dislike' ? 'dislike' : 'like' })); } catch { return []; } }
+export function tastesOf(who) { try { return prefsOf(who).map(x => ({ t: x.t, k: kindOf(x) === 'dislike' ? 'dislike' : 'like', kind: kindOf(x), f: facetOf(x), star: !!x.star })); } catch { return []; } }
 export function briefOf(who) { try { return innerBrief(who) || ''; } catch { return ''; } }
 
 function addPrefs(list, i) {
@@ -104,20 +105,26 @@ function addPrefs(list, i) {
         const arr = m.prefs[who] = m.prefs[who] || [];
         const n = A.norm(x.text);
         const old = arr.find(y => A.norm(y.t) === n);
-        if (old) { old.k = x.kind; if (x.hand) old.hand = true; continue; }
-        arr.push({ t: x.text, k: x.kind, mes: i, ...(x.hand ? { hand: true } : {}) });
-        if (arr.length > 40) arr.splice(0, arr.length - 40);
+        // 0.79: вид — любит / не любит / привычка, грань — из Летописца или по словам; потолок 40 снят (было: 41-й выталкивал старый)
+        const k = ['dislike', 'habit'].includes(x.kind) ? x.kind : 'like';
+        const f = FACET_IDS.includes(x.facet) ? x.facet : '';
+        if (old) { if (!old.hand || x.hand) old.k = k; if (f && !old.hand) old.f = f; if (x.hand) old.hand = true; continue; }
+        arr.push({ t: x.text, k, f: f || guessFacet(x.text), mes: i, ...(x.hand ? { hand: true } : {}) });
+        if (arr.length > 300) arr.splice(0, arr.length - 300);
     }
 }
 
+/** 0.79: вкусы в запрос — по граням: все ★, грани, о которых сейчас сцена (слова последних постов и место), по паре с остальных. */
+function sceneText() {
+    try {
+        const chat = A.chatArr ? A.chatArr() : (A.ctx().chat || []);
+        const tail = chat.slice(-3).map(m => String(m?.mes || '').replace(/<[^>]+>/g, ' ')).join(' ').slice(-5000);
+        return `${A.worldState()?.scene?.location || ''} ${tail}`;
+    } catch { return ''; }
+}
 function prefsLine(names) {
-    return names.map(n => {
-        const p = prefsOf(n);
-        if (!p.length) return '';
-        const like = p.filter(x => x.k !== 'dislike').map(x => x.t).slice(-10);
-        const dis = p.filter(x => x.k === 'dislike').map(x => x.t).slice(-6);
-        return `${short(n)} любит: ${like.join(', ') || '—'}${dis.length ? `; не любит: ${dis.join(', ')}` : ''}`;
-    }).filter(Boolean).join('. ');
+    const ctxText = sceneText();
+    return names.map(n => prefsLineFor(short(n), prefsOf(n), ctxText)).filter(Boolean).join('. ');
 }
 
 // ───────────── инициатива ─────────────
@@ -717,20 +724,43 @@ export function prefsSeed(who, v = {}) {
         for (const x of Array.isArray(list) ? list : []) {
             const t = String(x || '').trim().slice(0, 80);
             if (!t || arr.some(y => A.norm(y.t) === A.norm(t))) continue;
-            arr.push({ t, k: kind, mes: A.lastAiIndex(), src: 'claude' });
+            arr.push({ t, k: kind, f: guessFacet(t), mes: A.lastAiIndex(), src: 'claude' });
             k++;
         }
     }
-    if (arr.length > 40) arr.splice(0, arr.length - 40);
+    if (arr.length > 300) arr.splice(0, arr.length - 300);
     return k;
 }
 
+const prefsAll = new Set();   // у кого показаны и пустые грани
+let prefDraft = null;          // черновик «собрать / разложить»: { who, mode, items }
 function prefsHtml(who) {
-    const p = prefsOf(who);
-    const chip = (x) => `<span class="lf-pref${x.k === 'dislike' ? ' no' : ''}">${icon(x.k === 'dislike' ? 'x' : 'heart')}${esc(x.t)}<button data-act="sim-pref-del" data-name="${esc(who)}" data-t="${esc(x.t)}">${icon('x')}</button></span>`;
-    return `<div class="lf-prefs">${p.length ? p.map(chip).join('') : '<span class="lf-dim">Пока ничего — Летописец запишет, как только это прозвучит в истории, или возьму из карточки.</span>'}
-        <button class="lf-chip" data-act="sim-pref-add" data-name="${esc(who)}">${icon('plus')}</button></div>
-        <button class="lf-btn ghost full" data-act="sim-pref-card" data-name="${esc(who)}">${icon('sparkles')} Из карточки и лорбука${p.length ? ' — и убрать временное' : ''}</button>`;
+    return boardHtml(who, prefsOf(who), A, { all: prefsAll.has(A.canonName(who) || who) });
+}
+
+/** 0.79 «Собрать по граням»: умная модель читает карточку и лорбуки — черновик на галочки, сам ничего не пишет. */
+async function collectFacets(who) {
+    const n = A.canonName(who) || who;
+    const card = cardText(n, 7000);
+    let lore = '';
+    try { lore = await loreFor(n, { re: FACET_LORE_RE, max: 9000 }); } catch { /* */ }
+    if (!card && !lore) throw new Error('ни карточки, ни записей в лорбуках про это нет');
+    const have = prefsOf(n);
+    const j = await A.askJson([{ role: 'system', content: COLLECT_SYSTEM(CRAFT_SHORT) }, {
+        role: 'user', content: [`Персонаж: ${n}`, card ? `Карточка:\n${card}` : '', lore ? `Лорбук:\n${lore}` : '',
+            have.length ? `Уже записано:\n${have.map(x => `- ${x.t}`).join('\n')}` : ''].filter(Boolean).join('\n\n'),
+    }], 4200, { what: 'Вкусы по граням', check: (x) => !!x && typeof x.facets === 'object' });
+    return parseCollect(j, have, A.norm);
+}
+
+/** 0.79 «Разложить без грани»: то, что код не узнал по словам, раскладывает модель — тоже черновиком. */
+async function sortFacets(who) {
+    const n = A.canonName(who) || who;
+    const todo = prefsOf(n).filter(x => facetOf(x) === 'other');
+    if (!todo.length) return [];
+    const list = todo.map((x, q) => `${q + 1}. ${kindOf(x) === 'dislike' ? 'не любит' : kindOf(x) === 'habit' ? 'привычка' : 'любит'}: ${x.t}`).join('\n');
+    const j = await A.askJson([{ role: 'system', content: SORT_SYSTEM }, { role: 'user', content: `Персонаж: ${n}\n${list}` }], 1800, { what: 'Вкусы: грани', check: (x) => Array.isArray(x?.items) });
+    return parseSort(j, todo.length).map(r => ({ t: todo[r.n - 1].t, k: r.k || kindOf(todo[r.n - 1]), f: r.f, on: r.f !== 'other', obj: todo[r.n - 1] }));
 }
 
 // вкусы из карточки и лорбука — постоянные; заодно убрать то, что записалось временным (токсикоз, таблетки)
@@ -766,7 +796,7 @@ export async function prefsFromCard(who) {
             added++;
         }
     }
-    if (arr.length > 40) arr.splice(0, arr.length - 40);
+    if (arr.length > 300) arr.splice(0, arr.length - 300);
     A.saveMeta();
     A.updatePrompt();
     return { added, removed };
@@ -1156,23 +1186,94 @@ export async function simClick(act, el, ev) {
         case 'sim-pref-card': {
             await A.withBusy(el, async () => {
                 try {
-                    const r = await prefsFromCard(el.dataset.name);
-                    A.toast(r.added || r.removed ? 'success' : 'info', r.added || r.removed ? `${r.added ? `Добавила: ${r.added}` : ''}${r.added && r.removed ? ' · ' : ''}${r.removed ? `убрала временное: ${r.removed}` : ''}` : 'Нового в карточке не нашла', '✦ Вкусы', { timeOut: 3000 });
+                    const items = await collectFacets(el.dataset.name);
+                    prefDraft = { who: el.dataset.name, mode: 'card', items };
+                    A.openSheet(`✨ Вкусы ${esc(short(el.dataset.name))} — по граням`, draftHtml(el.dataset.name, prefDraft, A));
                 } catch (e) { A.toast('warning', esc(String(e?.message || e)), '✦ Вкусы', { timeOut: 4000 }); }
             }, 'Читаю карточку…');
-            A.render();
             return true;
         }
+        case 'sim-pref-sort': {
+            await A.withBusy(el, async () => {
+                try {
+                    const items = await sortFacets(el.dataset.name);
+                    if (!items.length) { A.toast('info', 'Всё уже разложено', '✦ Вкусы', { timeOut: 2000 }); return; }
+                    prefDraft = { who: el.dataset.name, mode: 'sort', items };
+                    A.openSheet(`🗂 Вкусы ${esc(short(el.dataset.name))} — по граням`, draftHtml(el.dataset.name, prefDraft, A));
+                } catch (e) { A.toast('warning', esc(String(e?.message || e)), '✦ Вкусы', { timeOut: 4000 }); }
+            }, 'Раскладываю…');
+            return true;
+        }
+        case 'sim-pref-pick': {
+            const x = prefDraft?.items?.[Number(el.dataset.n)];
+            if (x) { x.on = x.on === false; A.openSheet(`✨ Вкусы ${esc(short(prefDraft.who))} — по граням`, draftHtml(prefDraft.who, prefDraft, A)); }
+            return true;
+        }
+        case 'sim-pref-take': {
+            if (!prefDraft) return true;
+            const n = A.canonName(prefDraft.who) || prefDraft.who;
+            const arr = m.prefs[n] = m.prefs[n] || [];
+            let k = 0;
+            for (const x of prefDraft.items) {
+                if (x.on === false) continue;
+                if (prefDraft.mode === 'sort') { if (x.obj && arr.includes(x.obj)) { x.obj.f = x.f; x.obj.k = x.k; k++; } continue; }
+                if (arr.some(y => A.norm(y.t) === A.norm(x.t))) continue;
+                arr.push({ t: x.t, k: x.k, f: x.f, ...(x.era ? { era: x.era } : {}), mes: A.lastAiIndex(), src: 'card' });
+                k++;
+            }
+            prefDraft = null;
+            A.saveMeta(); A.updatePrompt(); A.closeSheet(); A.render();
+            A.toast(k ? 'success' : 'info', k ? `Сохранено: ${k}` : 'Ничего не отмечено', '✦ Вкусы', { timeOut: 2000 });
+            return true;
+        }
+        case 'sim-pref-all': { const n = A.canonName(el.dataset.name) || el.dataset.name; if (prefsAll.has(n)) prefsAll.delete(n); else prefsAll.add(n); A.render(); return true; }
         case 'sim-pref-add': {
-            A.openSheet(`${icon('heart')} ${esc(short(el.dataset.name))}`, `<div class="lf-field"><label>Что</label><input type="text" data-in="ptext" placeholder="кофе с корицей, пионы, старый джаз"></div>
-                <div class="lf-actions"><button class="lf-btn primary" data-act="sim-pref-save" data-name="${esc(el.dataset.name)}" data-k="like">${icon('heart')} Любит</button>
-                <button class="lf-btn" data-act="sim-pref-save" data-name="${esc(el.dataset.name)}" data-k="dislike">${icon('x')} Не любит</button></div>`);
+            A.openSheet(`${icon('heart')} ${esc(short(el.dataset.name))}`, editHtml(el.dataset.name, -1, { t: '', f: el.dataset.f || '' }, A));
             return true;
         }
+        case 'sim-pref-edit': {
+            const n = A.canonName(el.dataset.name) || el.dataset.name;
+            const k = Number(el.dataset.n);
+            const x = (m.prefs[n] || [])[k];
+            if (x) A.openSheet(`${icon('heart')} ${esc(short(el.dataset.name))}`, editHtml(el.dataset.name, k, x, A));
+            return true;
+        }
+        case 'sim-pref-seg': { el.closest('.lf-seg')?.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === el)); return true; }
+        case 'sim-pref-flag': { el.classList.toggle('on'); return true; }
+        case 'sim-pref-upd':
         case 'sim-pref-save': {
+            const n = A.canonName(el.dataset.name) || el.dataset.name;
+            const arr = m.prefs[n] = m.prefs[n] || [];
             const t = val('[data-in="ptext"]');
-            if (t) for (const part of t.split(/[,;]/).map(x => x.trim()).filter(Boolean)) addPrefs([{ who: el.dataset.name, text: part, kind: el.dataset.k, hand: true }], A.lastAiIndex());
-            A.saveMeta(); A.closeSheet(); A.render(); return true;
+            const kind = box?.querySelector('[data-seg="k"] button.on')?.dataset.v || el.dataset.k || 'like';
+            const f = box?.querySelector('[data-in="pfacet"]')?.value || '';
+            const star = !!box?.querySelector('[data-act="sim-pref-flag"][data-k="star"].on');
+            const tmp = !!box?.querySelector('[data-act="sim-pref-flag"][data-k="tmp"].on');
+            const era = val('[data-in="pera"]').slice(0, 20);
+            const k = Number(el.dataset.n);
+            const x = Number.isFinite(k) && k >= 0 ? arr[k] : null;
+            if (x) {
+                if (t) x.t = t.slice(0, 80);
+                x.k = ['dislike', 'habit'].includes(kind) ? kind : 'like';
+                x.f = FACET_IDS.includes(f) ? f : 'other';
+                x.hand = true;
+                if (star) x.star = true; else delete x.star;
+                if (tmp) x.tmp = true; else delete x.tmp;
+                if (era) x.era = era; else delete x.era;
+            } else if (t) {
+                for (const part of t.split(/[,;]/).map(q => q.trim()).filter(Boolean)) {
+                    if (arr.some(y => A.norm(y.t) === A.norm(part))) continue;
+                    arr.push({ t: part.slice(0, 80), k: ['dislike', 'habit'].includes(kind) ? kind : 'like', f: FACET_IDS.includes(f) && f !== 'other' ? f : guessFacet(part), mes: A.lastAiIndex(), hand: true, ...(star ? { star: true } : {}), ...(tmp ? { tmp: true } : {}), ...(era ? { era } : {}) });
+                }
+            }
+            A.saveMeta(); A.updatePrompt(); A.closeSheet(); A.render(); return true;
+        }
+        case 'sim-pref-rm': {
+            const n = A.canonName(el.dataset.name) || el.dataset.name;
+            const arr = m.prefs[n] || [];
+            const k = Number(el.dataset.n);
+            if (Number.isFinite(k) && arr[k]) arr.splice(k, 1);
+            A.saveMeta(); A.updatePrompt(); A.closeSheet(); A.render(); return true;
         }
         case 'sim-home': { const era = eraId(); if (era) c.homes = { ...(c.homes || {}), [era]: el.dataset.loc }; else c.home = el.dataset.loc; A.saveSettings(); A.render(); return true; }
         case 'sim-off-seen': { const e = m.offscreen.find(x => x.id === el.dataset.id); if (e) { e.seen = true; A.saveMeta(); A.updatePrompt(); A.render(); } return true; }
@@ -1303,7 +1404,7 @@ export function simRecs(i) {
     const out = [];
     for (const [who, arr] of Object.entries(m.prefs)) for (const x of arr) {
         if (x.mes !== i) continue;
-        out.push({ id: `pref:${who}:${x.t}`, g: 'Вкусы', icon: 'heart', t: `${short(who)} ${x.k === 'dislike' ? 'не любит' : 'любит'}: ${x.t}`, del: () => { m.prefs[who] = (m.prefs[who] || []).filter(y => y !== x); } });
+        out.push({ id: `pref:${who}:${x.t}`, g: 'Вкусы', icon: 'heart', t: `${short(who)} ${kindOf(x) === 'dislike' ? 'не любит' : kindOf(x) === 'habit' ? '— привычка' : 'любит'}: ${x.t}`, del: () => { m.prefs[who] = (m.prefs[who] || []).filter(y => y !== x); } });
     }
     for (const x of m.ideas) {
         if (x.mes !== i || x.status === 'old') continue;

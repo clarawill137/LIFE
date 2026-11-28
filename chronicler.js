@@ -76,7 +76,7 @@ const ITEM_STORY_RULE = `
 
 const PREFS_RULE = `
 
-prefs — что в этом посте стало ясно про ПОСТОЯННЫЕ вкусы персонажей: [{"who":"имя","text":"что именно, 1–5 слов","kind":"like|dislike"}]. Любимый кофе, еда, цветы, музыка, книги, привычки, что раздражает, что пугает — то, что верно о человеке надолго. НЕ вкусы: что тянет или воротит сегодня (тошнота, токсикоз, тяга при беременности, болезнь), лекарства и таблетки, симптомы, настроение момента. Только сказанное или явно показанное, не догадки. Нечего — [].`;
+prefs — что в этом посте стало ясно про ПОСТОЯННЫЕ вкусы персонажей: [{"who":"имя","text":"что именно, 1–5 слов","kind":"like|dislike|habit","facet":"food|drink|cook|wear|body|music|read|hobby|places|gifts|animals|road|work|people|routine|home|weak|comfort|annoy|holidays|speech"}]. Любимый кофе, еда, цветы, музыка, книги, что раздражает, что пугает — то, что верно о человеке надолго; habit — как именно он это делает (ритуал, привычка: «кофе чёрный, из своей кружки»). facet — грань: еда, напитки, готовка, одежда, тело и запахи, музыка, книги-кино-игры, хобби, места, подарки и цветы, животные, машины и дорога, работа и деньги, люди, распорядок, быт, слабости, утешение, что бесит, праздники, речь и манеры. НЕ вкусы: что тянет или воротит сегодня (тошнота, токсикоз, тяга при беременности, болезнь), лекарства и таблетки, симптомы, настроение момента. Только сказанное или явно показанное, не догадки. Нечего — [].`;
 
 const IDEAS_RULE = `
 
@@ -193,7 +193,7 @@ export function normalizeResult(j) {
         })).filter(r => r.trust || r.closeness || r.desire || r.jealousy || r.tension || r.guilt || r.moment),
         secrets: arr(j?.secrets).filter(s => str(s?.text)).map(s => ({ text: str(s.text), knows: arr(s.knows).map(str).filter(Boolean) })),
         title: str(j?.title).replace(/^[«"']|[»"']$/g, ''),
-        prefs: arr(j?.prefs).filter(x => str(x?.who) && str(x?.text)).map(x => ({ who: str(x.who), text: str(x.text).slice(0, 60), kind: str(x.kind) === 'dislike' ? 'dislike' : 'like' })).slice(0, 6),
+        prefs: arr(j?.prefs).filter(x => str(x?.who) && str(x?.text)).map(x => ({ who: str(x.who), text: str(x.text).slice(0, 60), kind: ['dislike', 'habit'].includes(str(x.kind)) ? str(x.kind) : 'like', facet: str(x.facet).toLowerCase() })).slice(0, 6),
         ideas: arr(j?.ideas).filter(x => str(x?.who) && str(x?.text).length > 5).map(x => ({
             who: str(x.who), kind: IDEA_KINDS[str(x.kind)] ? str(x.kind) : 'care', text: str(x.text).slice(0, 200),
             when: ['scene', 'later', 'offscreen'].includes(str(x.when)) ? str(x.when) : 'later', where: str(x.where).slice(0, 80),
