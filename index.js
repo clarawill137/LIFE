@@ -16,9 +16,11 @@ import { initModes, MODES_KEY, MODES, modesOn, modesBrief, modesPrompt, modesHtm
 import { initPult, pultPrompt, pultOnce, pultChron, pultAfterPost, pultHtml, pultClick, pultInput, paintPult, pultChatClick, pultBrief, pultNowHtml, pultTag } from './pult.js';
 import { initTwists, twistPrompt, twistsHtml, twistClick, twistChron, twistAfterPost, armTwist, clearTwist, twistByWord, TWISTS } from './twists.js';
 import { hurtLevel, initHurt, hurtPrompt, hurtChron, hurtAfterPost, hurtSceneHtml, hurtClick } from './hurt.js';
-import { initDays, daysPrompt, daysAfterPost, daysHtml, daysClick, daysBrief, paintDateGuard, shiftDates } from './days.js';
+import { initDays, daysPrompt, daysAfterPost, daysHtml, daysClick, daysBrief, paintDateGuard, shiftDates, holdsImport } from './days.js';
 import { initChrono, chronoChron, chronoAfterPost, paintClock, chronoClick } from './chrono.js';
-import { initArcs, arcPrompt, arcOnce, arcChron, arcAfterPost, arcSceneHtml, arcClick } from './arcs.js';
+import { initArcs, arcPrompt, arcOnce, arcChron, arcAfterPost, arcSceneHtml, arcClick, arcLooseAdd } from './arcs.js';
+import { initThreads, threadsClick } from './threads.js';
+import { initSuitcase, bagClick } from './suitcase.js';
 import { initAlbum, albumHtml, albumClick, albumSetImg } from './album.js';
 import { initEmo, emoChron, emoAfterPost, emoSrc, emoStripHtml, emoClick, emoSetImg, EMOS } from './emo.js';
 import { initReply, replyReady, replyPrompt, replyChron, replyAfterPost, paintReply, replyClick, warm as replyWarm } from './reply.js';
@@ -29,7 +31,7 @@ import { initWeather, updateWeather, cycleWx, wxLevel, wxLabel, moonGlyph, moonP
 import { initZr } from './zr.js';
 import { initVoice, voicePrompt, voiceHtml, voiceRowHtml, voiceClick } from './voice.js';
 import { initSlip, slipChron, slipAfterPost, paintSlip, slipClick, slipCfgHtml, slipInput, slipAuto, locate } from './slip.js';
-import { initCal, calPrompt, calChron, calAfterPost, calHtml, calClick, eventsBetween as calBetween, today as calToday, calAdd } from './cal.js';
+import { initCal, calPrompt, calChron, calAfterPost, calHtml, calClick, eventsBetween as calBetween, today as calToday, calAdd, dateAt as calDateAt } from './cal.js';
 import { initSkip, skipHtml, skipClick, skipInput } from './skip.js';
 import { initStage, stagePrompt, stageChron, stageAfterPost, stageHtml, stageClick, stagePos } from './stage.js';
 import { initWhois, whereAll, whoAtPin, whoisHtml } from './whois.js';
@@ -130,7 +132,7 @@ import { initPowers, powersPrompt, powersChron, powersAfterPost, powersHtml, pow
 import { initPeek, peekSceneHtml, peekClick } from './peek.js';
 import { initStats, statsPrompt, statsChron, statsAfterPost, statsSceneHtml, statsAddHtml, statsClick } from './stats.js';
 import { initKin, kinHtml, kinClick } from './kin.js';
-import { initCodex, codexHtml, codexClick, codexReady, codexBehind, codexText, codexFelt, codexPerson, codexPair, withStory } from './codex.js';
+import { initCodex, codexHtml, codexClick, codexReady, codexBehind, codexText, codexFelt, codexPerson, codexPair, withStory, codexImport } from './codex.js';
 import { initPanel, trackersBar, panelClick, openTracker, addTracker } from './panel.js';
 import { initHouse, housePrompt, houseChron, houseAfterPost, houseHtml, houseClick, houseRecs, houseState, houseIrritants } from './house.js';
 import { initBills, billsPrompt, billsChron, billsAfterPost, billsHtml, billsClick, billsRecs, billsSpend, billsSweep, billsCalEvents, billsIrritants, billsState } from './bills.js';
@@ -174,8 +176,26 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '0.90.0';
+const VERSION = '0.91.0';
 const PROMPT_KEY = 'life_move';
+// 0.90 (SunnyMemories «якорь глубины», «Берём»): «Последние дни» — на одном месте промпта, сдвигается раз в N ответов.
+// Начало промпта до этого места не меняется — кэш Opus (claude.cachingAtDepth в config.yaml таверны) не слетает.
+// По умолчанию выключено: без кэша выгоды нет, а память тогда доходит до модели с опозданием до N ответов.
+const MEM_KEY = 'life_mem';
+function anchorMem(text, whoKey = '') {
+    const c = ctx();
+    const a = settings().anchor;
+    const off = () => { try { c.setExtensionPrompt(MEM_KEY, '', c.extension_prompt_types?.IN_CHAT ?? 1, 0); } catch { /* */ } };
+    if (!a?.on || !text || !hasChat()) { off(); return false; }
+    const cm = chatMeta();
+    const L = chatArr().length;
+    const every = Math.max(2, Math.min(30, Math.round(Number(a.every) || 6)));
+    let an = cm.anchor;
+    // «глухие стены»: у другого говорящего свои дни — якорь заново
+    if (!an || L < an.at || L - an.at >= every || !an.text || an.who !== whoKey) { an = cm.anchor = { at: L, text, who: whoKey }; saveMeta(); }
+    try { c.setExtensionPrompt(MEM_KEY, an.text, c.extension_prompt_types?.IN_CHAT ?? 1, (L - an.at) + 2, false, c.extension_prompt_roles?.SYSTEM ?? 0); } catch (e) { console.warn('[Life] якорь', e); off(); return false; }
+    return true;
+}
 const WARDROBE_DRAW = '/scripts/extensions/third-party/wardrobe/draw.js';
 
 const DEFAULTS = {
@@ -1012,13 +1032,20 @@ function updateMovePrompt(type, consume = false) {
         // «Последние дни» — его глазами: что он сам видел (глухие стены)
         let who = [];
         try { who = wallsWho(type); } catch (e) { console.warn('[Life] глухие стены: дни', e); }
-        try { add('дни', daysPrompt(type, { who }), true); } catch (e) { console.warn('[Life] дни', e); }
+        let mem = '';
+        try { mem = daysPrompt(type, { who }); } catch (e) { console.warn('[Life] дни', e); }
+        // 0.90: якорь под кэш — дни отдельным ключом на постоянной глубине; иначе, как раньше, первыми в заметке
+        const anchored = type !== 'quiet' && anchorMem(mem, who.join('|'));
+        if (type === 'quiet') anchorMem('');
+        if (!anchored) add('дни', mem, true);
+        else named.unshift({ label: 'дни (якорь)', text: chatMeta().anchor?.text || mem });
         try { add('свежесть', freshPrompt(type)); } catch (e) { console.warn('[Life] свежесть', e); }
         // 0.88: луна по дате истории — ночью, если небо не затянуто
         try { add('луна', moonPrompt(type)); } catch (e) { console.warn('[Life] луна', e); }
         // 0.87: оформление — модель метит шёпот, мысли и воспоминания (на экране — вариант Б, в контекст не идёт)
         try { add('оформление', fmtPrompt(type)); } catch (e) { console.warn('[Life] оформление', e); }
     }
+    if (!(settings().enabled && hasChat())) anchorMem('');
     const text = parts.join('\n');
     try { c.setExtensionPrompt(PROMPT_KEY, text, c.extension_prompt_types?.IN_CHAT ?? 1, 0, false, c.extension_prompt_roles?.SYSTEM ?? 0); } catch (e) { console.warn('[Life] заметка', e); }
     // режимы — отдельным ключом, который сортируется последним: самый конец промпта
@@ -3083,6 +3110,7 @@ function renderCfg() {
         ${sw('on', 'Оформление: шёпот мельче и тише, мысли антиквой, воспоминание с пунктиром (Life просит модель метить, из контекста метки убираются)', s.fmt || (s.fmt = { on: true, hr: true }), 'fmt.on')}
         ${sw('hr', 'Разделитель *** — тонкая линия с точкой', s.fmt || (s.fmt = { on: true, hr: true }), 'fmt.hr')}
         ${sw('moon', 'Луна по дате истории: ночью на небе, в шапке сцены, модели и в кадрах', s.wx || (s.wx = { level: 'live', moon: true }), 'wx.moon')}
+        ${sw('on', 'Якорь под кэш: «Последние дни» — на одном месте промпта, сдвигаются раз в 6 ответов (включать вместе с кэшем Opus в config.yaml таверны; память доходит с опозданием до 6 ответов)', s.anchor || (s.anchor = { on: false, every: 6 }), 'anchor.on')}
         ${sw('on', 'Цвет реплик: у каждого свой — и через тире, и в «кавычках»; ремарки и текст вокруг не красятся (цвет карточек — как в Колоризаторе; свой — ниже)', s.qcolor || (s.qcolor = { on: true, map: {} }), 'qcolor.on')}
         ${(() => { try { return qcolorHtml(); } catch (e) { console.warn('[Life] цвет реплик', e); return ''; } })()}
         ${(() => { try { return trapHtml(); } catch (e) { console.warn('[Life] ловушка', e); return ''; } })()}
@@ -4262,6 +4290,7 @@ async function onChange(ev) {
         if (path[0] === 'fmt') { updateMovePrompt(); applyFmt(); decorateSoon(60); }
         if (path[0] === 'wx') { try { updateWeather(true); } catch { /* */ } updateMovePrompt(); }
         if (path[0] === 'qcolor') decorateSoon(60);
+        if (path[0] === 'anchor') updateMovePrompt();
         if (path[0] === 'wit' || path[0] === 'pick') { updateMovePrompt(); decorateSoon(80); }
         if (HUD_KEYS.includes(path[0])) { updateMovePrompt(); decorateSoon(80); }
         if (k === 'autopay' && obj[k]) runAutopay();
@@ -4757,6 +4786,10 @@ jQuery(async () => {
     initRitual(extApi);
     hubMods.push({ pre: 'stn-', click: stanceClick, label: 'Споры' }, { pre: 'rit-', click: ritualClick, label: 'Своё' });
     initSteps(extApi);
+    // 0.90: обещания и ружья из всей истории — в Календарь и к Сюжетке
+    try { initThreads({ ...extApi, calAdd, arcLooseAdd, dateAt: (i) => calDateAt(i) }); hubMods.push({ pre: 'thr-', click: threadsClick, label: 'Нити из истории' }); } catch (e) { console.warn('[Life] нити', e); }
+    // 0.90: чемоданчик — булавки и свод в соседнюю ветку
+    try { initSuitcase({ ...extApi, holdsImport: (l) => holdsImport(l), codexImport: (x) => codexImport(x) }); hubMods.push({ pre: 'bag-', click: bagClick, label: 'Чемоданчик' }); } catch (e) { console.warn('[Life] чемоданчик', e); }
     initSee(extApi);
     initSeason({ ...extApi, moodNow });
     initTriggers(extApi);

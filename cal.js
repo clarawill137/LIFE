@@ -5,6 +5,7 @@
 import { storyNow, zrVisits } from './zr.js';
 import { moneyView } from './money.js';
 import { push, pushDay } from './push.js';
+import { threadsBtn } from './threads.js';
 
 let A = null;
 export function initCal(api) { A = api; }
@@ -134,7 +135,7 @@ export function parseTime(when, fallback = '') {
 // ───────────── все события ─────────────
 
 /** Дата поста i по Horae (последняя записанная на нём или раньше). */
-function dateAt(i) {
+export function dateAt(i) {
     const chat = A.chatArr();
     for (let j = Math.min(i, chat.length - 1); j >= 0; j--) {
         const h = chat[j]?.horae_meta?.timestamp;
@@ -143,7 +144,31 @@ function dateAt(i) {
     return today();
 }
 
-function own(e) { return { key: `own:${e.id}`, id: e.id, d: e.d, time: e.time || '', title: e.t, who: e.who || [], kind: e.kind, src: e.src, st: e.st || 'open', mes: e.mes, own: true, yearly: !!e.yearly, imp: !!e.imp }; }
+function own(e) { return { key: `own:${e.id}`, id: e.id, d: e.d, time: e.time || '', title: e.t, who: e.who || [], kind: e.kind, src: e.src, st: e.st || 'open', mes: e.mes, own: true, yearly: !!e.yearly, imp: !!e.imp, nodue: !!e.nodue, stale: staleOf(e) }; }
+
+// ───────────── 0.90: после ретекона ─────────────
+// Летописец записал дату из поста — запись помнит хэш этого поста (ph). Пост поправили, удалили или свайпнули —
+// дата «под вопросом»: модели не уходит, в Календаре — «Оставить» или «Убрать». Пост просто сдвинулся (удалили
+// что-то раньше) — найдётся рядом по тому же хэшу, номер обновится сам. Свайпнула назад — снова в силе.
+const hmemo = new WeakMap();
+function hashOfMes(m) {
+    if (!m || typeof m !== 'object') return '';
+    const c = hmemo.get(m);
+    if (c && c.mes === m.mes) return c.h;
+    const h = String(A.hash ? A.hash(String(m.mes || '')) : String(m.mes || '').length);
+    hmemo.set(m, { mes: m.mes, h });
+    return h;
+}
+const wds = (t) => String(t || '').toLowerCase().replace(/ё/g, 'е').replace(/[^a-zа-я0-9 ]/gi, ' ').split(/\s+/).filter(w => w.length > 3).map(w => w.slice(0, 5));
+function simT(a, b) { const x = new Set(wds(a)), y = wds(b); return !!x.size && !!y.length && y.filter(w => x.has(w)).length / Math.min(x.size, y.length) >= 0.6; }
+export function staleOf(e) {
+    if (!e || (e.src !== 'post' && e.src !== 'scan') || !Number.isInteger(e.mes) || !A?.chatArr) return false;
+    const chat = A.chatArr() || [];
+    if (!e.ph) { if (chat[e.mes]) e.ph = hashOfMes(chat[e.mes]); return false; }   // записи до 0.90 — принять как есть
+    if (hashOfMes(chat[e.mes]) === e.ph) return false;
+    for (let k = 1; k <= 12; k++) for (const i of [e.mes - k, e.mes + k]) if (i >= 0 && i < chat.length && hashOfMes(chat[i]) === e.ph) { e.mes = i; return false; }
+    return true;
+}
 
 /** События между двумя днями (включительно), по дням. from/to — 'YYYY-MM-DD'. */
 export function eventsBetween(from, to) {
@@ -206,9 +231,14 @@ export function eventsBetween(from, to) {
 const flat = (t) => A.norm(t).replace(/[^a-zа-я0-9 ]/gi, '').split(' ').filter(w => w.length > 2).slice(0, 4).join(' ');
 
 /** Открытые свои события до сегодняшнего дня (обещали — не сделали), не старше n дней. */
-function overdue(t0, n = 4) {
-    const from = ymd(addDays(t0, -n)), to = ymd(addDays(t0, -1));
-    return M().list.filter(e => e && !e.yearly && (e.st || 'open') === 'open' && e.d >= from && e.d <= to && ['promise', 'plan', 'deadline'].includes(e.kind)).map(own);
+function overdue(t0, n = 4, np = 30) {
+    // 0.90: план и срок — n дней назад; обещание висит дольше (np) — пока его не сделали или не отменили
+    const from = ymd(addDays(t0, -n)), fromP = ymd(addDays(t0, -np)), to = ymd(addDays(t0, -1));
+    return M().list.filter(e => e && !e.yearly && !e.nodue && (e.st || 'open') === 'open' && e.d <= to && (['plan', 'deadline'].includes(e.kind) ? e.d >= from : e.kind === 'promise' && e.d >= fromP)).map(own);
+}
+/** 0.90: обещания без срока (из «Найти обещания во всём чате») — открытые, важное и свежее первым. */
+function undated() {
+    return M().list.filter(e => e && e.nodue && (e.st || 'open') === 'open').map(own).sort((a, b) => (b.imp ? 1 : 0) - (a.imp ? 1 : 0) || (b.mes ?? 0) - (a.mes ?? 0));
 }
 
 // ───────────── заметка модели ─────────────
@@ -230,12 +260,13 @@ export function calPrompt(type) {
     if (!A?.hasChat?.() || !calOn() || type === 'quiet' || type === 'impersonate') return '';
     const t0 = today();
     if (!t0) return '';
-    const near = eventsBetween(ymd(t0), ymd(addDays(t0, 7))).filter(e => e.st === 'open');
-    const far = eventsBetween(ymd(addDays(t0, 8)), ymd(addDays(t0, 16))).filter(e => e.st === 'open' && (YEARLY.includes(e.kind) || e.imp));
-    const late = overdue(t0).sort((a, b) => (b.imp ? 1 : 0) - (a.imp ? 1 : 0));
+    const near = eventsBetween(ymd(t0), ymd(addDays(t0, 7))).filter(e => e.st === 'open' && !e.stale && !e.nodue);
+    const far = eventsBetween(ymd(addDays(t0, 8)), ymd(addDays(t0, 16))).filter(e => e.st === 'open' && !e.stale && !e.nodue && (YEARLY.includes(e.kind) || e.imp));
+    const late = overdue(t0).filter(e => !e.stale).sort((a, b) => (b.imp ? 1 : 0) - (a.imp ? 1 : 0) || (b.d > a.d ? 1 : -1));
+    const nod = undated().filter(e => !e.stale);
     // 0.89: отменённое на эту неделю — не воскрешать (сказано один раз, коротко)
     const canc = M().list.filter(e => e && e.st === 'cancel' && !e.yearly && e.d >= ymd(t0) && e.d <= ymd(addDays(t0, 7))).map(own);
-    if (!near.length && !far.length && !late.length && !canc.length) return '';
+    if (!near.length && !far.length && !late.length && !canc.length && !nod.length) return '';
     // 0.89: важное — первым: в потолок 12 попадает раньше обычного, порядок по дням сохраняется
     const pool = [...near, ...far];
     const keep = new Set(pool.map((e, k) => ({ e, k })).sort((a, b) => (b.e.imp ? 1 : 0) - (a.e.imp ? 1 : 0) || a.k - b.k).slice(0, 12).map(x => x.e));
@@ -243,6 +274,7 @@ export function calPrompt(type) {
     for (const e of pool.filter(x => keep.has(x))) { if (!byDay.has(e.d)) byDay.set(e.d, []); byDay.get(e.d).push(`${evLine(e)}${e.imp ? ' (важно)' : ''}`); }
     const parts = [...byDay.entries()].map(([d, l]) => `${whenWord(d, t0)} — ${l.join('; ')}`);
     if (late.length) parts.push(`обещано и не сделано: ${late.slice(0, 4).map(e => `${evLine(e)} (${dayLabel(fromYmd(e.d))})${e.imp ? ' (важно)' : ''}`).join('; ')}`);
+    if (nod.length) parts.push(`обещано без срока (держать в уме, к месту, не все сразу): ${nod.slice(0, 4).map(e => `${evLine(e)}${e.imp ? ' (важно)' : ''}`).join('; ')}`);
     if (canc.length) parts.push(`отменено — не поднимать как план, пока в сцене сами не решат заново: ${canc.slice(0, 4).map(e => `${e.title} (${dayLabel(fromYmd(e.d))})`).join('; ')}`);
     return `[Календарь — сегодня ${WDF[t0.getDay()]}, ${t0.getDate()} ${MON[t0.getMonth()]}. ${parts.join('. ')}. Персонажи помнят свои планы, приёмы и обещания и живут по ним: готовятся заранее, не путают дни и время.]`;
 }
@@ -257,7 +289,7 @@ export function calChron(i) {
     if (!A?.hasChat?.() || !calOn() || cfg().posts === false) return null;
     const t0 = Number.isFinite(i) ? dateAt(i) : today();
     if (!t0) return null;
-    const open = M().list.filter(e => e && (e.st || 'open') === 'open' && !e.yearly && e.d >= ymd(addDays(t0, -4)) && e.d <= ymd(addDays(t0, 30))).slice(-14);
+    const open = M().list.filter(e => e && (e.st || 'open') === 'open' && !e.yearly && !staleOf(e) && ((e.d >= ymd(addDays(t0, -4)) && e.d <= ymd(addDays(t0, 30))) || (e.kind === 'promise' && (e.nodue || e.d >= ymd(addDays(t0, -30)))))).slice(-16);
     return {
         key: '"cal": [], "calDone": []', rule: RULE, tokens: 180,
         input: `Сегодня (для cal): ${WDF[t0.getDay()]}, ${pad(t0.getDate())}.${pad(t0.getMonth() + 1)}.${t0.getFullYear()}\nКалендарь (открытое): ${open.length ? open.map(e => `[${e.id}] ${dayLabel(fromYmd(e.d))}${e.time ? ` ${e.time}` : ''} — ${e.t}`).join('; ') : 'пусто'}`,
@@ -283,7 +315,7 @@ export function calAfterPost(i, j) {
         const kind = KINDS[str(r.kind)] && str(r.kind) !== 'bill' ? str(r.kind) : 'plan';
         const dd = ymd(d);
         if (c.list.some(e => e.d === dd && flat(e.t) === flat(t))) continue;
-        const e = { id: `c${++c.seq}`, t, d: dd, time: parseTime(str(r.when), str(r.time)), who: (Array.isArray(r.who) ? r.who : []).map(str).filter(Boolean).slice(0, 4), kind, src: 'post', mes: i, st: 'open', yearly: YEARLY.includes(kind), at: Date.now(), imp: r.imp === true || ['wedding', 'funeral'].includes(kind) };
+        const e = { id: `c${++c.seq}`, t, d: dd, time: parseTime(str(r.when), str(r.time)), who: (Array.isArray(r.who) ? r.who : []).map(str).filter(Boolean).slice(0, 4), kind, src: 'post', mes: i, ph: hashOfMes(A.chatArr()?.[i]), st: 'open', yearly: YEARLY.includes(kind), at: Date.now(), imp: r.imp === true || ['wedding', 'funeral'].includes(kind) };
         c.list.push(e);
         added.push(e);
     }
@@ -291,12 +323,19 @@ export function calAfterPost(i, j) {
         const e = c.list.find(x => x.id === str(r?.id));
         if (e && (e.st || 'open') === 'open') { e.st = str(r.how) === 'cancel' ? 'cancel' : 'done'; e.doneMes = i; }
     }
-    if (c.list.length > 300) c.list.splice(0, c.list.length - 300);
+    trimList(c);
     A.saveMeta();
     if (added.length) push({ app: 'Календарь', icon: 'calendar', tint: '#e7c77a', title: added.length > 1 ? `Записано: ${added.length}` : 'Записано', text: added.map(e => `${dayLabel(fromYmd(e.d))}${e.time ? ` ${e.time}` : ''} — ${e.t}`).join(' · '), onTap: () => { A.ui.worldTab = 'cal'; A.openHub('world'); } });
     dayCheck();
 }
 
+/** 0.90: за потолком 300 уходят только сделанное и отменённое (старое первым); открытое не стирается по счёту. */
+function trimList(c) {
+    let over = c.list.length - 300;
+    if (over <= 0) return;
+    const gone = new Set(c.list.filter(e => e && (e.st === 'done' || e.st === 'cancel' || e.st === 'del')).slice(0, over).map(e => e.id));
+    c.list = c.list.filter(e => !gone.has(e?.id));
+}
 /** В истории наступил новый день — напоминание, что сегодня по календарю. */
 function dayCheck() {
     const t0 = today();
@@ -322,9 +361,15 @@ export function calAdd(e) {
     const dup = c.list.find(x => x.d === d && x.st !== 'cancel' && A.norm(x.t) === A.norm(t));
     if (dup) return dup.id;
     const kind = KINDS[e.kind] && e.kind !== 'bill' ? e.kind : 'plan';
+    // 0.90: «Найти обещания во всём чате» второй раз — то же обещание другими словами не дублируем
+    const scan = e.src === 'scan';
+    if (scan) { const same = c.list.find(x => x && x.kind === kind && simT(x.t, t)); if (same) return ''; }
+    const mes = Number.isInteger(e.mes) ? e.mes : null;
     const id = `c${++c.seq}`;
     c.list.push({ id, t, d, time: /^\d{1,2}:\d{2}$/.test(String(e.time || '')) ? String(e.time) : '', who: (Array.isArray(e.who) ? e.who : []).map(n => A.canonName(n)).filter(Boolean).slice(0, 8),
-        kind, src: 'me', mes: null, st: 'open', yearly: e.yearly != null ? !!e.yearly : YEARLY.includes(kind), at: Date.now() });
+        kind, src: scan ? 'scan' : 'me', mes: scan ? mes : null, ...(scan && mes != null ? { ph: hashOfMes(A.chatArr()?.[mes]) } : {}), ...(e.nodue ? { nodue: true } : {}),
+        st: 'open', yearly: e.yearly != null ? !!e.yearly : YEARLY.includes(kind), at: Date.now() });
+    trimList(c);
     A.saveMeta();
     try { A.updatePrompt?.(); } catch { /* */ }
     return id;
@@ -364,13 +409,15 @@ export function calHtml() {
     }
     const dayList = (byDay.get(sel) || eventsBetween(sel, sel));
     const soon = eventsBetween(td, ymd(addDays(t0, 14))).filter(e => e.st === 'open');
-    const late = overdue(t0, 7);
+    const late = overdue(t0, 7, 60);
+    const nod = undated();
     const row = (e) => {
         const [label, ic] = KINDS[e.kind] || KINDS.plan;
         const who = (e.who || []).filter(Boolean).map(n => A.shortName(A.canonName(n))).join(', ');
-        return `<div class="lf-cal-ev k-${e.kind}${e.st !== 'open' ? ` st-${e.st}` : ''}">
+        const q = e.stale ? `<div class="lf-cal-q">⚠ пост, откуда эта дата, правили или удалили — модели не уходит <button class="lf-chip" data-act="cal-keep" data-id="${e.id}">Оставить</button><button class="lf-chip x" data-act="cal-del" data-id="${e.id}">Убрать</button></div>` : '';
+        return `<div class="lf-cal-ev k-${e.kind}${e.st !== 'open' ? ` st-${e.st}` : ''}${e.stale ? ' stale' : ''}">
             <span class="lf-cal-ic">${A.icon(ic)}</span>
-            <span class="lf-cal-t"><b>${e.imp ? '★ ' : ''}${esc(e.title)}${e.years ? ` <small>${e.years}-я</small>` : ''}</b><small>${[e.st === 'done' ? 'сделано' : e.st === 'cancel' ? 'отменено' : '', e.d !== sel ? dayLabel(fromYmd(e.d)) : '', e.time, who, label, e.guess ? 'примерно' : '', e.src === 'post' && Number.isFinite(e.mes) ? `#${e.mes}` : ''].filter(Boolean).map(esc).join(' · ')}</small></span>
+            <span class="lf-cal-t"><b>${e.imp ? '★ ' : ''}${esc(e.title)}${e.years ? ` <small>${e.years}-я</small>` : ''}</b><small>${[e.st === 'done' ? 'сделано' : e.st === 'cancel' ? 'отменено' : '', e.nodue ? 'без срока' : e.d !== sel ? dayLabel(fromYmd(e.d)) : '', e.time, who, label, e.guess ? 'примерно' : '', (e.src === 'post' || e.src === 'scan') && Number.isFinite(e.mes) ? `#${e.mes}` : ''].filter(Boolean).map(esc).join(' · ')}</small>${q}</span>
             ${e.own ? `<span class="lf-cal-b"><button data-act="cal-imp" data-id="${e.id}" title="${e.imp ? 'не важно' : 'важно — модели первым'}" class="${e.imp ? 'on' : ''}">${e.imp ? '★' : '☆'}</button>${e.st === 'open' ? `<button data-act="cal-cancel" data-id="${e.id}" title="отменено">⊘</button>` : ''}<button data-act="cal-st" data-id="${e.id}" title="${e.st === 'open' ? 'сделано' : 'вернуть'}">${A.icon(e.st === 'open' ? 'check' : 'undo')}</button><button data-act="cal-del" data-id="${e.id}" title="убрать">${A.icon('x')}</button></span>` : ''}
         </div>`;
     };
@@ -388,8 +435,10 @@ export function calHtml() {
     <div class="lf-cal-list">${dayList.length ? dayList.map(row).join('') : '<div class="lf-empty small">Ничего не записано.</div>'}</div>
     <div class="lf-actions"><button class="lf-btn" data-act="cal-add" data-d="${sel}">${A.icon('plus')} Событие</button>${sel !== td ? `<button class="lf-btn ghost" data-act="cal-today">К сегодня</button>` : ''}</div>
     ${late.length ? `${A.sec('Обещано — не сделано')}<div class="lf-cal-list">${late.map(row).join('')}</div>` : ''}
+    ${nod.length ? `${A.sec('Обещано без срока', String(nod.length))}<div class="lf-cal-list">${nod.map(row).join('')}</div>` : ''}
     ${A.sec('Ближайшие две недели', soon.length ? String(soon.length) : '')}
     <div class="lf-cal-list">${soon.length ? soon.map(row).join('') : '<div class="lf-empty small">Пусто. Обещания и планы из постов Летописец запишет сам.</div>'}</div>
+    ${threadsBtn()}
     <label class="lf-switch"><input type="checkbox" data-act="cal-posts" ${cfg().posts !== false ? 'checked' : ''}><span></span>Летописец записывает даты из постов</label>
     <label class="lf-switch"><input type="checkbox" data-act="cal-on" ${calOn() ? 'checked' : ''}><span></span>Модель знает календарь (сегодня и неделя вперёд)</label>`;
 }
@@ -413,6 +462,8 @@ export async function calClick(act, el) {
         case 'cal-posts': cfg().posts = !!el.checked; A.saveSettings(); return true;
         case 'cal-st': { const e = c.list.find(x => x.id === el.dataset.id); if (e) { e.st = (e.st || 'open') === 'open' ? 'done' : 'open'; delete e.doneMes; } return done(); }
         case 'cal-imp': { const e = c.list.find(x => x.id === el.dataset.id); if (e) e.imp = !e.imp; return done(); }
+        // 0.90: дата из поправленного поста — оставить как свою (больше не сверяется с постом)
+        case 'cal-keep': { const e = c.list.find(x => x.id === el.dataset.id); if (e) { e.src = 'me'; delete e.ph; } return done(); }
         case 'cal-cancel': { const e = c.list.find(x => x.id === el.dataset.id); if (e && (e.st || 'open') === 'open') { e.st = 'cancel'; delete e.doneMes; } return done(); }
         case 'cal-del': { const k = c.list.findIndex(x => x.id === el.dataset.id); if (k >= 0) c.list.splice(k, 1); return done(); }
         case 'cal-add': {

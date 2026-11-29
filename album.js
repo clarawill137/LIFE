@@ -65,14 +65,42 @@ export function albumHtml(who, other, moments) {
                 ${q ? `<q>${esc(q)}</q>` : ''}
                 <small>${esc(date)}${date ? ' · ' : ''}#${m.mes}</small>
             </figcaption>
+            ${M()[k]?.diary?.t ? `<div class="lf-pol-diary">${esc(M()[k].diary.t)}<small>— ${esc(A.shortName(A.canonName(M()[k].diary.who)))}</small></div>` : ''}
             <div class="lf-pol-tools">
                 <button data-act="al-shoot" data-k="${esc(k)}" data-mes="${m.mes}" data-a="${esc(who)}" data-b="${esc(other)}" data-t="${esc(m.text)}" title="Снять заново">${A.icon('camera')}</button>
                 <label title="Своё фото">${A.icon('upload')}<input type="file" accept="image/*" data-file="album" data-k="${esc(k)}" hidden></label>
                 ${ph?.own ? `<button data-act="al-clear" data-k="${esc(k)}" title="Убрать фото">${A.icon('x')}</button>` : ''}
-                <button data-act="al-hide" data-k="${esc(k)}" title="${view.hidden ? 'вернуть в альбом' : 'спрятать из альбома (не удаляется)'}">${view.hidden ? '👁' : '🙈'}</button>
+                <button data-act="al-diary" data-k="${esc(k)}" data-mes="${m.mes}" data-a="${esc(who)}" data-b="${esc(other)}" data-t="${esc(m.text)}" title="${M()[k]?.diary ? 'Другая запись' : 'Запись в дневник — его голосом'}">✍</button>
+                ${M()[k]?.diary ? `<button data-act="al-diary-x" data-k="${esc(k)}" title="Убрать запись">⌫</button>` : ''}
+                <button data-act="al-hide" data-k="${esc(k)}" title=""${view.hidden ? 'вернуть в альбом' : 'спрятать из альбома (не удаляется)'}">${view.hidden ? '👁' : '🙈'}</button>
             </div>
         </figure>`;
     }).join('')}</div>${foot}`;
+}
+
+// 0.90 (SunnyMemories «Дневник к фото», «Берём»): под полароидом — запись в дневник голосом персонажа пары
+// (не персоны: если одна из пары — ты, пишет второй). Умная модель Life, со сводом истории; ✍ ещё раз — другая.
+function diaryWho(a, b) {
+    const me = A.canonName(A.ctx?.()?.name1 || '');
+    if (me && A.sameName(a, me)) return b;
+    if (me && A.sameName(b, me)) return a;
+    return a;
+}
+async function diary(el) {
+    const { k, mes, a, b, t } = el.dataset;
+    const who = diaryWho(a, b), other = A.sameName(who, a) ? b : a;
+    const m = A.chatArr()[Number(mes)];
+    const old = M()[k]?.diary?.t || '';
+    const date = m?.horae_meta?.timestamp?.story_date || '';
+    const post = A.cut(A.plainText(m?.mes || '').replace(/\s+/g, ' '), 1400);
+    const sys = `Ты пишешь за персонажа ролевой истории (русский). Короткая запись в его дневник под фотографией — от первого лица, его голосом и словами (манера речи, эпоха, привычные словечки — как в истории). 1–3 предложения, одна деталь, которую видно только ему; без пафоса и без пересказа сцены. Ответ — только текст записи, без кавычек и подписи.`;
+    const usr = `Кто пишет: ${A.shortName(A.canonName(who))}. На фото: момент «${t}»${date ? ` (${date})` : ''}, рядом — ${A.shortName(A.canonName(other))}.\nПост, где это было (#${mes}): ${post}${old ? `\n\nПрошлая запись была такой — напиши другую: ${old}` : ''}`;
+    const msgs = [{ role: 'system', content: sys }, { role: 'user', content: usr }];
+    const out = await (A.askDeep ? A.askDeep(A.withStory ? A.withStory(msgs, { who }) : msgs, 400, 'дневник к фото') : A.askModel(msgs, 400));
+    const text = String(out || '').replace(/<[^>]+>/g, ' ').replace(/^[«"“\s]+|[»"”\s]+$/g, '').replace(/\s+/g, ' ').trim().slice(0, 420);
+    if (!text) throw new Error('модель промолчала — попробуй ещё раз');
+    M()[k] = { ...(M()[k] || {}), diary: { who, t: text, at: Date.now() } };
+    A.saveMeta();
 }
 
 export function albumSetImg(k, path) { if (!k) return; M()[k] = { ...(M()[k] || {}), img: path }; A.saveMeta(); }
@@ -98,6 +126,12 @@ export async function albumClick(act, el) {
         A.render();
         return true;
     }
+    if (act === 'al-diary') {
+        await A.withBusy(el, async () => { await diary(el); }, '');
+        A.render();
+        return true;
+    }
+    if (act === 'al-diary-x') { const cur = M()[el.dataset.k]; if (cur) delete cur.diary; A.saveMeta(); A.render(); return true; }
     if (act === 'al-clear') { delete M()[el.dataset.k]?.img; A.saveMeta(); A.render(); return true; }
     if (act === 'al-hide') { const k = el.dataset.k; const cur = M()[k] || {}; if (cur.hidden) delete cur.hidden; else cur.hidden = true; M()[k] = cur; A.saveMeta(); A.render(); return true; }
     if (act === 'al-hidden') { view.hidden = !view.hidden; view.all = false; A.render(); return true; }

@@ -132,7 +132,7 @@ export async function suggestNext(force = false) {
 
 // ───────────── заметки модели ─────────────
 
-export function arcPrompt(type) {
+function arcPromptMain(type) {
     const a = arcNow();
     if (!a || type === 'quiet' || type === 'impersonate') return '';
     const nb = nextBeat(a);
@@ -300,7 +300,7 @@ export function arcGunsHistory() {
 
 // ───────────── вид: Сцена ─────────────
 
-export function arcSceneHtml() {
+function arcSceneMain() {
     if (!A?.hasChat?.()) return '';
     const a = M();
     const c = a.cur;
@@ -328,6 +328,47 @@ export function arcSceneHtml() {
         <div class="lf-actions tight">${c.hid ? '<button class="lf-btn" data-act="arc-peek">🙈 Спрятать</button>' : ''}<button class="lf-btn" data-act="arc-gun-add">${A.icon('plus')} Ружьё</button><button class="lf-btn" data-act="arc-poster">${A.icon('film')} ${c.poster ? 'Другой постер' : 'Постер'}</button><button class="lf-btn ghost" data-act="arc-close">${A.icon('check')} Закрыть сюжетку</button></div>
     </section>`;
 }
+
+// ───────────── 0.90: ружья из истории ─────────────
+// «Найти обещания и ружья во всём чате» (threads.js) кладёт сюда то, что в истории заложено и ещё не выстрелило.
+// Живут отдельно от сюжетки (сюжетки сменяются, а ружьё висит), модели — строкой, не больше четырёх свежих.
+// «💥 выстрелило» — уходит в «Выстрелило» (не стирается), «✕ не ружьё» — прячется.
+function loose() { const a = M(); if (!Array.isArray(a.loose)) a.loose = []; return a.loose; }
+const lwords = (t) => String(t || '').toLowerCase().replace(/ё/g, 'е').replace(/[^a-zа-я0-9 ]/gi, ' ').split(/\s+/).filter(w => w.length > 3).map(w => w.slice(0, 5));
+const lsim = (a, b) => { const x = new Set(lwords(a)), y = lwords(b); return !!x.size && !!y.length && y.filter(w => x.has(w)).length / Math.min(x.size, y.length) >= 0.6; };
+/** Положить ружьё из истории. null — такое уже есть (здесь или в текущей сюжетке). */
+export function arcLooseAdd(g) {
+    if (!A?.hasChat?.()) return null;
+    const t = String(g?.t || '').trim().slice(0, 140), pay = String(g?.pay || '').trim().slice(0, 120);
+    if (!t) return null;
+    const list = loose();
+    if (list.some(x => lsim(x.t, t)) || (arcNow()?.guns || []).some(x => lsim(x.t, t))) return null;
+    const m = M();
+    const x = { id: `L${++m.seq}`, t, pay, mes: Number.isInteger(g?.mes) ? g.mes : null, fired: null, off: false, src: g?.src || 'scan', at: Date.now() };
+    list.push(x);
+    A.saveMeta();
+    return x;
+}
+const looseLive = () => loose().filter(x => x && x.fired == null && !x.off);
+export function arcLooseLine(type) {
+    if (!A?.hasChat?.() || type === 'quiet' || type === 'impersonate') return '';
+    const live = looseLive();
+    if (!live.length) return '';
+    return `[Висят с прошлого — ружья из истории, ещё не выстрелили: ${live.slice(-4).reverse().map(x => `«${x.t}»${x.pay ? ` → ${x.pay}` : ''}`).join('; ')}. Не все сразу и не насильно: подтягивай, когда сцена сама к этому подводит.]`;
+}
+function looseHtml() {
+    const list = loose();
+    if (!list.length) return '';
+    const live = looseLive(), shot = list.filter(x => x && x.fired != null);
+    return `<div class="lf-arc-lz">
+        <div class="lf-pu-sub">Ружья из истории${live.length ? ` · ${live.length}` : ''}</div>
+        ${live.map(x => `<div class="lf-arc-gun"><div><b>${esc(x.t)}</b>${x.pay ? `<small>→ ${esc(x.pay)}</small>` : ''}${x.mes != null ? `<small class="st">заложено в #${x.mes}</small>` : ''}</div>
+            <button class="lf-chip" data-act="arc-lz-fire" data-id="${x.id}">💥 выстрелило</button><button class="lf-iconbtn sm" data-act="arc-lz-off" data-id="${x.id}" title="не ружьё">${A.icon('x')}</button></div>`).join('')}
+        ${shot.length ? `<details class="lf-more"><summary>Выстрелило · ${shot.length}</summary>${shot.map(x => `<div class="lf-hint">💥 ${esc(x.t)}${x.fired >= 0 ? ` · #${x.fired}` : ''}</div>`).join('')}</details>` : ''}
+    </div>`;
+}
+export function arcPrompt(type) { return [arcPromptMain(type), arcLooseLine(type)].filter(Boolean).join('\n'); }
+export function arcSceneHtml() { return `${arcSceneMain()}${A?.hasChat?.() ? looseHtml() : ''}`; }
 
 /** 0.88: спрятанная сюжетка — видно, сколько пройдено и что уже было; что впереди — «???». */
 function hiddenHtml(a, c) {
@@ -396,6 +437,8 @@ export async function arcClick(act, el) {
             await A.withBusy(el, async () => { try { await suggestNext(true); } catch (e) { A.toast('warning', esc(String(e?.message || e)), '🙈 Сюжетка'); } }, 'Выбираю…');
             return done();
         }
+        case 'arc-lz-fire': { const x = loose().find(g => g.id === el.dataset.id); if (x) { x.fired = A.lastAiIndex?.() ?? -1; A.saveMeta(); A.updatePrompt(); } A.render(); return true; }
+        case 'arc-lz-off': { const x = loose().find(g => g.id === el.dataset.id); if (x) { x.off = true; A.saveMeta(); A.updatePrompt(); } A.render(); return true; }
         case 'arc-peek': if (c) { if (peek.has(c.id)) peek.delete(c.id); else peek.add(c.id); } A.render(); return true;
         case 'arc-reveal': if (c) { delete c.hid; peek.delete(c.id); } return done();
         case 'arc-beat': {

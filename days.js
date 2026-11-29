@@ -3,6 +3,7 @@
 // Модель каждый ответ видит последние N дней и «сегодня, раньше в этот день» — чтобы не забывала недавнее.
 // Вид — Мир → Дни: карточки по дням, правка руками, пересобрать.
 
+import { bagHtml, bagPut } from './suitcase.js';
 import { splitSummary } from './hsplit.js';
 import { chronoOn, nowLine, nowStamp, todayLine, mealsLine, dayWords, relDay, wdOf, chronoHtml } from './chrono.js';
 
@@ -308,6 +309,58 @@ function putSum(key, rec, why = '', noBack = false) {
     if (old && String(old.text || '').trim() && old.text !== rec.text) hist = [verOf(old, why, noBack), ...hist.filter(h => !(h.text === old.text && h.src === (old.src || '')))];
     M().sum[key] = { ...rec, hist: hist.slice(0, HIST) };
 }
+// ───────────── 0.90: склеить и поделить дни ─────────────
+// (SunnyMemories «умное деление и ИИ-слияние двух записей» → правка «Дней», «Берём».)
+// 🔗 Склеить со следующим — ночь через полночь, одна сцена на два дня: один связный итог в первый день, второй —
+// «вместе с …» (модели не уходит, сам не пересобирается). ✂ Отдать следующему — в итог попало то, что было на
+// следующий день: модель делит и переносит. Оба итога — «поправлено руками», прежние — в журнале; «Разъединить» вернёт.
+const JOIN_SYS = 'Ты сводишь два соседних дня ролевой истории (русский) в один итог: связно, по порядку, без повторов, ничего важного не теряя (кто, что, где, что решили, что осталось открытым). Объём — не больше, чем два итога вместе. Ответ — только текст итога.';
+const SPLIT_SYS = 'В итог первого дня ролевой истории (русский) по ошибке попало то, что было на следующий день. Раздели: в первом оставь только его день, всё про следующий перенеси во второй и сведи со вторым итогом связно, без повторов. Ответ — только JSON: {"first":"итог первого дня","second":"итог второго дня целиком"}';
+function pairOfDays(key) {
+    const days = collectDays();
+    const k = days.findIndex(x => x.key === key);
+    const a = days[k], b = days[k + 1];
+    if (!a || !b || b === todayOf(days)) throw new Error('следующий день ещё идёт или его нет');
+    const sa = M().sum[a.key] || {}, sb = M().sum[b.key] || {};
+    return { a, b, sa, sb };
+}
+const cleanText = (t) => String(t || '').replace(/<[^>]+>/g, ' ').replace(/^\s*(итог|ответ)\s*:\s*/i, '').replace(/\s+/g, ' ').trim();
+export async function joinDays(key) {
+    const { a, b, sa, sb } = pairOfDays(key);
+    if (!String(sa.text || '').trim() || !String(sb.text || '').trim()) throw new Error('сначала нужны итоги обоих дней');
+    const out = await A.askModel([{ role: 'system', content: JOIN_SYS }, { role: 'user', content: `День 1 (${dayLabel(a.key, a.raw, true)}): ${sa.text}\n\nДень 2 (${dayLabel(b.key, b.raw, true)}): ${sb.text}` }], 1200);
+    const t = cleanText(out);
+    if (t.length < 20) throw new Error('модель вернула пустое — попробуй ещё раз');
+    putSum(a.key, { ...sa, text: t, open: [...new Set([...(sa.open || []), ...(sb.open || [])])].slice(0, 4), edited: true, joined: undefined }, 'до склейки');
+    putSum(b.key, { ...sb, text: `↑ вместе с днём ${dayLabel(a.key, a.raw, true)}`, open: [], edited: true, joined: a.key }, 'до склейки');
+    A.saveMeta();
+}
+export async function splitDays(key) {
+    const { a, b, sa, sb } = pairOfDays(key);
+    if (!String(sa.text || '').trim()) throw new Error('у этого дня ещё нет итога');
+    const out = await A.askModel([{ role: 'system', content: SPLIT_SYS }, { role: 'user', content: `Первый день (${dayLabel(a.key, a.raw, true)}): ${sa.text}\n\nВторой день (${dayLabel(b.key, b.raw, true)}): ${sb.text || '(итога пока нет)'}` }], 1400);
+    const j = A.extractJson(out);
+    const first = cleanText(j?.first), second = cleanText(j?.second);
+    if (first.length < 10 || second.length < 10) throw new Error('модель не поделила — попробуй ещё раз');
+    putSum(a.key, { ...sa, text: first, edited: true }, 'до деления');
+    putSum(b.key, { ...sb, text: second, edited: true, joined: undefined }, 'до деления');
+    A.saveMeta();
+}
+/** «Разъединить»: вернуть оба дня, как были до склейки. */
+export function unjoinDays(bKey) {
+    const sb = M().sum[bKey];
+    const aKey = sb?.joined;
+    for (const key of [aKey, bKey].filter(Boolean)) {
+        const s = M().sum[key];
+        const k = (s?.hist || []).findIndex(h => h.why === 'до склейки');
+        if (k < 0) continue;
+        const h = s.hist[k];
+        const rest = s.hist.filter((_, j) => j !== k);
+        M().sum[key] = { ...s, text: h.text, open: h.open || [], edited: h.edited, joined: undefined, hist: [verOf(s, 'до разъединения'), ...rest].slice(0, HIST) };
+        if (!h.edited) delete M().sum[key].edited;
+    }
+    A.saveMeta();
+}
 /** Источник дня снова тот, что был у версии в журнале, — вернуть её. */
 function fromHist(d) {
     const s = M().sum[d.key];
@@ -371,12 +424,27 @@ export function holdAdd(t, { n = 0, until = '' } = {}) {
     return h;
 }
 
+/** 0.90: чемоданчик — живые булавки с остатком срока; и обратно — без дублей. */
+export function holdsExport() {
+    return holds().filter(h => holdState(h).live).map(h => ({ t: h.t, n: h.n ? Math.max(1, h.n - aiSince(h.at)) : 0, until: h.until || '' }));
+}
+export function holdsImport(list) {
+    let n = 0;
+    const have = holds().filter(h => holdState(h).live).map(h => A.norm(h.t));
+    for (const x of [...(Array.isArray(list) ? list : [])].reverse()) {
+        if (!x?.t || have.includes(A.norm(x.t))) continue;
+        if (holdAdd(x.t, { n: x.n, until: x.until })) n++;
+    }
+    if (n) { A.saveMeta(); A.updatePrompt?.(); }
+    return n;
+}
 function holdsHtml() {
     const all = holds();
     const live = all.filter(h => holdState(h).live);
     const gone = all.filter(h => !holdState(h).live);
     return `<section class="lf-hold">
-        <div class="lf-hold-h"><b>${A.icon('pin')} Держать в уме</b><small>${live.length ? `модель знает: ${live.length}` : 'болит голова, поссорились, обещала не пить — на срок'}</small><button class="lf-chip" data-act="day-hold-add">${A.icon('plus')}</button></div>
+        <div class="lf-hold-h"><b>${A.icon('pin')} Держать в уме</b><small>${live.length ? `модель знает: ${live.length}` : 'болит голова, поссорились, обещала не пить — на срок'}</small>${live.length ? `<button class="lf-chip" data-act="day-hold-bag" title="с собой в соседнюю ветку">🧳</button>` : ''}<button class="lf-chip" data-act="day-hold-add">${A.icon('plus')}</button></div>
+        ${bagHtml('holds')}
         ${live.length ? `<div class="lf-hold-list">${live.map(h => `<div class="lf-hold-i"><span>${esc(h.t)}</span><small>${esc(holdState(h).left)}</small><button class="lf-iconbtn sm" data-act="day-hold-off" data-id="${esc(h.id)}" title="Снять">${A.icon('x')}</button></div>`).join('')}</div>` : ''}
         ${gone.length ? `<details class="lf-hold-gone"><summary>Прошло · ${gone.length}</summary>${gone.map(h => `<div class="lf-hold-i off"><span>${esc(h.t)}</span><small>${esc(holdState(h).why)}</small><button class="lf-chip" data-act="day-hold-on" data-id="${esc(h.id)}">вернуть</button><button class="lf-iconbtn sm" data-act="day-hold-del" data-id="${esc(h.id)}" title="Убрать насовсем">${A.icon('trash')}</button></div>`).join('')}</details>` : ''}
     </section>`;
@@ -441,6 +509,7 @@ export function daysPrompt(type, opt = {}) {
     let prev = null;
     for (const d of closed) {
         const s = sum[d.key];
+        if (s?.joined) continue;   // 0.90: склеен с предыдущим — его итог уже там
         const gap = prev ? gapWord(prev.key, d.key) : '';
         if (gap) lines.push(`(${gap})`);
         const all = allSeen(d);
@@ -947,6 +1016,7 @@ export async function daysClick(act, el) {
                 <div class="lf-field"><label>Открыто (через ;)</label><input type="text" data-in="day-open" value="${esc((s.open || []).join('; '))}"></div>
                 <button class="lf-btn primary full" data-act="day-save" data-k="${K}">${A.icon('check')} Сохранить</button>
                 ${s.text ? `<button class="lf-btn ghost full" data-act="day-clear" data-k="${K}">${A.icon('trash')} Стереть итог</button>` : ''}
+                ${s.joined ? `<button class="lf-btn full" data-act="day-unjoin" data-k="${K}">${A.icon('undo')} Разъединить</button>` : s.text ? `<div class="lf-actions"><button class="lf-btn" data-act="day-join" data-k="${K}">🔗 Склеить со следующим</button><button class="lf-btn" data-act="day-split" data-k="${K}">✂ Отдать следующему</button></div><div class="lf-hint">Ночь через полночь или сцена на два дня — склеить; в итог попало чужое — отдать. Прежнее — в журнале 🕘.</div>` : ''}
                 ${d && kd ? dateFixHtml(d, K) : ''}`);
             return true;
         }
@@ -1014,6 +1084,14 @@ export async function daysClick(act, el) {
             A.toast('success', `Вернула дату Horae: ${r.restored} ${A.plural(r.restored, 'посту', 'постам', 'постам')}${r.kept ? ` · оставила как поправлено: ${r.kept}` : ''}${r.stamps ? ` · таймеров сдвинула: ${r.stamps}` : ''}`, '✦ Дни', { timeOut: 5000 });
             return done();
         }
+        case 'day-join': case 'day-split': {
+            const k = el.dataset.k;
+            await A.withBusy(el, async () => { if (act === 'day-join') await joinDays(k); else await splitDays(k); }, act === 'day-join' ? 'Склеиваю…' : 'Делю…');
+            A.closeSheet();
+            A.toast('info', act === 'day-join' ? 'Склеила: итог — в первом дне, второй — «вместе с ним»' : 'Поделила: лишнее ушло в следующий день', '📅 Дни');
+            return done();
+        }
+        case 'day-unjoin': unjoinDays(el.dataset.k); A.closeSheet(); return done();
         case 'day-save': {
             const box = el.closest('.lf-sheet') || document;
             const text = box.querySelector('[data-in="day-text"]')?.value?.trim() || '';
@@ -1070,6 +1148,7 @@ export async function daysClick(act, el) {
             return done();
         }
         case 'day-hold-add': holdUi.n = 5; holdUi.until = ''; holdSheet(); return true;
+        case 'day-hold-bag': bagPut('holds', holdsExport()); return true;
         case 'day-hold-n': {
             holdUi.n = Number(el.dataset.v) || 0; holdUi.until = '';
             el.parentElement?.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === el));

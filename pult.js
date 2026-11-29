@@ -26,6 +26,7 @@ import { twistsHtml } from './twists.js';
 import { calSoon } from './cal.js';
 import { goldList } from './taste.js';
 import { storyYear, eraOf } from './era.js';
+import { SHOP, shopText, shopOrder } from './pult-shop.js';
 
 let A = null;
 export function initPult(api) { A = api; }
@@ -35,6 +36,8 @@ const icon = (n, c) => A.icon(n, c);
 const ctx = () => A.ctx();
 const userName = () => A.canonName?.(ctx().name1) || ctx().name1 || 'игрок';
 const U = () => A.shortName?.(userName()) || userName();
+const shopUi = { sec: '' };   // 0.90: открытый раздел магазина сцен (только на экране)
+const is40 = () => { try { return eraOf(storyYear()) === '40s'; } catch { return false; } };
 const chat = () => A.chatArr();
 const plural = (n, a, b, c) => (A.plural ? A.plural(n, a, b, c) : c);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -574,8 +577,18 @@ function orderHtml() {
     try { soon = calSoon(21).slice(0, 3); } catch { /* */ }
     const o = M().order;
     return `<div class="lf-pu-sub">Заказать сцену — из календаря</div>
-        ${o ? `<div class="lf-pu-armed">📅 ${esc(A.cut(o.title || '', 90))}${o.at != null ? ` · сыграно в #${o.at}` : ' · в следующем ответе'} <button class="lf-iconbtn sm" data-act="pu-order-x">${icon('x')}</button></div>` : ''}
-        ${soon.length ? `<div class="lf-chips wrap sm">${soon.map((e, n) => chipBtn('pu-order', `📅 ${esc(A.cut(`${e.title}${e.d ? ` · ${e.d.slice(8, 10)}.${e.d.slice(5, 7)}` : ''}`, 40))}`, false, ` data-n="${n}"`)).join('')}${chipBtn('pu-order3', 'одно из трёх — выберет модель')}</div>` : '<div class="lf-hint">В календаре на три недели вперёд пусто — события туда кладёт Летописец и ты (Мир → Календарь).</div>'}`;
+        ${o ? `<div class="lf-pu-armed">${/^\p{Extended_Pictographic}/u.test(o.title || '') ? '' : '📅 '}${esc(A.cut(o.title || '', 90))}${o.at != null ? ` · сыграно в #${o.at}` : ' · в следующем ответе'} <button class="lf-iconbtn sm" data-act="pu-order-x">${icon('x')}</button></div>` : ''}
+        ${soon.length ? `<div class="lf-chips wrap sm">${soon.map((e, n) => chipBtn('pu-order', `📅 ${esc(A.cut(`${e.title}${e.d ? ` · ${e.d.slice(8, 10)}.${e.d.slice(5, 7)}` : ''}`, 40))}`, false, ` data-n="${n}"`)).join('')}${chipBtn('pu-order3', 'одно из трёх — выберет модель')}</div>` : '<div class="lf-hint">В календаре на три недели вперёд пусто — события туда кладёт Летописец и ты (Мир → Календарь).</div>'}
+        ${shopHtml()}`;
+}
+/** 0.90: магазин сцен — разделы, в разделе — завязки (под эпоху). */
+function shopHtml() {
+    const sec = SHOP.find(x => x.id === shopUi.sec);
+    const e40 = is40();
+    return `<div class="lf-pu-sub">…или из магазина сцен${e40 ? ' · 1940-е' : ''}</div>
+        <div class="lf-chips wrap sm">${SHOP.map(x => chipBtn('pu-shop', `${x.ico} ${x.name}`, x.id === shopUi.sec, ` data-v="${x.id}"`)).join('')}</div>
+        ${sec ? `<div class="lf-pu-shop">${sec.items.map((x, n) => `<button class="lf-pu-shopit" data-act="pu-shop-go" data-v="${sec.id}" data-n="${n}"><b>${esc(x.title)}</b><small>${esc(shopText(x, e40))}</small></button>`).join('')}
+            <button class="lf-chip" data-act="pu-shop-go" data-v="${sec.id}" data-n="-1">🎲 любую из раздела</button></div>` : ''}`;
 }
 function leadBlock() {
     const a = arcPultInfo();
@@ -762,6 +775,17 @@ export async function pultClick(act, el) {
             return done();
         }
         case 'pu-order-x': p.order = null; return done();
+        case 'pu-shop': shopUi.sec = shopUi.sec === v ? '' : v; A.render(); return true;
+        case 'pu-shop-go': {
+            const sec = SHOP.find(x => x.id === v);
+            if (!sec) return true;
+            const x = n >= 0 ? sec.items[n] : sec.items[Math.floor(Math.random() * sec.items.length)];
+            if (!x) return true;
+            p.order = { title: `${sec.ico} ${x.title}`, at: null, text: shopOrder(x, is40(), U()) };
+            shopUi.sec = '';
+            A.toast?.('info', `«${x.title}» — в следующем ответе`, '🎬 Заказ сцены', { timeOut: 3000 });
+            return done();
+        }
         case 'pu-arc-go': A.openHub?.('scene'); return true;
         case 'pu-arc-pace': arcPultSet('pace', v); A.render(); return true;
         case 'pu-arc-hold': arcPultSet('hold', Number(v)); A.render(); return true;

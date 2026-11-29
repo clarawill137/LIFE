@@ -6,6 +6,7 @@
 // Свод лежит в чате, модели в каждый пост НЕ уходит — его берут большие заполнения (A.withStory) и код-мозг.
 // Мир → Свод.
 
+import { bagHtml, bagPut } from './suitcase.js';
 import { loreFor, cardText } from './lore.js';
 import { extractJson } from './chronicler.js';
 
@@ -159,7 +160,7 @@ async function mapChunk(ch, k, total) {
     A.saveMeta();
 }
 
-async function reduce() {
+async function reduce(wish = '') {
     const c = M();
     if (!c.parts.length) throw new Error('выписок ещё нет — сначала собери историю');
     let notes = c.parts.map(partText);
@@ -169,7 +170,11 @@ async function reduce() {
     if (total > budget) { const k = budget / total; notes = notes.map(t => t.slice(0, Math.max(1500, Math.round(t.length * k)))); }
     const src = await sources();
     const usr = [`Главные: ${cast().join(', ')}. Персонаж игрока: ${A.canonName(A.ctx().name1)}.`, `# Выписки по истории (от начала к концу)\n${notes.join('\n\n')}`, src ? `# Карточки и лорбуки\n${src}` : ''].filter(Boolean).join('\n\n');
+    if (wish) usr.push(`# Пожелание к своду (учти, не ломая остального)\n${wish}`);
     const j = await askBig(SUM_SYS, usr, 24000, 'Свод: итог');
+    // 0.90: прежний свод не пропадает — в журнал (до 3: свод большой, а живёт в чате)
+    if (c.sum) { if (!Array.isArray(c.hist)) c.hist = []; c.hist.push({ sum: c.sum, at: c.at, upto: c.upto, posts: c.posts, why: wish ? 'до пожелания' : 'до пересборки' }); if (c.hist.length > 3) c.hist.splice(0, c.hist.length - 3); }
+    c.cmp = !!(wish && c.hist?.length);
     c.sum = cleanSum(j);
     c.upto = Math.max(...c.parts.map(p => p.to));
     c.at = new Date().toISOString().slice(0, 16).replace('T', ' ');
@@ -198,7 +203,7 @@ function applyLove() {
 }
 
 /** Собрать: выписать всё невыписанное и свести. mode: 'all' — заново, 'new' — только новое, 'sum' — только свести. */
-async function build(mode) {
+async function build(mode, wish = '') {
     if (run) return;
     const c = M();
     if (mode === 'all') { c.parts = []; c.sum = null; c.upto = -1; }
@@ -215,7 +220,7 @@ async function build(mode) {
         if (run.stop) throw new Error('остановлено — выписанное сохранено, можно продолжить');
         run.step = list.length + 1; run.what = 'свожу вместе с карточками и лорбуками';
         A.render();
-        await reduce();
+        await reduce(wish);
         A.toast('success', `Свод готов: ${c.sum.people.length} людей, ${c.sum.pairs.length} пар, ${c.sum.acts.length} периодов`, '✦ Свод истории', { timeOut: 6000 });
     } catch (e) {
         c.err = String(e?.message || e).slice(0, 300);
@@ -307,15 +312,17 @@ export function codexHtml() {
     const btns = `<div class="lf-actions">
         ${pend.list.length ? `<button class="lf-btn primary" data-act="cx-new">${A.icon('sparkles')} ${c.parts.length ? (s ? 'Досвести новое' : 'Продолжить') : 'Собрать по всей истории'}</button>` : ''}
         ${c.parts.length ? `<button class="lf-btn" data-act="cx-sum">${A.icon('refresh')} Свести заново</button>` : ''}
+        ${c.parts.length && s ? `<button class="lf-btn" data-act="cx-wish">${A.icon('sparkles')} С пожеланием</button>` : ''}
+        ${s ? `<button class="lf-btn" data-act="cx-bag" title="с собой в соседнюю ветку">🧳 С собой</button>` : ''}
         ${c.parts.length ? `<button class="lf-btn" data-act="cx-all">${A.icon('trash')} С нуля</button>` : ''}
-    </div>${c.err ? `<div class="lf-hint">В прошлый раз: ${esc(c.err)}</div>` : ''}`;
-    if (!s) return `${head}${status}${est}${btns}`;
+    </div>${c.err ? `<div class="lf-hint">В прошлый раз: ${esc(c.err)}</div>` : ''}${cmpHtml(c)}${histHtml(c)}`;
+    if (!s) return `${head}${bagHtml('codex')}${status}${est}${btns}`;
     const chips = (v) => (arr(v).length ? `<div class="lf-chips wrap">${v.map(x => `<span class="lf-chip">${esc(x)}</span>`).join('')}</div>` : '');
     const person = (p) => `<details class="lf-more"><summary><b>${esc(A.shortName(p.name))}</b> — ${esc(A.cut(p.who, 90))}</summary><div class="lf-cx-p">
         ${p.arc ? `<p>${esc(p.arc)}</p>` : ''}${[['Черты', p.traits], ['Любит', p.likes], ['Не любит', p.dislikes], ['Привычки', p.habits], ['Страхи', p.fears], ['Успокаивает', p.soothes], ['Ранит', p.wounds], ['О себе', p.beliefs]].filter(x => x[1].length).map(([l, v]) => `<small>${l}</small>${chips(v)}`).join('')}
         ${p.now ? `<p><small>Сейчас</small> ${esc(p.now)}</p>` : ''}</div></details>`;
     const pair = (p) => `<details class="lf-more"><summary><b>${esc(A.shortName(p.a))} × ${esc(A.shortName(p.b))}</b>${p.kind ? ` — ${esc(p.kind)}` : ''}${p.love_ab || p.love_ba ? ` · любовь ${p.love_ab} / ${p.love_ba}` : ''}</summary><div class="lf-cx-p"><p>${esc(p.story)}</p>${p.marks.length ? `<small>Вехи</small>${chips(p.marks)}` : ''}${p.rituals.length ? `<small>Своё</small>${chips(p.rituals)}` : ''}</div></details>`;
-    return `${head}${status}${est}${btns}
+    return `${head}${bagHtml('codex')}${status}${est}${btns}
         ${A.sec('История целиком')}<div class="lf-cx-story">${esc(s.story)}</div>
         ${s.acts.length ? `${A.sec('Периоды')}<div class="lf-list">${s.acts.map(a => `<div class="lf-row"><span><b>${esc(a.t)}</b>${a.from ? ` <small>${esc(a.from)}${a.to && a.to !== a.from ? ` — ${esc(a.to)}` : ''}</small>` : ''}<br>${esc(a.sum)}</span></div>`).join('')}</div>` : ''}
         ${s.people.length ? `${A.sec('Люди', String(s.people.length))}${s.people.map(person).join('')}` : ''}
@@ -323,7 +330,65 @@ export function codexHtml() {
         ${s.threads.length ? `${A.sec('Незакрытое')}${chips(s.threads)}` : ''}`;
 }
 
-export async function codexClick(act) {
+// 0.90: чемоданчик — свод с выписками в соседнюю ветку; здешний свод — в журнал
+export function codexExport() { const c = M(); return c.sum ? { sum: c.sum, parts: c.parts, upto: c.upto, at: c.at, posts: c.posts } : null; }
+export function codexImport(cx) {
+    if (!cx?.sum) return false;
+    const c = M();
+    if (c.sum) { if (!Array.isArray(c.hist)) c.hist = []; c.hist.push({ sum: c.sum, at: c.at, upto: c.upto, posts: c.posts, why: 'до чемоданчика' }); if (c.hist.length > 3) c.hist.splice(0, c.hist.length - 3); }
+    c.sum = cx.sum; c.parts = Array.isArray(cx.parts) ? cx.parts : []; c.at = cx.at; c.posts = cx.posts;
+    c.upto = Math.min(num(cx.upto, -1), (A.chatArr()?.length || 0) - 1);
+    c.from = 'чемоданчик';
+    delete c.cmp;
+    A.saveMeta();
+    return true;
+}
+// 0.90 (Silly Memories Plus, «Берём»): пересобрать свод с пожеланием — старое и новое рядом; журнал прежних версий
+const sumLine = (x) => `людей ${arr(x?.people).length}, пар ${arr(x?.pairs).length}, периодов ${arr(x?.acts).length}`;
+function cmpHtml(c) {
+    const old = c.cmp && arr(c.hist).at(-1);
+    if (!old || !c.sum) return '';
+    return `${A.sec('Было и стало')}<div class="lf-cmp"><div class="lf-ver now"><small>было · ${esc(sumLine(old.sum))}</small><p>${esc(A.cut(old.sum?.story || '—', 900))}</p></div><div class="lf-ver new"><small>стало · ${esc(sumLine(c.sum))}</small><p>${esc(A.cut(c.sum.story || '—', 900))}</p></div></div>
+        <div class="lf-actions"><button class="lf-btn primary" data-act="cx-cmp-ok">${A.icon('check')} Оставить новый</button><button class="lf-btn ghost" data-act="cx-back" data-n="${arr(c.hist).length - 1}">${A.icon('undo')} Вернуть прежний</button></div>`;
+}
+function histHtml(c) {
+    const h = arr(c.hist);
+    if (!h.length || c.cmp) return '';
+    return `<details class="lf-more"><summary>🕘 Прежние версии свода · ${h.length}</summary>${h.map((x, n) => `<div class="lf-row"><span><b>${esc(x.at || '')}</b> <small>${esc(x.why || '')} · ${esc(sumLine(x.sum))}</small></span><button class="lf-chip" data-act="cx-back" data-n="${n}">вернуть эту</button></div>`).reverse().join('')}</details>`;
+}
+function wishSheet() {
+    A.openSheet(`${A.icon('sparkles')} Свод — с пожеланием`, `
+        <div class="lf-field"><label>Что учесть</label><textarea data-in="cx-wish" rows="3" placeholder="подробнее про Наташу; Баки после 1943 — без жалости к себе; не путать Морган и Мэй"></textarea></div>
+        <div class="lf-hint">Свод сведётся заново из уже выписанного (один большой запрос умной модели). Прежний — в журнал, вернуть можно в любой момент.</div>
+        <button class="lf-btn primary full" data-act="cx-wish-go">${A.icon('sparkles')} Свести с пожеланием</button>`);
+}
+
+export async function codexClick(act, el) {
+    const c0 = M();
+    if (act === 'cx-wish') { wishSheet(); return true; }
+    if (act === 'cx-bag') { const x = codexExport(); if (x) bagPut('codex', x); return true; }
+    if (act === 'cx-wish-go') {
+        const box = el?.closest?.('.lf-sheet') || document;
+        const wish = box.querySelector('[data-in="cx-wish"]')?.value?.trim() || '';
+        if (!wish) { A.toast('warning', 'Напиши, что учесть', '✦ Свод'); return true; }
+        A.closeSheet?.();
+        build('sum', wish);
+        return true;
+    }
+    if (act === 'cx-cmp-ok') { delete c0.cmp; A.saveMeta(); A.render(); return true; }
+    if (act === 'cx-back') {
+        const n = Number(el?.dataset?.n);
+        const h = arr(c0.hist);
+        const x = h[n];
+        if (!x) return true;
+        h.splice(n, 1);
+        if (c0.sum) h.push({ sum: c0.sum, at: c0.at, upto: c0.upto, posts: c0.posts, why: 'до возврата' });
+        c0.sum = x.sum; c0.at = x.at; c0.upto = x.upto; c0.posts = x.posts;
+        delete c0.cmp;
+        A.saveMeta(); A.updatePrompt?.(); A.render();
+        A.toast('info', 'Вернула прежний свод', '✦ Свод');
+        return true;
+    }
     if (act === 'cx-stop') { if (run) { run.stop = true; run.what = 'останавливаюсь после этого куска…'; A.render(); } return true; }
     if (act === 'cx-new') { build('new'); return true; }
     if (act === 'cx-sum') { build('sum'); return true; }
