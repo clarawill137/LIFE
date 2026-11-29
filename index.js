@@ -176,7 +176,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '0.91.0';
+const VERSION = '0.92.0';
 const PROMPT_KEY = 'life_move';
 // 0.90 (SunnyMemories «якорь глубины», «Берём»): «Последние дни» — на одном месте промпта, сдвигается раз в N ответов.
 // Начало промпта до этого места не меняется — кэш Opus (claude.cachingAtDepth в config.yaml таверны) не слетает.
@@ -3141,6 +3141,7 @@ function renderCfg() {
         ${sw('on', 'Деталь крупным планом к каждому посту', s.detail, 'detail.on')}
         ${sw('auto', 'Рисовать деталь сразу (иначе — по нажатию)', s.detail, 'detail.auto')}
         ${sw('motion', 'Живые детали: дождь, дым, пульс, УЗИ', s.detail, 'detail.motion')}
+        ${sw('looks', 'Кадры в рамке под жанр момента: комедия, драма, романтика, жуть (новые кадры)', (s.detail.looks === undefined && (s.detail.looks = true), s.detail), 'detail.looks')}
         ${sw('suggest', 'Подсказывать, где в посте просится кадр или кат-сцена', s.shot, 'shot.suggest')}
         ${sw('btn', 'Кнопка «кадр» у каждого поста', s.shot, 'shot.btn')}
         ${sw('on', 'В группе каждый пишет за себя (остальные — коротко, кого нет в сцене — не появляются)', s.cast, 'cast.on')}
@@ -4684,7 +4685,7 @@ jQuery(async () => {
         // у кого своя карточка в ST — не NPC: из «Людей» вон
         try { const n = peopleDropCards(); if (n) console.info(`[Life] люди: убрала с карточками ${n}`); } catch (e) { console.warn('[Life] люди: карточки', e); }
     }, 3000);
-    initShots({ ...simApi, chronOf, hash, plainText, sameName, wardrobeWorn, faceRef, cutMusic, namesInText, openPrompt: (ad) => openPromptManager(ad), repaint: () => paintChips() });
+    initShots({ ...simApi, chronOf, hash, plainText, sameName, wardrobeWorn, faceRef, cutMusic, namesInText, openPrompt: (ad) => openPromptManager(ad), repaint: () => paintChips(), pultBrief: () => { try { return pultBrief(); } catch { return null; } } });
     initPress({ ...simApi, faceRef });
     // для патча телефона (phone-draw): те же лица, что в кадрах и СМИ
     globalThis.LifeFaces = { face: faceRef, canon: canonName, inText: namesInText };

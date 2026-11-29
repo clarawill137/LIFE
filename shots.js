@@ -13,6 +13,29 @@ import { DP_BRIEF } from './dpcore.js';
 let A = null;
 export function initShots(api) { A = api; }
 
+// 0.92 (BB UI Regex Pack «карточки сцен по жанру», «Берём»): рамка кадра — под жанр момента. Берётся настроение
+// сцены (Смешно/Игриво — комедия, Нежность/Страсть/Утешение — романтика, Тоска/Ссора — драма), иначе жанр Пульта
+// (хорроры — жуть). Запоминается в кадре при съёмке: старые кадры и смена жанра потом его не перекрашивают.
+export const LOOKS = { comedy: ['🎭', 'комедия'], drama: ['🌧', 'драма'], romance: ['💗', 'романтика'], horror: ['🕯', 'жуть'] };
+const LOOK_MOOD = { fun: 'comedy', play: 'comedy', tender: 'romance', passion: 'romance', comfort: 'romance', drama: 'drama', fight: 'drama' };
+const LOOK_GENRE = {
+    dark_comedy: 'comedy', slice_of_life: 'comedy', found_family: 'comedy', cozy_mystery_adventure: 'comedy', coming_of_age: 'comedy', sports_underdog: 'comedy', heist_caper: 'comedy',
+    romantic_drama: 'romance', gothic_romance: 'romance', wholesome_romance: 'romance', paranormal_romance: 'romance',
+    survival_horror: 'horror', cosmic_horror: 'horror', isolation_survival_horror: 'horror', folk_horror: 'horror', psychological_thriller: 'horror', monster_of_the_week: 'horror',
+    medical_drama: 'drama', legal_drama: 'drama', redemption_arc: 'drama', historical_fiction: 'drama', road_trip_drama: 'drama', dystopian_social_drama: 'drama', sports_drama: 'drama', political_intrigue: 'drama', noir_detective: 'drama', villain_protagonist: 'drama', post_apocalyptic: 'drama', western: 'drama',
+};
+export function lookOf(mood, genre) { return LOOK_MOOD[mood] || LOOK_GENRE[genre] || ''; }
+function lookNow() {
+    if (A.settings().detail?.looks === false) return '';
+    let md = '';
+    try { const m = moodNow(); md = m?.manual || m?.auto || ''; } catch { /* */ }
+    let g = '';
+    try { g = A.pultBrief?.()?.genre?.id || ''; } catch { /* */ }
+    return lookOf(md, g);
+}
+const lookCls = (c) => (c.look && LOOKS[c.look] && A.settings().detail?.looks !== false ? ` g-${c.look}` : '');
+const lookTag = (c) => (lookCls(c) ? `<i class="lf-shot-g">${LOOKS[c.look][0]} ${LOOKS[c.look][1]}</i>` : '');
+
 const MOTIONS = ['rain', 'snow', 'steam', 'smoke', 'flicker', 'glow', 'pulse', 'heartbeat', 'drift'];
 const busy = new Map(); // id → { key, kind, at, step, total, label }
 let pick = null; // открытая под кадром панель «перерисовать»: { id, style, fix }
@@ -104,8 +127,8 @@ function blocksOf(mt) { return [...mt.children].filter(x => BLOCK.test(x.tagName
 function frameHtml(c) {
     const f = c.frames[0];
     const motion = A.settings().detail?.motion !== false ? ` m-${A.esc(f.motion || 'drift')}` : '';
-    return `<figure class="lf-shot lf-mo${motion}" data-shot="${A.esc(c.id)}" contenteditable="false">
-        <img src="${A.esc(f.img)}" alt="" loading="lazy" decoding="async"><i class="fx"></i><i class="fx2"></i>
+    return `<figure class="lf-shot lf-mo${motion}${lookCls(c)}" data-shot="${A.esc(c.id)}" contenteditable="false">
+        <img src="${A.esc(f.img)}" alt="" loading="lazy" decoding="async"><i class="fx"></i><i class="fx2"></i>${lookTag(c)}
         ${f.caption || c.title ? `<figcaption>${A.esc(f.caption || c.title)}</figcaption>` : ''}
         ${btns(c)}
     </figure>`;
@@ -113,7 +136,7 @@ function frameHtml(c) {
 
 function cutHtml(c) {
     const fs = c.frames.filter(f => f.img);
-    return `<figure class="lf-shot cut lf-mo" data-shot="${A.esc(c.id)}" contenteditable="false">
+    return `<figure class="lf-shot cut lf-mo${lookCls(c)}" data-shot="${A.esc(c.id)}" contenteditable="false">${lookTag(c)}
         <div class="lf-shot-st">${fs.map((f, k) => `<div class="lf-shot-f k${k % 4}${k ? '' : ' on'}" style="background-image:url('${A.esc(f.img)}')"></div>`).join('')}</div>
         <i class="lf-shot-bar top"></i><i class="lf-shot-bar bot"></i>
         <div class="lf-shot-sub">${fs.map((f, k) => `<span class="${k ? '' : 'on'}">${A.esc(f.caption || '')}</span>`).join('')}</div>
@@ -463,7 +486,7 @@ export async function shoot(i, { kind = 'frame', at = '', caption = '', sug = fa
         w.para = para;
         w.at = at || snippet(ps[para] || '');
         w.total = frames.length;
-        const obj = { id, key, mes: i, sig: sigOf(m), kind, style: sid, fix: fix || '', at: w.at, para, title: String(j?.title || caption || (kind === 'cut' ? 'Кат-сцена' : 'Кадр')).slice(0, 40), ts: Date.now(), frames: [] };
+        const obj = { id, key, mes: i, sig: sigOf(m), kind, style: sid, fix: fix || '', at: w.at, para, title: String(j?.title || caption || (kind === 'cut' ? 'Кат-сцена' : 'Кадр')).slice(0, 40), ts: Date.now(), frames: [], look: lookNow() };
         for (let k = 0; k < frames.length; k++) {
             upd(frames.length > 1 ? `кадр ${k + 1} из ${frames.length}…` : 'рисую…', (k + 1) / (frames.length + 1));
             const f = frames[k];
