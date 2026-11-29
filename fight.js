@@ -32,6 +32,8 @@ function M() {
     return s;
 }
 const live = () => { const s = M(); return !!s.stage && s.stage !== 'over'; };
+/** 0.93, мост для кубиков (luck.js): расстановка живого боя — копией, или null. */
+export function fightNow() { try { return A?.hasChat?.() && on() && live() ? clone(M()) : null; } catch { return null; } }
 
 const RULE = `
 fight — бой, драка, перестрелка, погоня или прямая угроза оружием. ТОЛЬКО если в посте есть опасность, иначе null: {"stage":"threat|clash|pause|chase|over","who":[{"name":"имя или кто это («двое в масках»)","side":"own|foe|neutral","dist":"close|step|room|far","hands":"что в руках, 1-5 слов, или пусто","state":"ok|hurt|stunned|down","adr":70,"nerve":"acts|shakes|frozen|panics|flees"}],"order":["кто действует первым","…"],"cover":["что: чем прикрывает или чем может послужить"],"chase":{"dist":50,"to":"куда бегут","block":"что мешает"}}. side — относительно героев истории; dist — до ближайшего противника; adr — адреналин 0-100; chase — только в погоне (dist: 0 — догнали, 100 — ушли), иначе null. Бой закончился в этом посте — stage "over". До 6 участников, только по тексту.`;

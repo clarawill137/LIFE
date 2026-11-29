@@ -3,6 +3,7 @@
 // под своим именем — у каждого свои периоды. Модели — одна-две детали фоном, через ход и не перетягивая сцену.
 
 import { fameLines, famous, fameSheet } from './hero.js';
+import { crowdLuck } from './luck.js';
 import { forties } from './era.js';
 
 let A = null;
@@ -36,7 +37,10 @@ export function crowdPrompt(type) {
     try { fame = fameLines(here.length ? here : null); } catch (e) { console.warn('[Life] массовка: кого как узнают', e); }
     const h = +(String(st.timestamp?.story_time || '').match(/(\d{1,2})[:.]\d{2}/)?.[1] ?? 14);
     const when = h >= 22 || h < 5 ? 'ночь — людей меньше, кто есть, те смелее' : h < 9 ? 'утро — все спешат' : '';
-    return `[Массовка: место людное (${A.locParts(loc).slice(-1)[0] || loc}). На фоне живые люди — одна-две детали за пост, фоном, не перетягивая сцену${when ? `; ${when}` : ''}.${fame.length ? ` Кого как узнают в это время: ${fame.join(' | ')}. Кого «в жизни» не узнают — того не узнают, пока он не в костюме.` : ''} Без толп фанатов на ровном месте: взгляд, ${forties() ? 'газета' : 'телефон'}, шёпот, официант, который слишком долго смотрит.]`;
+    // 0.93: насколько узнают сегодня здесь — кубиком, раз на место и день
+    let luck = null;
+    try { luck = crowdLuck(loc, st.timestamp?.story_date, here.filter(n => famous(n))); } catch (e) { console.warn('[Life] массовка: кубик', e); }
+    return `[Массовка: место людное (${A.locParts(loc).slice(-1)[0] || loc}). На фоне живые люди — одна-две детали за пост, фоном, не перетягивая сцену${when ? `; ${when}` : ''}.${fame.length ? ` Кого как узнают в это время: ${fame.join(' | ')}. Кого «в жизни» не узнают — того не узнают, пока он не в костюме.` : ''}${luck?.t ? ` Кубик узнавания на сегодня здесь: ${luck.t} — держи это.` : ''} Без толп фанатов на ровном месте: взгляд, ${forties() ? 'газета' : 'телефон'}, шёпот, официант, который слишком долго смотрит.]`;
 }
 
 export function crowdSceneHtml() {

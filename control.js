@@ -44,6 +44,7 @@ const MASKS = [
     ['#leftSendForm :is(.fa-gear, .fa-gears, .fa-sliders)', 'settings'], ['#leftSendForm :is(.fa-brain)', 'brain'],
     ['#leftSendForm :is(.fa-feather, .fa-feather-pointed, .fa-pen, .fa-pen-nib)', 'feather'], ['#leftSendForm :is(.fa-paw)', 'paw'],
     ['#leftSendForm :is(.fa-globe, .fa-earth-europe, .fa-map)', 'globe'], ['#leftSendForm :is(.fa-star)', 'star'],
+    ['#leftSendForm :is(.fa-sun)', 'sun'],
 ];
 
 // кнопки чата из меню-гамбургера ST

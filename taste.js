@@ -638,11 +638,15 @@ async function polishRun(i, type = 'normal') {
         const hits = slopHits(m.mes);
         const rules = t.rules.filter(r => !r.off).map(r => r.t);
         const mineText = cutMid(turn.mine.map(k => A.plainText(chat[k].mes)).join('\n\n'), 12000);
+        // 0.93: что на этот ход решил кубик — попадание в неё по кубику не «за игрока»
+        let dice = '';
+        try { dice = u >= 0 ? String(A.luckFor?.(u) || '') : ''; } catch { /* */ }
         const j = await A.askJson([{ role: 'system', content: EDIT_SYSTEM(S, P) }, {
             role: 'user', content: [turn.earlier.length ? `Раньше в сцене (это уже было — упоминать и откликаться можно):\n${turn.earlier.map(k => `[${A.shortName(A.canonName(chat[k].name) || chat[k].name || '?')}] ${cutMid(A.plainText(chat[k].mes), 4000)}`).join('\n—\n')}` : '',
                 mineText ? `Ход игрока (${P}) — всё, что она написала перед ответом:\n${mineText}` : 'Поста игрока перед ответом нет.',
                 hits.length ? `Штампы, найденные в ответе:\n${hits.map(h => `- «${h.q}» (${h.t}${h.fix ? ` → ${h.fix}` : ''})`).join('\n')}` : '',
                 rules.length ? `Правила игрока:\n${rules.map(r => `- ${r}`).join('\n')}` : '',
+                dice ? `Кубик Life решил на этот ход (это НЕ «за игрока» — не убирай и не смягчай, «god» на это не ставь): ${dice}` : '',
                 `Ответ модели (${S}):\n${A.cut(body, 9000)}`].filter(Boolean).join('\n\n'),
         }], 1800, { what: 'Редактор', check: (x) => Array.isArray(x?.fixes) });
         if (A.chatArr()[i] !== m || pkey(i) !== key || A.chatArr().length - 1 !== i) return res;   // свайпнула или уже ответила

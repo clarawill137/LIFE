@@ -98,6 +98,8 @@ export function powersPrompt(type) {
     const rows = [];
     for (const [n, list] of Object.entries(s.by)) {
         if (!list?.length || (here.length && !here.some(h => A.sameName(h, n)))) continue;
+        // 0.93: силы Хеди ведёт расширка «Сила» (clarawill137/power) — у неё свои приёмы, пределы и кубик; здесь не дублируем
+        try { if (globalThis.HedyPower?.owns?.(n)) continue; } catch { /* */ }
         const used = list.filter(p => hot || A.norm(p.name).split(' ').some(w => w.length > 4 && text.includes(w.slice(0, 5))));
         if (used.length) rows.push(`${A.shortName(n)}: ${used.slice(0, 4).map(p => `${p.name} — ${p.can}; предел: ${p.limit}${p.cost ? `; цена: ${p.cost}` : ''}`).join(' | ')}`);
     }

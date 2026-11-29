@@ -1,0 +1,463 @@
+// Кубики (0.93). Её слова 29.11: «Кубик — темка… так ты себе просто дерешься и придумываешь — вот эта рана. А кубик
+// даёт эффект неожиданности в моментах» и «на игрока, т.е. меня, пусть тоже действует по кубику». Исход решает код,
+// модель рассказывает (идея — кубики Marinara Engine; код свой). Беременность кубик не решает («там своя драма»).
+//  • ⚔ Бой: пока идёт схватка — обмен ударами на каждый ход: по ней, по Баки, по своим и по врагам. Промах / вскользь
+//    (ушиб — не рана) / попал / тяжело / крит; рана — по оружию из рук и по месту. Поправки: укрытие, дистанция,
+//    адреналин, нервы, кто уже ранен, выучка. Модель играет ровно выпавшее и новых ран не придумывает.
+//  • 🏃 Погоня: разрыв на ход и помехи.   • 🧠 Триггеры: сила реакции — вокруг ступени (triggers.js).
+//  • 👀 Узнавание в людном месте (crowd.js).   • 🚗 Дорога при «Отправиться» (route.js).
+//  • 📞 Дозвон, 🧩 память Баки, 💥 сила и время реакции на сильный момент — тем же запросом «Не пропусти».
+//  • Лента бросков (трекер 🎲 «Кубики»). Бросок держится за её пост: свайпы — с тем же исходом.
+//    Под её постом исход виден после ответа (сюрприз) — или сразу, в настройках.
+
+import { userIndexFor } from './reply.js';
+import { pregnancies } from './zr.js';
+import { hasShards } from './shards.js';
+import { whereAll } from './whois.js';
+import { eraId } from './scope.js';
+
+let A = null;
+export function initLuck(api) { A = api; }
+
+const esc = (v) => A.esc(v);
+const str = (v) => (typeof v === 'string' ? v.trim() : '');
+const userName = () => A.canonName(A.ctx().name1) || A.ctx().name1 || 'игрок';
+
+const KINDS = { fight: 'бой', chase: 'погоня', trig: 'триггеры', crowd: 'узнавание', route: 'дорога', call: 'дозвон', mem: 'память', beat: 'реакция' };
+function cfg() {
+    const s = A.settings();
+    if (!s.luck || typeof s.luck !== 'object') s.luck = {};
+    const c = s.luck;
+    if (c.on === undefined) c.on = true;
+    if (!['after', 'now'].includes(c.show)) c.show = 'after';
+    for (const k of Object.keys(KINDS)) if (c[k] === undefined) c[k] = true;
+    return c;
+}
+export const luckOn = (k) => { try { return A.settings().enabled !== false && cfg().on !== false && (!k || cfg()[k] !== false); } catch { return false; } };
+export const luckShowAfter = () => { try { return cfg().show !== 'now'; } catch { return true; } };
+
+function M() {
+    const cm = A.chatMeta();
+    if (!cm.luck || typeof cm.luck !== 'object') cm.luck = {};
+    const s = cm.luck;
+    if (!s.roll || typeof s.roll !== 'object') s.roll = {};
+    if (!Array.isArray(s.log)) s.log = [];
+    if (!Array.isArray(s.later)) s.later = [];
+    return s;
+}
+const postKey = (u) => { const m = A.chatArr()[u]; return m ? `${u}:${A.hash(m.mes || '')}` : ''; };
+export function d20() {
+    try { const a = new Uint32Array(1); globalThis.crypto.getRandomValues(a); return (a[0] % 20) + 1; } catch { return Math.floor(Math.random() * 20) + 1; }
+}
+const pick = (list, r = Math.random()) => list[Math.floor(r * list.length) % list.length];
+
+/** Лента бросков: { mes, kind, t } — последние 80. */
+export function logAdd(mes, kind, t) {
+    try {
+        const s = M();
+        s.log.push({ at: Date.now(), mes, kind, t: String(t || '').slice(0, 220) });
+        if (s.log.length > 80) s.log.splice(0, s.log.length - 80);
+    } catch { /* без чата */ }
+}
+function keep(key, make) {
+    const s = M();
+    if (s.roll[key]) return s.roll[key];
+    const rec = make();
+    if (!rec) return null;
+    s.roll[key] = rec;
+    const keys = Object.keys(s.roll);
+    if (keys.length > 160) for (const k of keys.slice(0, keys.length - 160)) delete s.roll[k];
+    A.saveMeta();
+    return rec;
+}
+
+// ───────────── ⚔ бой — чистые функции ─────────────
+
+const WEAPON = [
+    ['gun', /пистолет|ствол|автомат|винтовк|дробовик|обрез|револьвер|ружь|снайпер|пулем|глок|кольт|беретт|узи|калаш|карабин|томпсон|люгер|вальтер/i],
+    ['boom', /гранат|взрыв|бомб|мин[аы](?![а-яё])|c-?4|динамит|гранатом/i],
+    ['blade', /нож|клинок|кинжал|меч(?![а-яё])|катан|топор|мачете|бритв|заточк|стекл|штык|скальпел|ножниц/i],
+    ['blunt', /бит[аы]|дубин|труб[аы]|прут|приклад|кастет|молот|монтировк|палк|цеп(?![а-яё])|лом(?![а-яё])|стул|бутылк/i],
+    ['energy', /энерги|бластер|луч|разряд|шокер|тазер|репульсор/i],
+];
+export function weaponOf(hands, name = '') {
+    const h = String(hands || '');
+    for (const [k, re] of WEAPON) if (re.test(h)) return k;
+    if (/bucky|баки|барнс|зимн[а-яё]* солдат/i.test(name) && !/без руки|руки нет/i.test(h)) return 'arm';
+    return 'fist';
+}
+const MELEE = new Set(['fist', 'blade', 'blunt', 'arm']);
+// [вскользь, попал, тяжело, крит]
+export const WOUND = {
+    fist: ['ушиб, будет синяк', 'рассечение или сильный ушиб', 'перелом (нос, рёбра или пальцы)', 'нокдаун — оглушение, сотрясение'],
+    arm: ['ушиб', 'сильный ушиб, рассечение', 'перелом', 'страшный удар — сотрясение'],
+    blade: ['царапина', 'порез', 'глубокая резаная рана', 'колотая рана, сильное кровотечение'],
+    blunt: ['ушиб', 'сильный ушиб, рассечение', 'перелом', 'сотрясение, тяжёлый перелом'],
+    gun: ['пуля по касательной — ссадина', 'пуля в мякоть, навылет', 'пуля в кость или застряла, сильное кровотечение', 'тяжёлое огнестрельное — опасно'],
+    boom: ['оглушило, звон в ушах', 'контузия, мелкие осколки', 'осколочные ранения, ожоги', 'тяжёлая контузия, много осколков'],
+    energy: ['ожог-краснота', 'ожог', 'глубокий ожог', 'тяжёлый ожог'],
+};
+const FOE_OUT = ['задел — не всерьёз', 'ранен', 'выведен из строя', 'выведен из строя надолго'];
+const PARTS = [['левое плечо', 3], ['правое плечо', 3], ['левое предплечье', 3], ['правое предплечье', 3], ['кисть', 2], ['бедро', 3], ['голень', 2], ['лицо', 2], ['голова', 1], ['спина', 2], ['рёбра', 2, 'torso'], ['бок', 2, 'torso']];
+function partOf(r, noTorso) {
+    const list = PARTS.filter(p => !(noTorso && p[2] === 'torso'));
+    const total = list.reduce((a, p) => a + p[1], 0);
+    let x = r * total;
+    for (const p of list) { x -= p[1]; if (x <= 0) return p[0]; }
+    return list[list.length - 1][0];
+}
+const TIER = (t) => (t <= 8 ? 0 : t <= 13 ? 1 : t <= 17 ? 2 : t <= 19 ? 3 : 4);   // 0 — мимо, 1 — вскользь, 2 — попал, 3 — тяжело, 4 — крит
+const isBucky = (n) => /bucky|баки|барнс/i.test(String(n || ''));
+const reach = (w, dist) => (MELEE.has(w) ? ['close', 'step'].includes(dist) : true);
+
+/**
+ * Обмен ударами на один ход. s — расстановка боя (fight.js), o: { user, pregnant: Set имён, rnd: () => 0..1, d20 }.
+ * → [{ from, to, w, roll, tier, out, part, mine }] — mine: попало в игрока.
+ */
+export function exchange(s, o = {}) {
+    const rnd = o.rnd || Math.random;
+    const roll = o.d20 || (() => Math.floor(rnd() * 20) + 1);
+    const same = o.same || ((a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase());
+    const who = (s?.who || []).filter(w => w?.name);
+    const own = who.filter(w => w.side === 'own' && w.state !== 'down');
+    const foes = who.filter(w => w.side === 'foe' && w.state !== 'down');
+    if (!own.length || !foes.length) return [];
+    const cover = Array.isArray(s.cover) && s.cover.length > 0;
+    const near = (list) => { const order = ['close', 'step', 'room', 'far']; const best = Math.min(...list.map(w => order.indexOf(w.dist) < 0 ? 2 : order.indexOf(w.dist))); return list.filter(w => (order.indexOf(w.dist) < 0 ? 2 : order.indexOf(w.dist)) === best); };
+    const nerveAtk = { acts: 0, shakes: -2, frozen: -5, panics: -5, flees: -99 };
+    const stateAtk = { ok: 0, hurt: -1, stunned: -3 };
+    const out = [];
+    // они — по нам
+    for (const f of foes.slice(0, 4)) {
+        const w = weaponOf(f.hands, f.name);
+        const pool = near(own).filter(t => reach(w, t.dist) || reach(w, f.dist));
+        if (!pool.length || (nerveAtk[f.nerve] ?? 0) < -50) continue;
+        const t = pick(pool, rnd());
+        const nat = roll();
+        let mod = (nerveAtk[f.nerve] ?? 0) + (stateAtk[f.state] ?? 0);
+        if (['gun', 'boom', 'energy'].includes(w) && cover && ['room', 'far'].includes(t.dist)) mod -= 3;
+        if (w === 'gun' && t.dist === 'far') mod -= 2;
+        if ((Number(t.adr) || 0) >= 70) mod -= 1;
+        if (t.nerve === 'frozen') mod += 2;
+        mod += { ok: 0, hurt: 1, stunned: 3 }[t.state] ?? 0;
+        if (isBucky(t.name)) mod -= 2;
+        else if (same(t.name, o.user)) mod -= 1;
+        let tier = nat === 1 ? 0 : nat === 20 ? 4 : TIER(nat + mod);
+        if (tier >= 2 && isBucky(t.name) && MELEE.has(w)) tier -= 1;            // суперсолдат держит удар
+        const preg = o.pregnant?.has?.(String(t.name || '').toLowerCase());
+        if (preg && ['boom', 'energy'].includes(w)) tier = Math.min(tier, 2);
+        // 0.93: её «Гашение» на этот ход («Сила») срезает пулю, взрыв, энергию
+        let g = null;
+        try { g = tier ? o.guard?.(t.name, w) : null; } catch { g = null; }
+        const was = tier;
+        if (g?.cut) tier = Math.max(0, tier - g.cut);
+        const part = tier ? partOf(rnd(), preg) : '';
+        const miss = was && !tier && g ? (g.t || 'погасила') : (MELEE.has(w) && isBucky(t.name) ? 'мимо — блок рукой' : 'мимо');
+        out.push({ from: f.name, to: t.name, w, roll: nat, tier, out: tier ? `${WOUND[w][Math.min(3, tier - 1)]}${g?.cut ? ' (часть погасила)' : ''}` : miss, part, mine: same(t.name, o.user), guard: !!g?.cut });
+    }
+    // мы — по ним (кроме игрока: её попытки решает «Шанс»)
+    for (const a of own.filter(x => !same(x.name, o.user)).slice(0, 3)) {
+        if ((nerveAtk[a.nerve] ?? 0) < -50) continue;
+        const w = weaponOf(a.hands, a.name);
+        const pool = near(foes).filter(t => reach(w, t.dist) || reach(w, a.dist));
+        if (!pool.length) continue;
+        const t = pick(pool, rnd());
+        const nat = roll();
+        let mod = (nerveAtk[a.nerve] ?? 0) + (stateAtk[a.state] ?? 0) + (isBucky(a.name) ? 3 : 0);
+        if (['gun', 'boom', 'energy'].includes(w) && cover && ['room', 'far'].includes(t.dist)) mod -= 1;
+        mod += { ok: 0, hurt: 1, stunned: 3 }[t.state] ?? 0;
+        const tier = nat === 1 ? 0 : nat === 20 ? 4 : TIER(nat + mod);
+        out.push({ from: a.name, to: t.name, w, roll: nat, tier, out: tier ? FOE_OUT[Math.min(3, tier - 1)] : 'мимо', part: '', mine: false, ours: true });
+    }
+    return out;
+}
+const W_RU = { fist: 'кулаки', arm: 'рука', blade: 'клинок', blunt: 'удар', gun: 'выстрел', boom: 'взрыв', energy: 'энергия' };
+export function exchangeLine(x, short = (n) => n) {
+    return `${short(x.from)} (${W_RU[x.w]}) → ${short(x.to)}: ${x.out}${x.part ? `, ${x.part}` : ''}`;
+}
+
+// погоня: d20 → сдвиг разрыва и помеха/удача
+export function chaseStep(nat, mod = 0) {
+    const t = nat + mod;
+    const d = t <= 3 ? -25 : t <= 8 ? -10 : t <= 12 ? 0 : t <= 17 ? 10 : 25;
+    return { d, ev: nat === 1 ? 'помеха — тупик, пробка, толпа или запертая дверь' : nat === 20 ? 'удача — короткий путь, проходной двор, зелёный свет' : '' };
+}
+
+// ───────────── ⚔ в промпт ─────────────
+
+function pregSet() {
+    try { return new Set(pregnancies().map(p => String(p.mother || '').toLowerCase()).filter(Boolean)); } catch { return new Set(); }
+}
+function fightRec(type) {
+    if (!luckOn('fight') && !luckOn('chase')) return null;
+    const s = A.fightNow?.();
+    if (!s || !['clash', 'chase'].includes(s.stage)) return null;
+    const u = userIndexFor(type);
+    const key = `fight:${u >= 0 ? postKey(u) : `ai${A.chatArr().length}`}`;
+    return keep(key, () => {
+        const rec = { u, stage: s.stage, at: Date.now() };
+        if (s.stage === 'clash' && luckOn('fight')) {
+            const user = userName();
+            const guard = (name, w) => { try { return A.sameName(name, user) ? globalThis.HedyPower?.guard?.(u, w) || null : null; } catch { return null; } };
+            rec.ex = exchange(s, { user, pregnant: pregSet(), d20, same: (a, b) => A.sameName(a, b), guard });
+            if (!rec.ex.length) return null;
+            for (const x of rec.ex) logAdd(u, 'fight', exchangeLine(x, A.shortName));
+        } else if (s.stage === 'chase' && luckOn('chase')) {
+            const own = (s.who || []).filter(w => w.side === 'own');
+            const mod = (own.some(w => w.state === 'hurt' || w.state === 'stunned') ? -2 : 0) + (own.length && own.every(w => (Number(w.adr) || 0) >= 60) ? 1 : 0);
+            const nat = d20();
+            rec.chase = { nat, ...chaseStep(nat, mod), dist: s.chase?.dist ?? 50 };
+            logAdd(u, 'chase', `погоня: ${rec.chase.d > 0 ? '+' : ''}${rec.chase.d}${rec.chase.ev ? ` · ${rec.chase.ev}` : ''}`);
+        } else return null;
+        return rec;
+    });
+}
+function fightNote(rec) {
+    if (!rec) return '';
+    const U = A.shortName(userName());
+    if (rec.ex?.length) {
+        const mine = rec.ex.some(x => x.mine && x.tier);
+        return `[Бой — обмен этого хода по кубику Life (исходы уже решены — сыграй ровно их; порядок и как это выглядит — из сцены): ${rec.ex.map(x => exchangeLine(x, A.shortName)).join('; ')}. Новых ран сверх этого списка не придумывай.${mine ? ` Попадание в ${U} решил кубик — это исключение из «не пиши за игрока»: опиши, куда попало и что видно снаружи (кровь, как её отбросило, как она пошатнулась), но не её слова, решения и мысли.` : ''}]`;
+    }
+    if (rec.chase) {
+        const c = rec.chase;
+        const to = Math.max(0, Math.min(100, Math.round((Number(c.dist) || 50) + c.d)));
+        return `[Погоня — кубик Life: разрыв ${c.d > 0 ? `+${c.d}` : c.d === 0 ? 'держится' : c.d} (было ${c.dist}/100 → станет ~${to}; 0 — догнали, 100 — ушли)${c.ev ? `; ${c.ev}` : ''}. Сыграй ровно это.]`;
+    }
+    return '';
+}
+
+// ───────────── 🧠 триггеры (вызывает triggers.js) ─────────────
+
+const TRIG_OUT = { '-2': 'почти не тронуло', '-1': 'удержался — слабее обычного', 0: '', 1: 'накрыло сильнее обычного' };
+/** Сила реакции вокруг ступени: d20 + поправки (support: рядом свой человек; raw: нервы сырые; hurt: раны). Стабильно на пост. */
+export function trigLuck(u, who, word, lvl, o = {}) {
+    if (!luckOn('trig') || !lvl) return { lvl, why: '' };
+    const key = `trig:${postKey(u)}:${A.canonName(who) || who}:${String(word || '').toLowerCase()}`;
+    const rec = keep(key, () => {
+        const nat = d20();
+        const t = nat + (o.support ? 3 : 0) - (o.raw ? 3 : 0) - (o.hurt ? 2 : 0);
+        const shift = t <= 4 ? 1 : t <= 15 ? 0 : t <= 19 ? -1 : -2;
+        const r = { nat, shift, at: Date.now() };
+        logAdd(u, 'trig', `${A.shortName(who)} — «${word}»: ${nat}${TRIG_OUT[shift] ? ` — ${TRIG_OUT[shift]}` : ' — как обычно'}`);
+        return r;
+    });
+    if (!rec) return { lvl, why: '' };
+    return { lvl: Math.max(1, Math.min(3, lvl + rec.shift)), why: TRIG_OUT[rec.shift] ? `кубик: ${TRIG_OUT[rec.shift]}` : '' };
+}
+
+// ───────────── 👀 узнавание (вызывает crowd.js) ─────────────
+
+export const CROWD_OUT = ['никто не узнал', 'кто-то узнал и молчит, косится', 'узнали — шепчутся, кто-то снимает на телефон', 'подходят — автограф, вопрос или претензия', 'сняли и выложили — завтра это в таблоидах'];
+/** Раз на место и день: насколько узнают тех, кого есть за что узнать. → { lvl, t } */
+export function crowdLuck(loc, date, names = []) {
+    if (!luckOn('crowd') || !names.length) return null;
+    return keep(`crowd:${A.placeKey ? A.placeKey(loc) : loc}:${date || ''}`, () => {
+        const nat = d20();
+        const lvl = nat <= 8 ? 0 : nat <= 13 ? 1 : nat <= 17 ? 2 : nat <= 19 ? 3 : 4;
+        logAdd(A.chatArr().length - 1, 'crowd', `${names.map(A.shortName).join(', ')} в людном месте: ${nat} — ${CROWD_OUT[lvl]}`);
+        return { nat, lvl, t: CROWD_OUT[lvl], at: Date.now() };
+    });
+}
+
+// ───────────── 🚗 дорога (вызывает route.js) ─────────────
+
+/** Раз на поездку: что в пути. → строка или '' */
+export function routeLuck(from, to, how) {
+    if (!luckOn('route') || !from || !to) return '';
+    const st = A.worldState?.() || {};
+    const forties = (() => { try { return /194|forties|40/.test(String(eraId?.() || '')); } catch { return false; } })();
+    const rec = keep(`route:${from}>${to}:${how || ''}:${st.timestamp?.story_date || ''}:${st.timestamp?.story_time || ''}`, () => {
+        const nat = d20();
+        const t = nat <= 3 ? 'задержка — авария или пробка, дорога выйдет почти вдвое дольше'
+            : nat <= 6 ? (forties ? 'проверка — военный патруль, документы' : 'проверка — патруль или полиция, документы')
+            : nat <= 16 ? '' : nat <= 19 ? 'доехали быстрее, чем думали' : 'встреча по дороге — кто-то знакомый или совсем неожиданный';
+        logAdd(A.chatArr().length - 1, 'route', `${from} → ${to}: ${nat}${t ? ` — ${t}` : ' — гладко'}`);
+        return { nat, t, at: Date.now() };
+    });
+    return rec?.t ? `кубик в дороге: ${rec.t}` : '';
+}
+
+// ───────────── 📞 💥 🧩 — тем же запросом «Не пропусти» ─────────────
+
+const JOIN = (U, mem) => `
+Ещё поля (каждое — только если это есть в посте, иначе null):
+"call":{"who":"имя"} — ${U} звонит, набирает или пишет сообщение кому-то, кого нет рядом;
+"beat":{"who":"кто из персонажей реагирует — имя","what":"что за момент, 3–8 слов"} — в посте сильный эмоциональный момент для другого персонажа: признание, ссора, обвинение, подарок, предложение, тяжёлая правда, уход;${mem.length ? `
+"cue":{"who":"${mem.join('|')}","what":"зацепка, 3–8 слов"} — в посте есть то, что может разбудить у него память о прошлом: место, запах, песня, слово, человек из того времени;` : ''}`;
+
+export function luckJoin(u) {
+    try {
+        if (!luckOn() || !A.hasChat() || !(luckOn('call') || luckOn('beat') || luckOn('mem'))) return null;
+        const key = postKey(u);
+        if (!key || M().roll[`join:${key}`]) return null;
+        const here = (A.worldState().scene?.characters_present || []).map(A.canonName);
+        const mem = luckOn('mem') ? here.filter(n => { try { return hasShards(n); } catch { return false; } }).map(A.shortName) : [];
+        const cm = A.chatMeta();
+        let taken = false;
+        return {
+            system: JOIN(A.shortName(userName()), mem), input: '', tokens: 200,
+            take: (j) => {
+                if (taken || A.chatMeta() !== cm) return;
+                taken = true;
+                const rec = { at: Date.now() };
+                const call = j?.call && str(j.call.who) && luckOn('call') ? callRoll(u, str(j.call.who).slice(0, 50)) : null;
+                const beat = j?.beat && str(j.beat.who) && luckOn('beat') ? beatRoll(u, A.canonName(str(j.beat.who)) || str(j.beat.who), str(j.beat.what).slice(0, 80)) : null;
+                const cue = j?.cue && str(j.cue.what) && luckOn('mem') ? cueRoll(u, A.canonName(str(j.cue.who)) || str(j.cue.who), str(j.cue.what).slice(0, 80)) : null;
+                if (call) rec.call = call;
+                if (beat) rec.beat = beat;
+                if (cue) rec.cue = cue;
+                M().roll[`join:${key}`] = rec;
+                A.saveMeta();
+                A.paintSoon?.();
+            },
+        };
+    } catch (e) { console.warn('[Life] кубики: разбор', e); return null; }
+}
+
+export const CALL_OUT = ['не взял — не слышит или не может', 'сбросил — перезвонит позже', 'взял не сразу, после долгих гудков', 'взял сразу'];
+function callRoll(u, who) {
+    let doing = '';
+    try { doing = String(whereAll().find(x => A.sameName(x.who, who))?.doing || ''); } catch { /* */ }
+    const busy = /миссия|задани|операци|бой|допрос|совещан|встреч|за рул|в дороге|самол[её]т|лаборатор|смен[аеуы]/i.test(doing);
+    const sleep = /спит|сон|ночь/i.test(doing);
+    const nat = d20();
+    const t = nat - (busy ? 6 : 0) - (sleep ? 8 : 0);
+    const lvl = nat === 20 ? 3 : t <= 4 ? 0 : t <= 7 ? 1 : t <= 9 ? 2 : 3;
+    logAdd(u, 'call', `${A.shortName(who)}${doing ? ` (${doing.slice(0, 40)})` : ''}: ${nat} — ${CALL_OUT[lvl]}`);
+    return { who, nat, lvl, t: CALL_OUT[lvl] };
+}
+export const BEAT_OUT = { later: 'сдержался — внешне почти ничего, прорвётся позже', low: 'тише, чем ждёшь', mid: 'как в характере', high: 'сильнее, чем ждёшь', burst: 'прорвало — то, что обычно прячет' };
+function beatRoll(u, who, what) {
+    const nat = d20();
+    const k = nat <= 3 ? 'later' : nat <= 8 ? 'low' : nat <= 15 ? 'mid' : nat <= 19 ? 'high' : 'burst';
+    if (k === 'later') M().later.push({ who, what, from: A.chatArr().length, n: 2 + (nat % 3) });
+    logAdd(u, 'beat', `${A.shortName(who)} на «${what}»: ${nat} — ${BEAT_OUT[k]}`);
+    return { who, what, nat, k, t: BEAT_OUT[k] };
+}
+export const CUE_OUT = ['ничего не всплыло — пусто, только тень знакомого', 'смутный обрывок — ощущение, запах или звук', 'ясный кусок — короткая сцена из прошлого', 'яркое воспоминание целиком'];
+function cueRoll(u, who, what) {
+    const nat = d20();
+    const lvl = nat <= 10 ? 0 : nat <= 15 ? 1 : nat <= 19 ? 2 : 3;
+    logAdd(u, 'mem', `${A.shortName(who)} — «${what}»: ${nat} — ${CUE_OUT[lvl]}`);
+    return { who, what, nat, lvl, t: CUE_OUT[lvl] };
+}
+
+function joinNote(rec) {
+    if (!rec) return [];
+    const out = [];
+    if (rec.call) out.push(`[Дозвон — кубик Life: ${A.shortName(rec.call.who)} — ${rec.call.t}.${rec.call.lvl < 2 ? ' В этом ответе от него ни слова: гудки, сброс или «абонент недоступен» — по эпохе.' : ''}]`);
+    if (rec.beat) out.push(`[Реакция — кубик Life: ${A.shortName(rec.beat.who)} на «${rec.beat.what}» — ${rec.beat.t}. Направление — по характеру; кубик решает только силу и время.]`);
+    if (rec.cue) out.push(`[Память — кубик Life: у ${A.shortName(rec.cue.who)} зацепка «${rec.cue.what}» — ${rec.cue.t}. Что именно — реши по его прошлому и тому, что он уже помнит; не больше, чем выпало.]`);
+    return out;
+}
+
+/** Отложенные реакции: сдержался — прорывается через 2–4 его ответа. */
+function laterNote(type, consume) {
+    const s = M();
+    if (!s.later.length || type === 'quiet' || type === 'impersonate') return '';
+    const L = A.chatArr().length;
+    const due = s.later.filter(x => L - x.from >= x.n * 2);
+    if (!due.length) return '';
+    if (consume && type !== 'swipe' && type !== 'regenerate') { s.later = s.later.filter(x => !due.includes(x)); A.saveMeta(); }
+    return `[Отложенная реакция (кубик Life): ${due.map(x => `${A.shortName(x.who)} всё это время держал в себе «${x.what}» — сейчас прорывается`).join('; ')}.]`;
+}
+
+/** Всё, что кубики решили на этот ответ, — в конец промпта. */
+export function luckPrompt(type, consume = false) {
+    try {
+        if (!luckOn() || !A.hasChat() || ['quiet', 'impersonate', 'continue'].includes(type)) return '';
+        const out = [];
+        const f = fightNote(fightRec(type));
+        if (f) out.push(f);
+        const u = userIndexFor(type);
+        if (u >= 0) out.push(...joinNote(M().roll[`join:${postKey(u)}`]));
+        const l = laterNote(type, consume);
+        if (l) out.push(l);
+        return out.join('\n');
+    } catch (e) { console.warn('[Life] кубики', e); return ''; }
+}
+
+/** Для редактора «Вкуса»: что решил кубик на ход после поста u (это не «за игрока»). */
+export function luckFor(u) {
+    try {
+        const out = [];
+        const f = M().roll[`fight:${postKey(u)}`];
+        if (f?.ex?.length) out.push(...f.ex.filter(x => x.tier).map(x => exchangeLine(x, A.shortName)));
+        const r = A.riskLine?.(u);
+        if (r) out.push(r);
+        // 0.93: исход «Силы» на её пост — тоже кубик, «Вкус» не уберёт его как «за игрока»
+        try { const p = globalThis.HedyPower?.line?.(u); if (p) out.push(p); } catch { /* */ }
+        return out.join('; ');
+    } catch { return ''; }
+}
+
+// ───────────── под её постом ─────────────
+
+const answered = (u) => A.chatArr().slice(u + 1).some(m => m && !m.is_user && !m.is_system);
+export function luckLines(u) {
+    const s = M();
+    const key = postKey(u);
+    const out = [];
+    const f = s.roll[`fight:${key}`];
+    if (f?.ex?.length) out.push(...f.ex.map(x => `⚔ ${exchangeLine(x, A.shortName)}`));
+    if (f?.chase) out.push(`🏃 погоня: ${f.chase.d > 0 ? '+' : ''}${f.chase.d}${f.chase.ev ? ` · ${f.chase.ev}` : ''}`);
+    const j = s.roll[`join:${key}`];
+    if (j?.call) out.push(`📞 ${A.shortName(j.call.who)}: ${j.call.t}`);
+    if (j?.beat) out.push(`💥 ${A.shortName(j.beat.who)}: ${j.beat.t}`);
+    if (j?.cue) out.push(`🧩 ${A.shortName(j.cue.who)}: ${j.cue.t}`);
+    for (const [k, r] of Object.entries(s.roll)) if (k.startsWith(`trig:${key}:`) && r.shift) out.push(`🧠 ${k.split(':').slice(-2, -1)[0] ? A.shortName(k.split(':').slice(-2, -1)[0]) : ''}: ${TRIG_OUT[r.shift]}`);
+    return out;
+}
+const openSet = new Set();
+export function paintLuck(el, id) {
+    const old = el.querySelector(':scope .lf-luck');
+    const m = A.chatArr()[id];
+    const lines = m?.is_user && luckOn() ? luckLines(id) : [];
+    if (!lines.length) { old?.remove(); return; }
+    const hide = luckShowAfter() && !answered(id);
+    const html = hide
+        ? '<div class="lf-luck lf-own hid"><span>🎲 кубики брошены — узнаешь из ответа</span></div>'
+        : `<div class="lf-luck lf-own"><button class="lf-luck-chip" data-act="lk-open" data-mes="${id}">🎲 ${esc(lines[0])}${lines.length > 1 ? ` · ещё ${lines.length - 1}` : ''}</button>${openSet.has(id) ? `<div class="lf-luck-card">${lines.map(l => `<div>${esc(l)}</div>`).join('')}</div>` : ''}</div>`;
+    const sig = A.hash(html);
+    if (old && old.dataset.sig === sig) return;
+    old?.remove();
+    const host = el.querySelector('.mes_block') || el;
+    const tmp = document.createElement('div');
+    tmp.innerHTML = html;
+    const node = tmp.firstElementChild;
+    node.dataset.sig = sig;
+    const anchor = host.querySelector(':scope > .mes_text');
+    if (anchor) anchor.after(node); else host.append(node);
+}
+export function luckClick(act, el) {
+    if (!act.startsWith('lk-')) return false;
+    const c = cfg();
+    if (act === 'lk-open') { const i = Number(el.dataset.mes); if (openSet.has(i)) openSet.delete(i); else openSet.add(i); A.paintSoon?.(); return true; }
+    if (act === 'lk-k') { const k = el.dataset.k; if (KINDS[k]) c[k] = !(c[k] !== false); }
+    if (act === 'lk-show') c.show = c.show === 'now' ? 'after' : 'now';
+    if (act === 'lk-on') c.on = !(c.on !== false);
+    if (act === 'lk-clear' && globalThis.confirm?.('Стереть ленту бросков этого чата?')) M().log = [];
+    A.saveSettings(); A.saveMeta(); A.updatePrompt?.(); A.render?.(); A.paintSoon?.();
+    return true;
+}
+export function luckRecs(i) {
+    const m = A.chatArr()[i];
+    if (!m?.is_user) return [];
+    return luckLines(i).map((t, k) => ({ id: `luck${k}`, g: 'Кубики', icon: 'dice', t }));
+}
+
+/** Трекер 🎲: настройки и лента бросков. */
+export function luckHtml() {
+    const c = cfg();
+    const log = M().log.slice(-40).reverse();
+    const chip = (act, on, label, k = '') => `<button class="lf-chip${on ? ' on' : ''}" data-act="${act}"${k ? ` data-k="${k}"` : ''}>${label}</button>`;
+    return `<div class="lf-luck-page">
+        <div class="lf-chips wrap">${chip('lk-on', c.on !== false, c.on !== false ? '🎲 кубики включены' : 'кубики выключены')}${chip('lk-show', c.show !== 'now', c.show !== 'now' ? 'исход — после ответа' : 'исход — сразу')}</div>
+        <div class="lf-chips wrap sm">${Object.entries(KINDS).map(([k, l]) => chip('lk-k', c[k] !== false, l, k)).join('')}</div>
+        ${A.sec ? A.sec('Лента бросков', log.length ? `${log.length}` : '') : ''}
+        ${log.length ? `<div class="lf-luck-log">${log.map(x => `<div><i>#${x.mes ?? '—'}</i><b>${esc(KINDS[x.kind] || (x.kind === 'risk' ? 'шанс' : x.kind))}</b><span>${esc(x.t)}</span></div>`).join('')}</div>` : '<div class="lf-hint">Бросков ещё не было. Они появятся сами: в драке, в погоне, когда звонишь, когда срабатывает триггер…</div>'}
+        ${log.length ? `<button class="lf-btn ghost small" data-act="lk-clear">Стереть ленту</button>` : ''}
+    </div>`;
+}
+export const luckState = () => { try { const s = M(); return `${s.log.length}:${s.log[s.log.length - 1]?.at || 0}:${JSON.stringify(cfg())}`; } catch { return ''; } };

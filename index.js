@@ -57,7 +57,8 @@ import { initTrap, syncTrap, trapHtml, trapClick } from './trap.js';
 import { initMapx, mapxChron, mapxAfterPost, mapxPrompt, mapxCardHtml, mapxClick, mapxInput, threatDot, placeHits, placePop } from './mapx.js';
 import { initEpisodes, paintEpisode, episodeClick } from './episodes.js';
 import { initFmt, fmtPrompt, fmtStrip, paintFmt, applyFmt } from './fmt.js';
-import { initRisk, riskJoin, riskPrompt, paintRisk, riskClick, riskRecs } from './risk.js';
+import { initRisk, riskJoin, riskPrompt, paintRisk, riskClick, riskRecs, riskLine } from './risk.js';
+import { initLuck, luckJoin, luckPrompt, paintLuck, luckClick, luckRecs, luckHtml, luckState, luckFor } from './luck.js';
 import { initLed, ledCapture, ledRecs, paintLed, ledClick } from './led.js';
 import { initQcolor, paintQcolor, qcolorHtml, qcolorInput, qcolorClick } from './qcolor.js';
 import { initDomlink, domOn, domAnchor, domSync, domPickHome, domImg, domSetImg, domItemsAt, domInHome, domPlaceBtn, domRoomHtml, domMapOpen, domClick } from './domlink.js';
@@ -111,7 +112,7 @@ import { initShots, paintShots, onShotClick, shoot as shootShot, styleChips, cha
 import { initPrompts, paintPrompts, onPromptClick, pmPrompt, openPromptManager, pmCommand } from './prompts.js';
 import { sameButSrc } from './pmtags.js';
 import { initDp, dpPrompt } from './dp.js';
-import { initFight, fightPrompt, fightChron, fightAfterPost, fightSceneHtml, fightClick, fightRecs } from './fight.js';
+import { initFight, fightPrompt, fightChron, fightAfterPost, fightSceneHtml, fightClick, fightRecs, fightNow } from './fight.js';
 import { initDuel, duelPrompt, duelChron, duelAfterPost, duelSceneHtml, duelClick, duelRecs } from './duel.js';
 import { initBets, betsPrompt, betsChron, betsAfterPost, betsSceneHtml, betsClick, betsRecs } from './bets.js';
 import { initUnder, underPrompt, underChron, underAfterPost, paintUnder, underClick, underHtml, underRecs } from './under.js';
@@ -176,7 +177,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '0.92.0';
+const VERSION = '0.93.0';
 const PROMPT_KEY = 'life_move';
 // 0.90 (SunnyMemories «якорь глубины», «Берём»): «Последние дни» — на одном месте промпта, сдвигается раз в N ответов.
 // Начало промпта до этого места не меняется — кэш Opus (claude.cachingAtDepth в config.yaml таверны) не слетает.
@@ -1070,6 +1071,7 @@ function updateMovePrompt(type, consume = false) {
     try { const lp = settings().enabled && hasChat() ? rulesPrompt(type) : ''; if (lp) modes = [modes, lp].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] правила сцены', e); }
     try { const rp = settings().enabled && hasChat() ? replyPrompt(type) : ''; if (rp) modes = [modes, rp].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] не пропусти', e); }
     try { const kp = settings().enabled && hasChat() ? riskPrompt(type) : ''; if (kp) modes = [modes, kp].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] шанс', e); }
+    try { const lk = settings().enabled && hasChat() ? luckPrompt(type, consume) : ''; if (lk) modes = [modes, lk].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] кубики', e); }
     // твои команды (пульты боя, спора, близости, перепалок) — тоже в самый конец, как нежнятинка
     try { const qp = settings().enabled && hasChat() ? cuePrompt(type) : ''; if (qp) modes = [modes, qp].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] команды', e); }
     try { paintKnock(); } catch (e) { console.warn('[Life] стук', e); }
@@ -4615,6 +4617,8 @@ function sceneBrief(i = -1) {
 
 globalThis.LifeBridge = {
     version: VERSION,
+    // 0.93: соседи присоединяются к разбору её поста («Не пропусти»): f(u) → { system, input, tokens, take(json) } или null
+    joins: Array.isArray(globalThis.LifeBridge?.joins) ? globalThis.LifeBridge.joins : [],
     api: { ...simApi, icon, uploadImage, fileToJpeg, openHub, renderSoon, hasChat, decorateSoon,
         cal: { today: () => calToday(), between: (from, to) => calBetween(from, to), add: (e) => calAdd(e) },
         season: { now: () => seasonNow(), holidays: (y) => seasonHolidays(y) },
@@ -4715,7 +4719,7 @@ jQuery(async () => {
     hubInputs.push((el) => { if (el?.dataset?.in === 'care-file') { careInput(el); return true; } return false; });
     // копия настроек Life на сервер — раз в день, тихо
     setTimeout(() => { backupAuto().then(ok => { if (ok) console.info('[Life] копия настроек — на сервере'); }).catch(e => console.warn('[Life] копия настроек', e)); }, 30000);
-    initReply({ ...extApi, onChoice: (u, c) => echoAdd(u, c), rulesJoin: (u) => rulesJoin(u), johariJoin: (u) => johariJoin(u), riskJoin: (u) => riskJoin(u) });
+    initReply({ ...extApi, onChoice: (u, c) => echoAdd(u, c), rulesJoin: (u) => rulesJoin(u), johariJoin: (u) => johariJoin(u), riskJoin: (u) => riskJoin(u), luckJoin: (u) => luckJoin(u) });
     // 0.88: шанс на попытку — кубик кодом, разбор тем же запросом «Не пропусти»
     try {
         initRisk(extApi);
@@ -4723,6 +4727,15 @@ jQuery(async () => {
         chatClicks.push((act, el) => riskClick(act, el));
         addRecs(riskRecs);
     } catch (e) { console.warn('[Life] шанс', e); }
+    // 0.93: кубики — бой, погоня, триггеры, узнавание, дорога, дозвон, память, реакция; лента бросков
+    try {
+        initLuck({ ...extApi, fightNow: () => fightNow(), riskLine: (u) => riskLine(u) });
+        painters.push((el, id) => paintLuck(el, id));
+        chatClicks.push((act, el) => luckClick(act, el));
+        hubMods.push({ pre: 'lk-', click: luckClick, label: 'Кубики' });
+        addRecs(luckRecs);
+        addTracker({ id: 'luck', ico: '🎲', name: 'Кубики', on: () => true, hint: 'Что решил кубик: бой, погоня, триггеры, узнавание, дорога, дозвон, память, реакция. Лента бросков и выключатели.', state: () => luckState(), html: () => luckHtml() });
+    } catch (e) { console.warn('[Life] кубики', e); }
     // 0.88: что вело ответ (в «Что записал пост») и «пост правлен — перечитать?»
     try {
         initLed({ ...extApi, rerun: (i) => queueChron(i, { force: true }) });
@@ -5116,7 +5129,7 @@ jQuery(async () => {
     initArt({ ...simApi, icon, faceRef, namesInText, artImage: (info) => bridgeEach(m => m.artImage?.(info), 'картинка в карточке')[0] || null });
     // «Вкус» — после ляп-фикса и «не он»: их находки он применяет сам
     try {
-        initTaste({ ...extApi, genActive: () => genActive, modesOn, pultTag, modeList: () => MODES.map(m => [m[0], `${m[1]} ${m[2]}`]), setMesText, locate, slipAuto, oocAuto });
+        initTaste({ ...extApi, genActive: () => genActive, modesOn, pultTag, modeList: () => MODES.map(m => [m[0], `${m[1]} ${m[2]}`]), setMesText, locate, slipAuto, oocAuto, luckFor: (u) => luckFor(u) });
         painters.push((el, id) => paintTaste(el, id));
         chatClicks.push((act, el) => tasteClick(act, el));
         hubMods.push({ pre: 'ts-', click: tasteClick, label: 'Вкус' });

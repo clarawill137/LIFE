@@ -5348,3 +5348,13 @@ body.lf-pal-paper #lf-wx { --lf-moon-lit: #f6f3ea; --lf-moon-dark: #5a6075; }
 #chat .lf-shot.g-horror::after { background: linear-gradient(180deg, rgba(0, 0, 0, .2), transparent 35%, rgba(30, 0, 0, .7)), repeating-radial-gradient(circle at 30% 40%, rgba(255, 255, 255, .025) 0 1px, transparent 1px 3px); box-shadow: inset 0 -2px 0 rgba(170, 20, 20, .8), inset 0 0 80px rgba(0, 0, 0, .8); }
 #chat .lf-shot.g-horror figcaption { color: #eadede; text-shadow: 0 0 8px rgba(170, 0, 0, .55); }
 #chat .lf-shot.g-horror .lf-shot-g { background: rgba(110, 10, 10, .72); }
+/* ───────────── 0.93: кубики ───────────── */
+.mes .lf-luck { margin: 8px 0 2px; font-size: 12.5px; line-height: 1.35; color: #e6c98f; animation: lf-rise .4s cubic-bezier(.2, .8, .2, 1) both; }
+.mes .lf-luck.hid span, .mes .lf-risk.hid .lf-risk-chip { display: inline-block; border: 1px dashed rgba(230, 201, 143, .45); background: rgba(230, 201, 143, .05); color: #d8c08f; border-radius: 10px; padding: 4px 10px; }
+.mes .lf-luck-chip { display: inline-flex; flex-wrap: wrap; gap: 4px; max-width: 100%; border: 1px solid rgba(230, 201, 143, .4); background: rgba(230, 201, 143, .07); color: inherit; border-radius: 10px; padding: 4px 10px; font: inherit; text-align: left; cursor: pointer; }
+.mes .lf-luck-card { margin-top: 6px; padding: 8px 10px; border-radius: 12px; border: 1px solid rgba(var(--lf-line-rgb, 255, 255, 255), .14); background: rgba(var(--lf-bg2-rgb, 30, 22, 26), .55); color: var(--lf-text, #f3e9ea); display: flex; flex-direction: column; gap: 4px; }
+.lf-luck-page .lf-chips { margin-bottom: 8px; }
+.lf-luck-log { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 10px; }
+.lf-luck-log > div { display: grid; grid-template-columns: auto auto 1fr; gap: 8px; align-items: baseline; font-size: 13px; padding: 5px 0; border-bottom: 1px solid rgba(var(--lf-line-rgb, 255, 255, 255), .08); }
+.lf-luck-log i { color: var(--lf-dim); font-style: normal; font-size: 11.5px; }
+.lf-luck-log b { color: #e6c98f; font-weight: 600; font-size: 12px; }

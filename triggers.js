@@ -3,6 +3,8 @@
 // 3 — эпизод (диссоциация, бой или бегство), 2 — сильная реакция, но держится, 1 — вздрагивает и переводит дух.
 // Эпизоды пишутся; со временем и с поддержкой триггер слабеет — ступенька вниз (как «Прожитое»).
 
+import { trigLuck } from './luck.js';
+import { hurtLevel } from './hurt.js';
 let A = null;
 export function initTriggers(api) { A = api; }
 
@@ -132,10 +134,14 @@ export function trigPrompt(type) {
         // код-мозг: нервы сырые (недосып, боль, накопилось) — то же слово бьёт на ступень сильнее
         let raw = false;
         try { raw = !mine && !!globalThis.LifeBrain?.raw?.(h.who); } catch { /* */ }
-        const lvl = Math.min(3, st.lvl + (raw ? 1 : 0));
+        // 0.93: сила реакции — кубиком вокруг ступени (рядом свой человек — легче, сырые нервы и раны — тяжелее)
+        let hurtNow = 0;
+        try { hurtNow = hurtLevel(h.who); } catch { /* */ }
+        const dice = trigLuck(ui, h.who, h.word, st.lvl, { support: here.filter(x => !A.sameName(x, h.who)).length > 0, raw, hurt: hurtNow >= 2 });
+        const lvl = dice.lvl;
         parts.push(mine
-            ? `в посте прозвучало «${h.word}» — триггер ${A.shortName(h.who)} (${h.tr.t}); её реакцию пишет она сама — персонажи замечают внешнее и реагируют`
-            : `в посте прозвучало «${h.word}» — триггер ${A.shortName(h.who)} (${h.tr.t}), сила сейчас: ${LVL[lvl]}${lvl > st.lvl ? ' — нервы сейчас сырые, бьёт сильнее обычного' : ''}. ${h.tr.how ? `Как это у него: ${h.tr.how}.` : ''} Сыграй реакцию по-настоящему, без мелодрамы и без мгновенного «всё в порядке»`);
+            ? `в посте прозвучало «${h.word}» — триггер ${A.shortName(h.who)} (${h.tr.t})${dice.why ? ` (${dice.why}: ${LVL[lvl]})` : ''}; её реакцию пишет она сама — персонажи замечают внешнее и реагируют`
+            : `в посте прозвучало «${h.word}» — триггер ${A.shortName(h.who)} (${h.tr.t}), сила сейчас: ${LVL[lvl]}${dice.why ? ` (${dice.why})` : ''}${lvl > st.lvl && raw ? ' — нервы сейчас сырые, бьёт сильнее обычного' : ''}. ${h.tr.how ? `Как это у него: ${h.tr.how}.` : ''} Сыграй реакцию по-настоящему, без мелодрамы и без мгновенного «всё в порядке»`);
     }
     const quiet = live.filter(([who, tr]) => stOf(who, tr).lvl > 0 && !A.sameName(who, user)).map(([who, tr]) => `${A.shortName(who)} — ${tr.t.toLowerCase()} (${LVL[stOf(who, tr).lvl]})`);
     if (!parts.length && !quiet.length) return '';

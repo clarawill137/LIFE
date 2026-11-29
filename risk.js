@@ -9,6 +9,7 @@ import { userIndexFor } from './reply.js';
 import { hurtLevel } from './hurt.js';
 import { innerNeeds } from './inner.js';
 import { stonesNow } from './stones.js';
+import { logAdd, luckShowAfter } from './luck.js';
 
 let A = null;
 export function initRisk(api) { A = api; }
@@ -19,7 +20,7 @@ const userName = () => A.canonName(A.ctx().name1) || A.ctx().name1 || 'игро�
 
 // трудность → базовый шанс, %
 export const BASE = { 1: 90, 2: 75, 3: 55, 4: 35, 5: 20 };
-export const KINDS = ['сила', 'ловкость', 'скрытность', 'ложь', 'стрельба', 'бой', 'техника', 'убеждение', 'воля', 'другое'];
+export const KINDS = ['сила', 'ловкость', 'скрытность', 'ложь', 'стрельба', 'бой', 'техника', 'убеждение', 'воля', 'состязание', 'другое'];
 // исход → [коротко под постом, что сказать модели]
 export const RES = {
     crit: ['блестяще', 'получилось блестяще — даже лучше, чем она рассчитывала'],
@@ -28,6 +29,15 @@ export const RES = {
     fail: ['не вышло', 'не получилось — покажи, как именно сорвалось и как мир на это отвечает'],
     fumble: ['сорвалось', 'сорвалось, и с последствиями — стало хуже, чем было'],
 };
+// 0.93: состязание (карты, дартс, армрестлинг, бильярд, гонка) — тот же бросок, исход словами игры
+export const RES_VS = {
+    crit: ['разгромная победа', 'она выиграла с разгромом — соперник даже не успел понять, как'],
+    ok: ['победа', 'она выиграла'],
+    cost: ['победа на волоске', 'она выиграла на волоске — нервы, спорный момент, реванш напрашивается'],
+    fail: ['проиграла', 'она проиграла — честно, соперник оказался сильнее в этот раз'],
+    fumble: ['позорно проиграла', 'она проиграла с треском — и это будут вспоминать'],
+};
+const resOf = (rec) => (rec?.kind === 'состязание' ? RES_VS : RES)[rec?.res] || RES[rec?.res];
 
 function cfg() {
     const s = A.settings();
@@ -95,11 +105,17 @@ function roll(rec) {
     rec.at = Date.now();
     return rec;
 }
+/** 0.93: строкой — для ленты бросков и редактора «Вкуса». */
+export function riskLine(u) {
+    const rec = recOf(u);
+    if (!rec || rec.off) return '';
+    return `${userName() ? A.shortName(userName()) : ''} пытается ${rec.what}: ${rec.chance}%, выпало ${rec.roll} — ${resOf(rec)?.[0] || ''}`;
+}
 
 // ───────────── вместе с «Не пропусти» ─────────────
 
 const JOIN = (U) => `
-Ещё risk — только если в этом посте ${U} сама ПЫТАЕТСЯ сделать что-то с неочевидным исходом, где неудача реальна и интересна: вскрыть, украсть, проскользнуть незаметно, догнать или удрать, соврать в лицо, выстрелить, ударить первой, обезвредить, взломать, удержать, уговорить чужого. НЕ risk: бытовое и то, что ей точно по силам; разговоры, нежность и близость; то, что решает другой персонаж; когда в /…/, ((…)) или [OOC] она сама задала исход. Поле "risk":{"what":"что пытается, 3–8 слов","kind":"${KINDS.join('|')}","hard":1–5 (насколько трудно именно ей сейчас: 1 — почти наверняка, 3 — пятьдесят на пятьдесят, 5 — почти невозможно),"plus":"что ей помогает по посту — коротко или пусто","minus":"что мешает — коротко или пусто"} или "risk":null.`;
+Ещё risk — только если в этом посте ${U} сама ПЫТАЕТСЯ сделать что-то с неочевидным исходом, где неудача реальна и интересна: вскрыть, украсть, проскользнуть незаметно, догнать или удрать, соврать в лицо, выстрелить, ударить первой, обезвредить, взломать, удержать, уговорить чужого; или состязается на победу — карты, дартс, армрестлинг, бильярд, гонка, спор на ловкость (kind "состязание", hard — насколько силён соперник). НЕ risk: бытовое и то, что ей точно по силам; разговоры, нежность и близость; то, что решает другой персонаж; когда в /…/, ((…)) или [OOC] она сама задала исход. Поле "risk":{"what":"что пытается, 3–8 слов","kind":"${KINDS.join('|')}","hard":1–5 (насколько трудно именно ей сейчас: 1 — почти наверняка, 3 — пятьдесят на пятьдесят, 5 — почти невозможно),"plus":"что ей помогает по посту — коротко или пусто","minus":"что мешает — коротко или пусто"} или "risk":null.`;
 
 /** Присоединиться к разбору поста u в «Не пропусти»: { system, input, tokens, take(j) } или null. */
 export function riskJoin(u) {
@@ -120,6 +136,7 @@ export function riskJoin(u) {
                 if (!r || typeof r !== 'object' || !str(r.what)) return;
                 const rec = roll({ what: str(r.what).slice(0, 80), kind: KINDS.includes(str(r.kind)) ? str(r.kind) : 'другое', hard: r.hard, plus: str(r.plus), minus: str(r.minus) });
                 M().list[key] = rec;
+                logAdd(u, 'risk', `${rec.what}: ${rec.chance}%, выпало ${rec.roll} — ${resOf(rec)?.[0] || ''}`);
                 const keys = Object.keys(M().list).sort((a, b) => parseInt(a) - parseInt(b));
                 for (const k of keys.slice(0, Math.max(0, keys.length - 60))) delete M().list[k];
                 A.saveMeta();
@@ -137,7 +154,7 @@ export function riskPrompt(type) {
     const rec = recOf(u);
     if (!rec || rec.off || !RES[rec.res]) return '';
     const U = A.shortName(userName());
-    return `[Шанс (кубик бросила Life, не ты): ${U} пытается ${rec.what} — ${RES[rec.res][1]}. Исход решён: не меняй его и не спасай её сюжетной удачей; её ход не переписывай — покажи, чем обернулась попытка, и как на это отвечают мир и люди.]`;
+    return `[Шанс (кубик бросила Life, не ты): ${U} пытается ${rec.what} — ${resOf(rec)[1]}. Исход решён: не меняй его и не спасай её сюжетной удачей; её ход не переписывай — покажи, чем обернулась попытка, и как на это отвечают мир и люди.]`;
 }
 
 // ───────────── под твоим постом ─────────────
@@ -150,10 +167,12 @@ export function paintRisk(el, id) {
     const m = A.chatArr()[id];
     const rec = m?.is_user && riskOn() ? recOf(id) : null;
     if (!rec) { old?.remove(); return; }
-    const label = rec.off ? 'без кубика — исход решает модель' : `${rec.chance}% · выпало ${rec.roll} — ${RES[rec.res]?.[0] || ''}`;
-    const html = `<div class="lf-risk lf-own${rec.off ? ' off' : ''} r-${rec.res}">
+    // 0.93: сюрприз — исход виден, когда пришёл ответ (или сразу — в настройках кубиков)
+    const hide = !rec.off && luckShowAfter() && !A.chatArr().slice(id + 1).some(x => x && !x.is_user && !x.is_system) && !rec.seen;
+    const label = rec.off ? 'без кубика — исход решает модель' : hide ? 'брошено — узнаешь из ответа' : `${rec.chance}% · выпало ${rec.roll} — ${resOf(rec)?.[0] || ''}`;
+    const html = `<div class="lf-risk lf-own${rec.off ? ' off' : ''}${hide ? ' hid' : ` r-${rec.res}`}">
         <button class="lf-risk-chip" data-act="rk-open" data-mes="${id}">🎲 <b>${esc(rec.what)}</b> · ${esc(label)}</button>
-        ${open.has(id) ? `<div class="lf-risk-card">
+        ${open.has(id) && !hide ? `<div class="lf-risk-card">
             <div>Трудность ${Math.round(Number(rec.hard) || 3)} из 5 — база ${BASE[Math.max(1, Math.min(5, Math.round(Number(rec.hard) || 3)))]}%${rec.mods?.length ? `; ${rec.mods.map(x => `${esc(x.t)} ${sign(x.v)}`).join('; ')}` : ''} → <b>${rec.chance}%</b></div>
             <div class="lf-risk-b"><button data-act="rk-re" data-mes="${id}">🎲 перебросить</button>${rec.off ? `<button data-act="rk-on" data-mes="${id}">вернуть кубик</button>` : `<button data-act="rk-off" data-mes="${id}">✕ без кубика</button>`}</div>
             <small>Свайп ответа держит тот же исход. Перебросила — свайпни ответ, чтобы он узнал.</small>
@@ -177,7 +196,8 @@ export function riskClick(act, el) {
     const rec = recOf(i);
     if (!rec) return true;
     if (act === 'rk-open') { if (open.has(i)) open.delete(i); else open.add(i); }
-    if (act === 'rk-re') { roll(rec); rec.off = false; A.toast('info', `${esc(rec.what)}: ${rec.chance}% · выпало ${rec.roll} — ${RES[rec.res][0]}`, '🎲 Новый бросок', { timeOut: 3000 }); }
+    if (act === 'rk-open' && luckShowAfter() && !A.chatArr().slice(i + 1).some(x => x && !x.is_user && !x.is_system)) { rec.seen = true; A.saveMeta(); }
+    if (act === 'rk-re') { roll(rec); rec.off = false; rec.seen = true; logAdd(i, 'risk', `переброс — ${rec.what}: ${rec.chance}%, выпало ${rec.roll} — ${resOf(rec)?.[0] || ''}`); A.toast('info', `${esc(rec.what)}: ${rec.chance}% · выпало ${rec.roll} — ${resOf(rec)[0]}`, '🎲 Новый бросок', { timeOut: 3000 }); }
     if (act === 'rk-off') rec.off = true;
     if (act === 'rk-on') rec.off = false;
     if (act !== 'rk-open') { A.saveMeta(); A.updatePrompt?.(); }
@@ -190,5 +210,5 @@ export function riskRecs(i) {
     const m = A.chatArr()[i];
     const rec = m?.is_user ? recOf(i) : null;
     if (!rec) return [];
-    return [{ id: 'risk', g: 'Шанс', icon: 'dice', t: `${rec.what}: ${rec.chance}%, выпало ${rec.roll} — ${rec.off ? 'кубик снят' : RES[rec.res]?.[0] || ''}`, del: rec.off ? null : () => { rec.off = true; } }];
+    return [{ id: 'risk', g: 'Шанс', icon: 'dice', t: `${rec.what}: ${rec.chance}%, выпало ${rec.roll} — ${rec.off ? 'кубик снят' : resOf(rec)?.[0] || ''}`, del: rec.off ? null : () => { rec.off = true; } }];
 }

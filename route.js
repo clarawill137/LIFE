@@ -2,6 +2,8 @@
 // (минуты, как ехать, что по дороге — пробки, погода), Life запоминает. На карте — пунктир маршрута между метками
 // и время в пути; при «Отправиться» модель получает: сколько ехать, как, что за окном и когда приедут.
 
+import { routeLuck } from './luck.js';
+
 let A = null;
 export function initRoute(api) { A = api; }
 
@@ -78,7 +80,9 @@ export function routeNote(from, to, how) {
     const r = cached(from, to, how);
     if (!r) return '';
     const at = arrival(r.min);
-    return `Дорога: ${HOW_RU[howKey(how)]} ~${minText(r.min)}${r.route ? `, ${r.route}` : ''}${r.road ? `; по дороге — ${r.road}` : ''}${at ? `; приедут примерно к ${at}` : ''}.`;
+    let luck = '';
+    try { luck = routeLuck(from, to, how); } catch (e) { console.warn('[Life] дорога: кубик', e); }
+    return `Дорога: ${HOW_RU[howKey(how)]} ~${minText(r.min)}${r.route ? `, ${r.route}` : ''}${r.road ? `; по дороге — ${r.road}` : ''}${at ? `; приедут примерно к ${at}` : ''}${luck ? `; ${luck}` : ''}.`;
 }
 
 /** Плашка в листе «Отправиться» и в карточке места. */
