@@ -249,7 +249,8 @@ export function paintQcolor(el, id) {
     const author = m.is_user ? userName() : (A.canonName(m.name || '') || m.name || '');
     const mine = Object.keys(pal).find(n => A.sameName(n, author));
     const sig = `${A.hash(m.mes || '')}|${Object.entries(pal).map(([n, c]) => `${n}=${c}`).join(',')}`;
-    if (text.dataset.lfQc === sig) return;
+    // таверна перерисовала тот же текст в том же узле (отмена правки, перевод) — метка осталась, а покраски нет: красить заново
+    if (text.dataset.lfQc === sig && (text.dataset.lfQcN === '0' || text.querySelector('span.lf-qd'))) return;
     unpaint(text);
     const forms = nameForms();
     let n = 0;

@@ -143,7 +143,7 @@ function dateAt(i) {
     return today();
 }
 
-function own(e) { return { key: `own:${e.id}`, id: e.id, d: e.d, time: e.time || '', title: e.t, who: e.who || [], kind: e.kind, src: e.src, st: e.st || 'open', mes: e.mes, own: true, yearly: !!e.yearly }; }
+function own(e) { return { key: `own:${e.id}`, id: e.id, d: e.d, time: e.time || '', title: e.t, who: e.who || [], kind: e.kind, src: e.src, st: e.st || 'open', mes: e.mes, own: true, yearly: !!e.yearly, imp: !!e.imp }; }
 
 /** События между двумя днями (включительно), по дням. from/to — 'YYYY-MM-DD'. */
 export function eventsBetween(from, to) {
@@ -231,20 +231,26 @@ export function calPrompt(type) {
     const t0 = today();
     if (!t0) return '';
     const near = eventsBetween(ymd(t0), ymd(addDays(t0, 7))).filter(e => e.st === 'open');
-    const far = eventsBetween(ymd(addDays(t0, 8)), ymd(addDays(t0, 16))).filter(e => e.st === 'open' && YEARLY.includes(e.kind));
-    const late = overdue(t0);
-    if (!near.length && !far.length && !late.length) return '';
+    const far = eventsBetween(ymd(addDays(t0, 8)), ymd(addDays(t0, 16))).filter(e => e.st === 'open' && (YEARLY.includes(e.kind) || e.imp));
+    const late = overdue(t0).sort((a, b) => (b.imp ? 1 : 0) - (a.imp ? 1 : 0));
+    // 0.89: отменённое на эту неделю — не воскрешать (сказано один раз, коротко)
+    const canc = M().list.filter(e => e && e.st === 'cancel' && !e.yearly && e.d >= ymd(t0) && e.d <= ymd(addDays(t0, 7))).map(own);
+    if (!near.length && !far.length && !late.length && !canc.length) return '';
+    // 0.89: важное — первым: в потолок 12 попадает раньше обычного, порядок по дням сохраняется
+    const pool = [...near, ...far];
+    const keep = new Set(pool.map((e, k) => ({ e, k })).sort((a, b) => (b.e.imp ? 1 : 0) - (a.e.imp ? 1 : 0) || a.k - b.k).slice(0, 12).map(x => x.e));
     const byDay = new Map();
-    for (const e of [...near, ...far].slice(0, 12)) { if (!byDay.has(e.d)) byDay.set(e.d, []); byDay.get(e.d).push(evLine(e)); }
+    for (const e of pool.filter(x => keep.has(x))) { if (!byDay.has(e.d)) byDay.set(e.d, []); byDay.get(e.d).push(`${evLine(e)}${e.imp ? ' (важно)' : ''}`); }
     const parts = [...byDay.entries()].map(([d, l]) => `${whenWord(d, t0)} — ${l.join('; ')}`);
-    if (late.length) parts.push(`обещано и не сделано: ${late.slice(0, 4).map(e => `${evLine(e)} (${dayLabel(fromYmd(e.d))})`).join('; ')}`);
+    if (late.length) parts.push(`обещано и не сделано: ${late.slice(0, 4).map(e => `${evLine(e)} (${dayLabel(fromYmd(e.d))})${e.imp ? ' (важно)' : ''}`).join('; ')}`);
+    if (canc.length) parts.push(`отменено — не поднимать как план, пока в сцене сами не решат заново: ${canc.slice(0, 4).map(e => `${e.title} (${dayLabel(fromYmd(e.d))})`).join('; ')}`);
     return `[Календарь — сегодня ${WDF[t0.getDay()]}, ${t0.getDate()} ${MON[t0.getMonth()]}. ${parts.join('. ')}. Персонажи помнят свои планы, приёмы и обещания и живут по ним: готовятся заранее, не путают дни и время.]`;
 }
 
 // ───────────── Летописец ─────────────
 
 const RULE = `
-cal — новые договорённости и даты из ЭТОГО поста: [{"t":"что, 3–8 слов","when":"как сказано в посте: завтра / в пятницу / 24 декабря / через неделю / в 7 вечера","date":"ДД.ММ.ГГГГ — посчитай от «Сегодня»","time":"ЧЧ:ММ или пусто","who":["кто обещал, идёт или чей это день"],"kind":"${KIND_LIST.join('|')}"}]. kind: promise — обещание; plan — план; date — свидание; dinner — семейный ужин; party — вечеринка; holiday — праздник; wedding — свадьба; mission — миссия, операция; work — работа, дела; meeting — встреча; trip — поездка; appointment — приём у врача; baby — УЗИ, роды, всё про малыша; therapy — терапия; training — тренировка; anniversary — годовщина; birthday — день рождения; funeral — похороны; deadline — срок. Только конкретное, у чего есть день: обещания («в субботу свожу тебя на каток»), планы и встречи, приёмы, миссии, праздники, дедлайны, дни рождения и годовщины. Без дня («как-нибудь», «потом») — не пиши. Уже есть в «Календаре» — не повторяй. Нечего — [].
+cal — новые договорённости и даты из ЭТОГО поста: [{"t":"что, 3–8 слов","when":"как сказано в посте: завтра / в пятницу / 24 декабря / через неделю / в 7 вечера","date":"ДД.ММ.ГГГГ — посчитай от «Сегодня»","time":"ЧЧ:ММ или пусто","who":["кто обещал, идёт или чей это день"],"kind":"${KIND_LIST.join('|')}","imp":false}]. imp — true, если это нельзя пропустить: свадьба, похороны, миссия, роды и приём у врача, или в посте прямо сказано, что это важно. kind: promise — обещание; plan — план; date — свидание; dinner — семейный ужин; party — вечеринка; holiday — праздник; wedding — свадьба; mission — миссия, операция; work — работа, дела; meeting — встреча; trip — поездка; appointment — приём у врача; baby — УЗИ, роды, всё про малыша; therapy — терапия; training — тренировка; anniversary — годовщина; birthday — день рождения; funeral — похороны; deadline — срок. Только конкретное, у чего есть день: обещания («в субботу свожу тебя на каток»), планы и встречи, приёмы, миссии, праздники, дедлайны, дни рождения и годовщины. Без дня («как-нибудь», «потом») — не пиши. Уже есть в «Календаре» — не повторяй. Нечего — [].
 calDone — id из «Календаря», что в этом посте случилось или отменилось: [{"id":"c3","how":"done|cancel"}]. Нечего — [].`;
 
 export function calChron(i) {
@@ -277,7 +283,7 @@ export function calAfterPost(i, j) {
         const kind = KINDS[str(r.kind)] && str(r.kind) !== 'bill' ? str(r.kind) : 'plan';
         const dd = ymd(d);
         if (c.list.some(e => e.d === dd && flat(e.t) === flat(t))) continue;
-        const e = { id: `c${++c.seq}`, t, d: dd, time: parseTime(str(r.when), str(r.time)), who: (Array.isArray(r.who) ? r.who : []).map(str).filter(Boolean).slice(0, 4), kind, src: 'post', mes: i, st: 'open', yearly: YEARLY.includes(kind), at: Date.now() };
+        const e = { id: `c${++c.seq}`, t, d: dd, time: parseTime(str(r.when), str(r.time)), who: (Array.isArray(r.who) ? r.who : []).map(str).filter(Boolean).slice(0, 4), kind, src: 'post', mes: i, st: 'open', yearly: YEARLY.includes(kind), at: Date.now(), imp: r.imp === true || ['wedding', 'funeral'].includes(kind) };
         c.list.push(e);
         added.push(e);
     }
@@ -364,8 +370,8 @@ export function calHtml() {
         const who = (e.who || []).filter(Boolean).map(n => A.shortName(A.canonName(n))).join(', ');
         return `<div class="lf-cal-ev k-${e.kind}${e.st !== 'open' ? ` st-${e.st}` : ''}">
             <span class="lf-cal-ic">${A.icon(ic)}</span>
-            <span class="lf-cal-t"><b>${esc(e.title)}${e.years ? ` <small>${e.years}-я</small>` : ''}</b><small>${[e.d !== sel ? dayLabel(fromYmd(e.d)) : '', e.time, who, label, e.guess ? 'примерно' : '', e.src === 'post' && Number.isFinite(e.mes) ? `#${e.mes}` : ''].filter(Boolean).map(esc).join(' · ')}</small></span>
-            ${e.own ? `<span class="lf-cal-b"><button data-act="cal-st" data-id="${e.id}" title="${e.st === 'open' ? 'сделано' : 'вернуть'}">${A.icon(e.st === 'open' ? 'check' : 'undo')}</button><button data-act="cal-del" data-id="${e.id}" title="убрать">${A.icon('x')}</button></span>` : ''}
+            <span class="lf-cal-t"><b>${e.imp ? '★ ' : ''}${esc(e.title)}${e.years ? ` <small>${e.years}-я</small>` : ''}</b><small>${[e.st === 'done' ? 'сделано' : e.st === 'cancel' ? 'отменено' : '', e.d !== sel ? dayLabel(fromYmd(e.d)) : '', e.time, who, label, e.guess ? 'примерно' : '', e.src === 'post' && Number.isFinite(e.mes) ? `#${e.mes}` : ''].filter(Boolean).map(esc).join(' · ')}</small></span>
+            ${e.own ? `<span class="lf-cal-b"><button data-act="cal-imp" data-id="${e.id}" title="${e.imp ? 'не важно' : 'важно — модели первым'}" class="${e.imp ? 'on' : ''}">${e.imp ? '★' : '☆'}</button>${e.st === 'open' ? `<button data-act="cal-cancel" data-id="${e.id}" title="отменено">⊘</button>` : ''}<button data-act="cal-st" data-id="${e.id}" title="${e.st === 'open' ? 'сделано' : 'вернуть'}">${A.icon(e.st === 'open' ? 'check' : 'undo')}</button><button data-act="cal-del" data-id="${e.id}" title="убрать">${A.icon('x')}</button></span>` : ''}
         </div>`;
     };
     return `<div class="lf-cal">
@@ -406,6 +412,8 @@ export async function calClick(act, el) {
         case 'cal-on': cfg().on = !!el.checked; A.saveSettings(); A.updatePrompt(); return true;
         case 'cal-posts': cfg().posts = !!el.checked; A.saveSettings(); return true;
         case 'cal-st': { const e = c.list.find(x => x.id === el.dataset.id); if (e) { e.st = (e.st || 'open') === 'open' ? 'done' : 'open'; delete e.doneMes; } return done(); }
+        case 'cal-imp': { const e = c.list.find(x => x.id === el.dataset.id); if (e) e.imp = !e.imp; return done(); }
+        case 'cal-cancel': { const e = c.list.find(x => x.id === el.dataset.id); if (e && (e.st || 'open') === 'open') { e.st = 'cancel'; delete e.doneMes; } return done(); }
         case 'cal-del': { const k = c.list.findIndex(x => x.id === el.dataset.id); if (k >= 0) c.list.splice(k, 1); return done(); }
         case 'cal-add': {
             const names = A.groupMembers().map(A.canonName);

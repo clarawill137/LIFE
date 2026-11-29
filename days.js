@@ -176,10 +176,12 @@ function dayInput(d, upto = Infinity) {
 let busy = false;
 const queue = [];
 
-async function summarize(d, upto = Infinity) {
+async function summarize(d, upto = Infinity, wish = '') {
     const input = dayInput(d, upto);
     if (!/События \(трекер\)|После постов|Конец дня|Флешбек/.test(input)) throw new Error(`${dayLabel(d.key, d.raw, true)}: в этом дне нет ни постов, ни событий — собирать не из чего`);
-    const out = await A.askModel([{ role: 'system', content: SUM_SYSTEM }, { role: 'user', content: input }], 900);
+    const w = String(wish || '').trim().slice(0, 400);
+    const sys = w ? `${SUM_SYSTEM}\nЕсли дано «Пожелание к итогу» — учти его, но ничего не выдумывай сверх событий дня.` : SUM_SYSTEM;
+    const out = await A.askModel([{ role: 'system', content: sys }, { role: 'user', content: w ? `${input}\n\nПожелание к итогу: ${w}` : input }], 900);
     const j = A.extractJson(out);
     const text = String(j?.text || '').trim();
     if (!text) throw new Error('Летописец не прислал итог дня');
@@ -200,7 +202,7 @@ function wanted(all = false) {
     for (const d of pool) {
         const s = sum[d.key];
         if (s?.edited || !hasStuff(d) || cool(d)) continue;
-        if (!s || hollow(s) || (s.to !== d.to && !s.today)) out.push({ d, today: false });
+        if (!s || hollow(s) || (s.to !== d.to && !s.today) || sumStale(s, d)) out.push({ d, today: false });
         else if (s.today) out.push({ d, today: false }); // день закрылся — итог по всему дню
     }
     // пустышки, собранные, когда дню не дали материала (скрытые посты), — пересобрать, даже если день старый
@@ -225,6 +227,8 @@ export async function runDays({ all = false, onStep } = {}) {
     last = { err: '', want: 0, busy: false };
     try {
         const cm = A.chatMeta();
+        // 0.89: свайпнула назад, вернула пост — итог из журнала возвращается сам, без модели (и у старых дней)
+        try { adoptSrc(); for (const d of collectDays().slice(0, -1)) if (sumStale(M().sum[d.key], d) && fromHist(d)) n++; if (n) A.saveMeta(); } catch (e) { console.warn('[Life] дни: журнал', e); }
         const list = wanted(all);
         last.want = list.length;
         for (const w of list) {
@@ -232,7 +236,7 @@ export async function runDays({ all = false, onStep } = {}) {
             if (A.chatMeta() !== cm) break;
             try {
                 const r = await summarize(w.d, w.today ? w.upto : Infinity);
-                M().sum[w.d.key] = { ...r, from: w.d.from, to: w.today ? w.upto : w.d.to, today: !!w.today, at: Date.now() };
+                putSum(w.d.key, { ...r, from: w.d.from, to: w.today ? w.upto : w.d.to, today: !!w.today, at: Date.now(), src: w.today ? '' : srcOf(w.d) }, sumStale(M().sum[w.d.key], w.d) ? 'посты дня правили' : 'день вырос');
                 if (M().fail) delete M().fail[w.d.key];
                 A.saveMeta();
                 n++;
@@ -252,6 +256,163 @@ export async function runDays({ all = false, onStep } = {}) {
 export function daysAfterPost() {
     if (!daysOn()) return;
     setTimeout(() => { runDays().catch(() => { }); }, 2500);
+}
+
+// ───────────── 0.89: источник, журнал версий, булавки со сроком ─────────────
+// Итог дня помнит, из каких постов собран: хэш текстов постов дня по порядку (номера не входят — удалили пост в другом
+// дне, этот не задет). Пост поправили, удалили, свайпнули — итог «устарел»: свежие дни пересобираются сами, старые —
+// кнопкой. Прежний итог не пропадает — уходит в журнал версий; источник вернулся к прежнему (свайпнула назад) —
+// итог из журнала возвращается сам, без модели. Правленое руками не трогается.
+
+const HIST = 12;
+const djb = (t) => { let h = 5381; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
+const hashOf = (t) => (typeof A?.hash === 'function' ? A.hash(String(t)) : djb(String(t)));
+const mesMemo = new WeakMap();
+function mesHash(m) {
+    const t = String(m?.mes ?? '');
+    const c = m && typeof m === 'object' ? mesMemo.get(m) : null;
+    if (c && c.t === t) return c.h;
+    const h = hashOf(t);
+    if (m && typeof m === 'object') mesMemo.set(m, { t, h });
+    return h;
+}
+/** Хэш источника дня: тексты его постов (с флешбеками внутри) по порядку. */
+export function srcOf(d) {
+    const chat = A.chatArr();
+    const parts = [];
+    for (let i = d.from; i <= d.to; i++) if (isPost(chat[i])) parts.push(mesHash(chat[i]));
+    return parts.length ? hashOf(parts.join('|')) : '';
+}
+/** Итог собран из других постов (правка, удаление, свайп). Сегодняшний, правленый и собранный до 0.89 — нет. */
+export function sumStale(s, d) {
+    if (!s || !d || s.edited || s.today || !String(s.text || '').trim() || !s.src) return false;
+    return s.src !== srcOf(d);
+}
+/** Итог дня устарел? (для Лестницы: её главы собраны из итогов дней) */
+export function dayStale(key) {
+    const d = collectDays().find(x => x.key === key);
+    return !!d && sumStale(M().sum[key], d);
+}
+/** Итогам, собранным до 0.89, — запомнить источник как есть (тихо: считаем их верными). */
+function adoptSrc() {
+    const sum = M().sum;
+    let ch = false;
+    for (const d of collectDays().slice(0, -1)) { const s = sum[d.key]; if (s && s.text && !s.today && !s.src && !s.edited && s.to === d.to) { s.src = srcOf(d); ch = true; } }
+    if (ch) A.saveMeta();
+}
+const verOf = (s, why = '', noBack = false) => ({ text: String(s.text || ''), open: s.open || [], src: s.src || '', at: s.at || Date.now(), edited: !!s.edited, why, ...(noBack ? { noBack: true } : {}) });
+/** Новый итог дня: прежний — в журнал (до 12 версий). */
+function putSum(key, rec, why = '', noBack = false) {
+    const old = M().sum[key];
+    let hist = Array.isArray(old?.hist) ? old.hist : [];
+    if (old && String(old.text || '').trim() && old.text !== rec.text) hist = [verOf(old, why, noBack), ...hist.filter(h => !(h.text === old.text && h.src === (old.src || '')))];
+    M().sum[key] = { ...rec, hist: hist.slice(0, HIST) };
+}
+/** Источник дня снова тот, что был у версии в журнале, — вернуть её. */
+function fromHist(d) {
+    const s = M().sum[d.key];
+    if (!s || s.edited || !Array.isArray(s.hist) || !s.hist.length) return false;
+    const cur = srcOf(d);
+    const k = s.hist.findIndex(h => h.src && h.src === cur && !h.edited && !h.noBack);
+    if (k < 0) return false;
+    const h = s.hist[k];
+    const rest = s.hist.filter((_, j) => j !== k);
+    const old = String(s.text || '').trim() ? [verOf(s, 'источник поменялся')] : [];
+    M().sum[d.key] = { text: h.text, open: h.open || [], from: d.from, to: d.to, today: false, at: Date.now(), src: cur, back: true, hist: [...old, ...rest].slice(0, HIST) };
+    return true;
+}
+/** Пересобрать итоги этих дней (Лестница: «дни правили»). Возвращает, сколько собрано. */
+export async function redoDays(keys = []) {
+    let n = 0;
+    for (const k of keys) {
+        const d = collectDays().find(x => x.key === k);
+        if (!d || d === todayOf(collectDays()) || M().sum[k]?.edited || !hasStuff(d)) continue;
+        if (fromHist(d)) { n++; continue; }
+        const r = await summarize(d);
+        putSum(k, { ...r, from: d.from, to: d.to, today: false, at: Date.now(), src: srcOf(d) }, 'посты дня правили');
+        n++;
+    }
+    if (n) { A.saveMeta(); A.updatePrompt(); }
+    return n;
+}
+
+// Булавки «держать в уме» со сроком (из SunnyMemories): болит голова — ещё 5 ответов; поссорились — до пятницы.
+// Срок по ответам — считает Life, по дате — по Хронометру (дата истории). Вышел срок — булавка уходит в «прошло»,
+// не стирается: её можно вернуть или продлить. Убрать насовсем — только руками.
+function holds() { const m = M(); if (!Array.isArray(m.hold)) m.hold = []; return m.hold; }
+const aiSince = (i) => { const chat = A.chatArr(); let n = 0; for (let k = Math.max(0, Number(i) + 1); k < chat.length; k++) { const x = chat[k]; if (x && !x.is_user && isPost(x)) n++; } return n; };
+function nowKey() {
+    try { const st = nowStamp(); if (st?.key && /^\d{4}-/.test(st.key)) return st.key; } catch { /* */ }
+    const t = todayOf(collectDays());
+    return t && /^\d{4}-/.test(t.key) ? t.key : '';
+}
+/** Состояние булавки: { live, left, why }. */
+export function holdState(h) {
+    if (!h) return { live: false, left: '', why: '' };
+    if (h.off) return { live: false, left: '', why: h.off.why || 'сняла' };
+    const used = aiSince(h.at);
+    if (h.n && used >= h.n) return { live: false, left: '', why: 'вышел срок' };
+    const k = nowKey();
+    if (h.until && k && k > h.until) return { live: false, left: '', why: 'вышел срок' };
+    const left = h.n ? `ещё ${h.n - used} ${A.plural(h.n - used, 'ответ', 'ответа', 'ответов')}` : h.until ? `до ${dayLabel(h.until)}` : 'пока не снимешь';
+    return { live: true, left, why: '' };
+}
+export function holdLine() {
+    const live = holds().filter(h => holdState(h).live);
+    if (!live.length) return '';
+    return `Держать в уме (это сейчас правда, пока не изменится по сцене): ${live.map(h => `${h.t}${h.until ? ` (до ${dayLabel(h.until)})` : ''}`).join('; ')}.`;
+}
+export function holdAdd(t, { n = 0, until = '' } = {}) {
+    const text = String(t || '').trim().slice(0, 160);
+    if (!text) return null;
+    const h = { id: `h${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, t: text, at: A.chatArr().length - 1, n: Math.max(0, Math.min(99, Number(n) || 0)), until: /^\d{4}-\d{2}-\d{2}$/.test(until) ? until : '', made: Date.now() };
+    holds().unshift(h);
+    A.saveMeta();
+    return h;
+}
+
+function holdsHtml() {
+    const all = holds();
+    const live = all.filter(h => holdState(h).live);
+    const gone = all.filter(h => !holdState(h).live);
+    return `<section class="lf-hold">
+        <div class="lf-hold-h"><b>${A.icon('pin')} Держать в уме</b><small>${live.length ? `модель знает: ${live.length}` : 'болит голова, поссорились, обещала не пить — на срок'}</small><button class="lf-chip" data-act="day-hold-add">${A.icon('plus')}</button></div>
+        ${live.length ? `<div class="lf-hold-list">${live.map(h => `<div class="lf-hold-i"><span>${esc(h.t)}</span><small>${esc(holdState(h).left)}</small><button class="lf-iconbtn sm" data-act="day-hold-off" data-id="${esc(h.id)}" title="Снять">${A.icon('x')}</button></div>`).join('')}</div>` : ''}
+        ${gone.length ? `<details class="lf-hold-gone"><summary>Прошло · ${gone.length}</summary>${gone.map(h => `<div class="lf-hold-i off"><span>${esc(h.t)}</span><small>${esc(holdState(h).why)}</small><button class="lf-chip" data-act="day-hold-on" data-id="${esc(h.id)}">вернуть</button><button class="lf-iconbtn sm" data-act="day-hold-del" data-id="${esc(h.id)}" title="Убрать насовсем">${A.icon('trash')}</button></div>`).join('')}</details>` : ''}
+    </section>`;
+}
+const holdUi = { n: 5, until: '' };
+function holdSheet(h = null) {
+    const t = h?.t || '';
+    A.openSheet(`${A.icon('pin')} ${h ? 'Вернуть булавку' : 'Держать в уме'}`, `
+        <div class="lf-field"><label>Что держать</label><input type="text" data-in="hold-t" value="${esc(t)}" placeholder="у Хеди болит голова после Остравы"></div>
+        <div class="lf-field"><label>Сколько</label><div class="lf-seg many">${[[3, '3 ответа'], [5, '5'], [10, '10'], [0, 'пока не сниму']].map(([v, l]) => `<button class="${holdUi.n === v && !holdUi.until ? 'on' : ''}" data-act="day-hold-n" data-v="${v}">${l}</button>`).join('')}</div></div>
+        <div class="lf-field"><label>Или до даты истории</label><input type="date" data-in="hold-until" value="${esc(holdUi.until)}"></div>
+        <button class="lf-btn primary full" data-act="day-hold-save" data-id="${esc(h?.id || '')}">${A.icon('check')} ${h ? 'Вернуть' : 'Держать'}</button>
+        <div class="lf-hint">Модель получает это строкой в «Последних днях», пока не выйдет срок. Срок по датам — по Хронометру.</div>`);
+}
+
+const wishPrev = { key: '', r: null, wish: '' };
+const ruAt = (t) => { try { const d = new Date(t); return `${d.getDate()}.${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`; } catch { return ''; } };
+function histSheet(key) {
+    const d = collectDays().find(x => x.key === key);
+    const s = M().sum[key] || {};
+    const list = Array.isArray(s.hist) ? s.hist : [];
+    A.openSheet(`🕘 ${esc(d ? dayLabel(d.key, d.raw, true) : key)} · версии`, `
+        ${s.text ? `<div class="lf-ver now"><small>сейчас${s.edited ? ' · правлено руками' : ''}${s.back ? ' · вернулся из журнала' : ''}</small><p>${esc(s.text)}</p></div>` : ''}
+        ${list.length ? list.map((h, n) => `<div class="lf-ver"><small>${esc(ruAt(h.at))}${h.why ? ` · ушла: ${esc(h.why)}` : ''}${h.edited ? ' · была правлена руками' : ''}</small><p>${esc(h.text)}</p><button class="lf-chip" data-act="day-hist-back" data-k="${esc(key)}" data-n="${n}">${A.icon('undo')} вернуть эту</button></div>`).join('') : '<div class="lf-empty small">Других версий нет.</div>'}
+        <div class="lf-hint">Старые версии не стираются: новая сборка, правка руками и «Стереть» кладут прежний итог сюда. Свайпнула назад — подходящая версия вернётся сама.</div>`);
+}
+function wishSheet(key) {
+    const d = collectDays().find(x => x.key === key);
+    const s = M().sum[key] || {};
+    const prev = wishPrev.key === key ? wishPrev.r : null;
+    A.openSheet(`${A.icon('refresh')} ${esc(d ? dayLabel(d.key, d.raw, true) : key)} — с пожеланием`, `
+        <div class="lf-field"><label>Что учесть</label><textarea data-in="day-wish" rows="3" placeholder="оставь, почему поссорились и кто взял ключ">${esc(wishPrev.key === key ? wishPrev.wish : '')}</textarea></div>
+        <button class="lf-btn ${prev ? '' : 'primary '}full" data-act="day-wish-go" data-k="${esc(key)}">${A.icon('sparkles')} ${prev ? 'Ещё вариант' : 'Собрать вариант'}</button>
+        ${prev ? `<div class="lf-cmp"><div class="lf-ver now"><small>было</small><p>${esc(s.text || '—')}</p></div><div class="lf-ver new"><small>новое</small><p>${esc(prev.text)}</p>${prev.open?.length ? `<small>открыто: ${esc(prev.open.join('; '))}</small>` : ''}</div></div>
+        <div class="lf-actions"><button class="lf-btn primary" data-act="day-wish-ok" data-k="${esc(key)}">${A.icon('check')} Взять новое</button><button class="lf-btn ghost" data-act="day-wish-no" data-k="${esc(key)}">Оставить как было</button></div>` : ''}
+        <div class="lf-hint">Прежний итог уйдёт в журнал версий — вернуть можно в любой момент.</div>`);
 }
 
 // ───────────── заметка модели ─────────────
@@ -307,9 +468,11 @@ export function daysPrompt(type, opt = {}) {
         try { const tl = todayLine({ sees }); if (tl) extra.push(tl); } catch (e) { console.warn('[Life] хронометр: сегодня', e); }
         try { const ml = mealsLine({ sees }); if (ml) extra.push(ml); } catch (e) { console.warn('[Life] хронометр: еда', e); }
     }
+    // 0.89: булавки «держать в уме» со сроком (болит голова — ещё 5 ответов, поссорились — до пятницы)
+    try { const hl = holdLine(); if (hl) extra.push(hl); } catch (e) { console.warn('[Life] дни: булавки', e); }
     const hasDays = lines.some(l => l.startsWith('•'));
     if (!hasDays && !extra.length) return '';
-    if (!clock) return `[Последние дни — это уже было; помни, не противоречь и не пересказывай заново:\n${lines.join('\n')}]`;
+    if (!clock) return `[Последние дни — это уже было; помни, не противоречь и не пересказывай заново:\n${[...lines, ...extra].join('\n')}]`;
     const now = nowLine();
     return `[Время и последние дни — посчитано кодом по Horae, сам даты и «сколько прошло» не пересчитывай; это уже было — помни, не противоречь и не пересказывай заново:\n${[now, ...lines, ...extra].filter(Boolean).join('\n')}]`;
 }
@@ -607,7 +770,7 @@ export async function restoreDates({ smart = true } = {}) {
 /** Итог дня руками (или посевом «от Claude»): правленый — Летописец его не перезапишет. */
 export function setDaySummary(key, text, open = []) {
     const d = collectDays().find(x => x.key === key);
-    M().sum[key] = { text: String(text || '').trim(), open: (Array.isArray(open) ? open : []).map(x => String(x || '').trim()).filter(Boolean).slice(0, 4), from: d?.from ?? 0, to: d?.to ?? 0, edited: true, at: Date.now() };
+    putSum(key, { text: String(text || '').trim(), open: (Array.isArray(open) ? open : []).map(x => String(x || '').trim()).filter(Boolean).slice(0, 4), from: d?.from ?? 0, to: d?.to ?? 0, edited: true, at: Date.now(), src: d ? srcOf(d) : '' }, 'правка руками');
     if (M().fail) delete M().fail[key];
     A.saveMeta();
 }
@@ -715,15 +878,20 @@ export function daysHtml() {
         const isToday = n === 0;
         const cover = A.imagesBetween?.(imgs, d.from, d.to)?.slice(-1)[0]?.src || '';
         const stale = s && !s.edited && !s.today && s.to !== d.to;
+        const srcStale = !stale && sumStale(s, d);
+        const nh = Array.isArray(s?.hist) ? s.hist.length : 0;
         out.push(`<article class="lf-day${isToday ? ' today' : ''}">
             ${cover ? `<div class="lf-day-img" style="background-image:url('${esc(cover)}')"></div>` : ''}
             <header><b>${esc(dayLabel(d.key, d.raw, true))}</b><small>${esc([wdOf(d.key, true), relDay(d.key, list[0].key)].filter(Boolean).join(' · '))}${/^\d{4}-/.test(d.key) ? ' · ' : isToday ? 'сегодня · ' : ''}${esc(d.locs.slice(0, 3).join(' · '))}${d.locs.length ? ' · ' : ''}${d.posts} ${A.plural(d.posts, 'пост', 'поста', 'постов')}${(() => { const ch = dayChunks(d.key); return ch.length > 1 ? ` · <span class="lf-warn">в ${ch.length} местах чата</span>` : ''; })()}</small></header>
             ${s?.text && !hollow(s) ? `<p>${esc(s.text)}${s.today ? ' <i>(до этого места)</i>' : ''}</p>` : `<p class="lf-dim">${d.frags.length ? esc(d.frags.slice(0, 3).map(f => f.t).join(' · ')) : hasStuff(d) ? 'Итога ещё нет — «Собрать».' : 'В этом дне нет ни постов, ни событий.'}</p>`}
             ${s?.open?.length ? `<div class="lf-day-open">${s.open.map(o => `<span>${A.icon('pin')} ${esc(o)}</span>`).join('')}</div>` : ''}
+            ${srcStale ? `<div class="lf-day-stale">${A.icon('refresh')} Посты этого дня правили, удаляли или свайпали после итога — итог мог устареть.</div>` : ''}
             ${d.flash?.length ? `<div class="lf-day-flash">${d.flash.map(f => `<button class="lf-chip" data-act="jump" data-mes="${f.from}">${A.icon('film')} флешбек · ${esc(dayLabel(f.key, f.raw, true))}</button>`).join('')}</div>` : ''}
             <div class="lf-day-acts">
-                <button class="lf-chip" data-act="jump" data-mes="${d.from}">${A.icon('arrowUp')} #${d.from}</button>
-                ${(!isToday || d.to - d.from >= 24) && hasStuff(d) ? `<button class="lf-chip" data-act="day-redo" data-k="${esc(d.key)}">${A.icon('refresh')} ${s?.text && !hollow(s) ? (stale ? 'Пересобрать (день вырос)' : 'Пересобрать') : 'Собрать'}</button>` : ''}
+                <button class="lf-chip" data-act="jump" data-mes="${d.from}" title="посты дня">${A.icon('arrowUp')} #${d.from}${d.to > d.from ? `–${d.to}` : ''}</button>
+                ${(!isToday || d.to - d.from >= 24) && hasStuff(d) ? `<button class="lf-chip${srcStale ? ' on' : ''}" data-act="day-redo" data-k="${esc(d.key)}">${A.icon('refresh')} ${s?.text && !hollow(s) ? (stale ? 'Пересобрать (день вырос)' : srcStale ? 'Пересобрать (посты правили)' : 'Пересобрать') : 'Собрать'}</button>` : ''}
+                ${!isToday && hasStuff(d) && s?.text && !hollow(s) ? `<button class="lf-chip" data-act="day-wish" data-k="${esc(d.key)}" title="Пересобрать с пожеланием">${A.icon('sparkles')}</button>` : ''}
+                ${nh ? `<button class="lf-chip" data-act="day-hist" data-k="${esc(d.key)}" title="Версии итога">🕘 ${nh}</button>` : ''}
                 <button class="lf-chip" data-act="day-edit" data-k="${esc(d.key)}">${A.icon('pencil')}</button>
             </div>
         </article>`);
@@ -732,11 +900,14 @@ export function daysHtml() {
         if (gap) out.push(`<div class="lf-day-gap">⟶ ${esc(gap)}</div>`);
     }
     const missing = days.slice(0, -1).filter(d => hasStuff(d) && (!sum[d.key]?.text || sum[d.key].today || hollow(sum[d.key]))).length;
+    const staleN = days.slice(0, -1).filter(d => sumStale(sum[d.key], d)).length;
     const moved = movedDates();
     return `${clockCard}${head}
+    ${(() => { try { return holdsHtml(); } catch (e) { console.warn('[Life] дни: булавки', e); return ''; } })()}
     ${moved.length ? `<div class="lf-day-moved"><b>${A.icon('calendar')} Даты переставлены в ${moved.length} ${A.plural(moved.length, 'посте', 'постах', 'постах')}</b><small>В тексте этих постов у Horae своя дата. «Вернуть, где Horae прав» — только там, где его дата ложится между соседними днями (правка ноября останется, а настоящий декабрь вернётся); «Вернуть все» — как было до правок.</small>
         <div class="lf-actions"><button class="lf-btn" data-act="days-restore">${A.icon('refresh')} Вернуть, где Horae прав</button><button class="lf-btn ghost" data-act="days-restore" data-all="1">Вернуть все</button></div></div>` : ''}
     ${missing ? `<button class="lf-btn full" data-act="days-all">${A.icon('sparkles')} Собрать все дни (${missing})</button>` : ''}
+    ${staleN ? `<button class="lf-btn full" data-act="days-stale">${A.icon('refresh')} Пересобрать устаревшие · ${staleN}</button>` : ''}
     <div class="lf-days">${out.join('')}</div>
     <div class="lf-hint">Закрытый день Летописец сжимает сам (последние дни — сразу, старые — кнопкой). Модель каждый ответ видит последние дни парой строк и «сегодня, раньше в этот день», если день длинный. Правка руками держится — Летописец её не перезапишет.</div>`;
 }
@@ -761,7 +932,7 @@ export async function daysClick(act, el) {
                 const upto = isToday ? d.to - 12 : Infinity;
                 try {
                     const r = await summarize(d, upto);
-                    M().sum[d.key] = { ...r, from: d.from, to: isToday ? upto : d.to, today: isToday, at: Date.now() };
+                    putSum(d.key, { ...r, from: d.from, to: isToday ? upto : d.to, today: isToday, at: Date.now(), src: isToday ? '' : srcOf(d) }, 'пересобран руками');
                 } catch (e) { A.toast('warning', esc(String(e?.message || e)), '✦ Дни', { timeOut: 5000 }); }
             }, 'Собираю…');
             return done();
@@ -851,7 +1022,74 @@ export async function daysClick(act, el) {
             A.closeSheet();
             return done();
         }
-        case 'day-clear': delete M().sum[el.dataset.k]; A.closeSheet(); return done();
+        case 'day-clear': { const k = el.dataset.k; const old = M().sum[k]; if (old) { putSum(k, { cleared: Date.now() }, 'стёрт руками', true); } A.closeSheet(); return done(); }
+        // 0.89: журнал версий, пересборка с пожеланием, устаревшие, булавки со сроком
+        case 'day-hist': histSheet(el.dataset.k); return true;
+        case 'day-hist-back': {
+            const k = el.dataset.k, n = Number(el.dataset.n);
+            const s = M().sum[k];
+            const h = s?.hist?.[n];
+            if (!h) return true;
+            const d = collectDays().find(x => x.key === k);
+            const rest = s.hist.filter((_, j) => j !== n);
+            const old = String(s.text || '').trim() ? [verOf(s, 'вернула другую версию')] : [];
+            M().sum[k] = { text: h.text, open: h.open || [], from: d?.from ?? s.from ?? 0, to: d?.to ?? s.to ?? 0, today: false, at: Date.now(), src: h.src || '', edited: !!h.edited || !h.src || (d ? h.src !== srcOf(d) : false), hist: [...old, ...rest].slice(0, HIST) };
+            A.closeSheet();
+            A.toast('success', 'Вернула эту версию', '✦ Дни', { timeOut: 1800 });
+            return done();
+        }
+        case 'day-wish': if (wishPrev.key !== el.dataset.k) { wishPrev.key = el.dataset.k; wishPrev.r = null; wishPrev.wish = ''; } wishSheet(el.dataset.k); return true;
+        case 'day-wish-go': {
+            const k = el.dataset.k;
+            const d = collectDays().find(x => x.key === k);
+            if (!d) return true;
+            wishPrev.wish = (el.closest('.lf-sheet') || document).querySelector('[data-in="day-wish"]')?.value?.trim() || '';
+            await A.withBusy(el, async () => {
+                try { wishPrev.r = await summarize(d, Infinity, wishPrev.wish); wishPrev.key = k; }
+                catch (e) { A.toast('warning', esc(String(e?.message || e)), '✦ Дни', { timeOut: 5000 }); }
+            }, 'Собираю…');
+            wishSheet(k);
+            return true;
+        }
+        case 'day-wish-ok': {
+            const k = el.dataset.k;
+            const d = collectDays().find(x => x.key === k);
+            if (!d || wishPrev.key !== k || !wishPrev.r) return true;
+            putSum(k, { ...wishPrev.r, from: d.from, to: d.to, today: false, at: Date.now(), src: srcOf(d) }, `пересобран с пожеланием${wishPrev.wish ? `: ${wishPrev.wish.slice(0, 60)}` : ''}`);
+            wishPrev.key = ''; wishPrev.r = null; wishPrev.wish = '';
+            A.closeSheet();
+            return done();
+        }
+        case 'day-wish-no': wishPrev.key = ''; wishPrev.r = null; wishPrev.wish = ''; A.closeSheet(); return true;
+        case 'days-stale': {
+            const keys = collectDays().slice(0, -1).filter(d => sumStale(M().sum[d.key], d)).map(d => d.key);
+            await A.withBusy(el, async () => {
+                try { const n = await redoDays(keys); A.toast('success', `Пересобрала: ${n}`, '✦ Дни', { timeOut: 2200 }); }
+                catch (e) { A.toast('warning', esc(String(e?.message || e)), '✦ Дни', { timeOut: 5000 }); }
+            }, 'Собираю…');
+            return done();
+        }
+        case 'day-hold-add': holdUi.n = 5; holdUi.until = ''; holdSheet(); return true;
+        case 'day-hold-n': {
+            holdUi.n = Number(el.dataset.v) || 0; holdUi.until = '';
+            el.parentElement?.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === el));
+            const u = (el.closest('.lf-sheet') || document).querySelector('[data-in="hold-until"]'); if (u) u.value = '';
+            return true;
+        }
+        case 'day-hold-save': {
+            const box = el.closest('.lf-sheet') || document;
+            const t = box.querySelector('[data-in="hold-t"]')?.value?.trim() || '';
+            const until = box.querySelector('[data-in="hold-until"]')?.value || '';
+            if (!t) { A.toast('warning', 'Напиши, что держать', '✦ Дни', { timeOut: 2000 }); return true; }
+            const old = el.dataset.id ? holds().find(h => h.id === el.dataset.id) : null;
+            if (old) { old.t = t.slice(0, 160); delete old.off; old.at = A.chatArr().length - 1; old.n = until ? 0 : holdUi.n; old.until = until; A.saveMeta(); }
+            else holdAdd(t, { n: until ? 0 : holdUi.n, until });
+            A.closeSheet();
+            return done();
+        }
+        case 'day-hold-off': { const h = holds().find(x => x.id === el.dataset.id); if (h) h.off = { why: 'сняла', at: Date.now(), mes: A.chatArr().length - 1 }; return done(); }
+        case 'day-hold-on': { const h = holds().find(x => x.id === el.dataset.id); if (!h) return true; holdUi.n = h.n || 5; holdUi.until = ''; holdSheet(h); return true; }
+        case 'day-hold-del': { const m = M(); m.hold = holds().filter(x => x.id !== el.dataset.id); return done(); }
     }
     return false;
 }

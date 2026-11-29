@@ -141,7 +141,9 @@ export function arcPrompt(type) {
     const late = a.guns.filter(g => overdue(g) && g.planted != null && g.arm !== 'fire');
     const soon = a.guns.filter(g => g.due && g.fired == null && !overdue(g));
     const dl = [late.length ? ` Просрочено: ${late.map(g => `«${g.t}» — должно было выстрелить к ${dmy(g.due)}`).join('; ')} — эта нить просит развязки.` : '', soon.length ? ` Сроки: ${soon.map(g => `«${g.t}» — до ${dmy(g.due)}${g.size === 'main' ? ' (главное)' : ''}`).join('; ')}.` : ''].join('');
-    const note = `[Сюжетка «${a.title}»: пройдено ${doneCount(a)} из ${a.beats.length}. Следующий бит: «${nb.t}» — веди к нему естественно и в своём темпе (не обязательно в этом ответе), не объявляй его, не перескакивай и не закрывай сюжетку раньше времени; если ${A.shortName(userName())} свернёт в сторону — подстраивайся.${live.length ? ` Заложено и ещё не выстрелило: ${live.map(g => `«${g.t}»`).join('; ')} — держи в уме.` : ''}]`;
+    const t0 = todayYmd();
+    const due = nb.due ? (t0 && nb.due < t0 ? ` По плану он был к ${dmy(nb.due)} — уже пора, но не скомкай.` : ` По плану — к ${dmy(nb.due)}.`) : '';
+    const note = `[Сюжетка «${a.title}»: пройдено ${doneCount(a)} из ${a.beats.length}. Следующий бит: «${nb.t}»${due} — веди к нему естественно и в своём темпе (не обязательно в этом ответе), не объявляй его, не перескакивай и не закрывай сюжетку раньше времени; если ${A.shortName(userName())} свернёт в сторону — подстраивайся.${live.length ? ` Заложено и ещё не выстрелило: ${live.map(g => `«${g.t}»`).join('; ')} — держи в уме.` : ''}]`;
     const pl = pultNote(a, nb);
     const tail = [dl, pl].join('');
     return tail && note.endsWith(']') ? `${note.slice(0, -1)}${tail}]` : note;
@@ -278,7 +280,12 @@ export function arcAfterPost(i, j) {
 export function arcCalEvents(from, to) {
     const a = arcNow();
     if (!a) return [];
-    return a.guns.filter(g => g.due && g.due >= from && g.due <= to).map(g => ({ key: `gun:${a.id}:${g.id}`, d: g.due, title: `🔫 ${g.t}${g.size === 'main' ? ' (главное)' : ''}`, kind: 'deadline', st: g.fired != null ? 'done' : 'open' }));
+    // 🙈 сюрприз: в Календаре — только что срок есть, без названий (иначе Календарь проговорится)
+    const hid = hidden(a);
+    const guns = a.guns.filter(g => g.due && g.due >= from && g.due <= to).map(g => ({ key: `gun:${a.id}:${g.id}`, d: g.due, title: hid ? '🔫 ружьё-сюрприз' : `🔫 ${g.t}${g.size === 'main' ? ' (главное)' : ''}`, kind: 'deadline', st: g.fired != null ? 'done' : 'open' }));
+    // 0.89: плановая дата бита — тоже в Календарь
+    const beats = a.beats.map((b, n) => ({ b, n })).filter(({ b }) => b.due && b.due >= from && b.due <= to).map(({ b, n }) => ({ key: `beat:${a.id}:${n}`, d: b.due, title: hid ? '▸ бит-сюрприз' : `▸ ${b.t}`, kind: 'plan', st: b.done != null ? 'done' : 'open' }));
+    return [...guns, ...beats];
 }
 
 /** Для архива: ружья текущей и прошлых сюжеток. */
@@ -312,7 +319,7 @@ export function arcSceneHtml() {
         ${c.poster ? `<button class="lf-arc-poster" data-act="lightbox" data-src="${esc(c.poster)}" style="background-image:url('${esc(c.poster)}')"><span>${esc(c.title)}</span></button>` : ''}
         <header><b>${esc(c.title)}</b><button class="lf-iconbtn sm" data-act="arc-edit" title="Поправить">${A.icon('pencil')}</button></header>
         <div class="lf-arc-bar">${c.beats.map((b, n) => `<button class="lf-arc-dot${b.done != null ? ' done' : b === nb ? ' next' : ''}" data-act="arc-beat" data-n="${n}" title="${esc(b.t)}"><i></i></button>`).join('<span class="lf-arc-line"></span>')}</div>
-        <ol class="lf-arc-beats">${c.beats.map((b, n) => `<li class="${b.done != null ? 'done' : b === nb ? 'next' : ''}"><button data-act="arc-beat" data-n="${n}">${esc(b.t)}${b.done != null ? ` <i>#${b.done}</i>` : ''}</button></li>`).join('')}</ol>
+        <ol class="lf-arc-beats">${c.beats.map((b, n) => { const st = b.done != null ? 'было' : b === nb ? 'идёт' : 'будет'; const late = b.done == null && b.due && b.due < (todayYmd() || '9999'); return `<li class="${b.done != null ? 'done' : b === nb ? 'next' : ''}"><button data-act="arc-beat" data-n="${n}"><em class="lf-arc-st">${st}</em> ${esc(b.t)}${b.done != null ? ` <i>#${b.done}</i>` : ''}${b.due && b.done == null ? ` <small class="${late ? 'late' : ''}">${late ? 'просрочено с ' : 'к '}${dmy(b.due)}</small>` : ''}</button><button class="lf-iconbtn sm" data-act="arc-beat-due" data-n="${n}" title="плановая дата">${A.icon('calendar')}</button></li>`; }).join('')}</ol>
         ${c.guns.length ? `<div class="lf-arc-guns">${c.guns.map(g => `<div class="lf-arc-gun${g.fired != null ? ' fired' : ''}">
             <div><b>${g.size ? `<i class="lf-arc-sz ${g.size}">${SIZE[g.size]}</i> ` : ''}${esc(g.t)}</b><small>→ ${esc(g.pay)}</small><small class="st">${gunSt(g)}${g.due && g.fired == null ? ` · ${overdue(g) ? `<em class="late">просрочено с ${dmy(g.due)}</em>` : `срок ${dmy(g.due)}`}` : ''}</small></div>
             ${g.fired == null ? `<button class="lf-iconbtn sm" data-act="arc-gun-due" data-id="${g.id}" title="срок и вес">${A.icon('calendar')}</button>` : ''}
@@ -417,6 +424,22 @@ export async function arcClick(act, el) {
                 <div class="lf-field"><label>Вес нити</label><select data-in="gun-size"><option value="">—</option>${Object.entries(SIZE).map(([k, l]) => `<option value="${k}"${g.size === k ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
                 <button class="lf-btn primary full" data-act="arc-gun-due-save" data-id="${g.id}">${A.icon('check')} Сохранить</button>`);
             return true;
+        }
+        case 'arc-beat-due': {
+            const b = c?.beats[Number(el.dataset.n)];
+            if (!b) return true;
+            A.openSheet('▸ Плановая дата бита', `<div class="lf-hint">«${esc(b.t)}». К этой дате истории бит по плану должен случиться: модель знает срок, бит виден в Календаре. Пусто — без срока.</div>
+                <div class="lf-field"><label>Когда (дата истории)</label><input type="date" data-in="beat-due" value="${esc(b.due || '')}"></div>
+                <button class="lf-btn primary full" data-act="arc-beat-due-save" data-n="${el.dataset.n}">${A.icon('check')} Сохранить</button>`);
+            return true;
+        }
+        case 'arc-beat-due-save': {
+            const b = c?.beats[Number(el.dataset.n)];
+            if (!b) return true;
+            const due = String((el.closest('.lf-sheet') || document).querySelector('[data-in="beat-due"]')?.value || '');
+            b.due = /^\d{4}-\d{2}-\d{2}$/.test(due) ? due : '';
+            A.closeSheet();
+            return done();
         }
         case 'arc-gun-due-save': {
             const g = c?.guns.find(x => x.id === Number(el.dataset.id));

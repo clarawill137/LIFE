@@ -5277,3 +5277,36 @@ body.lf-hold.lf-hold-ed #chat .mes.last_mes:not([is_user="true"]) .mes_block::af
 #lf-wx .moon u { position: absolute; top: 0; bottom: 0; left: 50%; width: calc(var(--tw) * 100%); transform: translateX(-50%); border-radius: 50%; background: var(--tc); }
 #lf-wx .moon.in { opacity: .5; width: 26px; height: 26px; }
 body.lf-pal-paper #lf-wx { --lf-moon-lit: #f6f3ea; --lf-moon-dark: #5a6075; }
+/* 0.89: память — устаревшие итоги, журнал версий, пожелание, булавки со сроком, статусы битов, ★ в календаре */
+#lf-app .lf-day-stale { margin: 6px 0 2px; padding: 6px 9px; border-radius: 9px; font-size: 12px; line-height: 1.35; color: #ecd6a6; background: rgba(242, 200, 121, .07); border: 1px dashed rgba(242, 200, 121, .32); display: flex; gap: 6px; align-items: flex-start; }
+#lf-app .lf-day-stale .lf-i { width: 13px; height: 13px; flex: none; margin-top: 1px; }
+#lf-app .lf-ver { margin: 8px 0; padding: 9px 11px; border-radius: 12px; border: 1px solid var(--lf-line, rgba(255, 255, 255, .08)); background: rgba(255, 255, 255, .025); }
+#lf-app .lf-ver small { display: block; font-size: 11px; color: var(--lf-dim2, #9d9094); margin-bottom: 3px; }
+#lf-app .lf-ver p { margin: 0 0 6px; font-size: 13.5px; line-height: 1.45; }
+#lf-app .lf-ver.now { border-color: rgba(var(--lf-rose-rgb, 200, 120, 140), .35); }
+#lf-app .lf-ver.new { border-color: rgba(140, 200, 160, .45); background: rgba(140, 200, 160, .05); }
+#lf-app .lf-cmp { display: grid; gap: 6px; margin: 8px 0; }
+@media (min-width: 640px) { #lf-app .lf-cmp { grid-template-columns: 1fr 1fr; } }
+#lf-app .lf-hold { margin: 10px 0 12px; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--lf-line, rgba(255, 255, 255, .08)); background: rgba(255, 255, 255, .02); }
+#lf-app .lf-hold-h { display: flex; align-items: center; gap: 8px; }
+#lf-app .lf-hold-h b { display: inline-flex; align-items: center; gap: 5px; font-size: 13.5px; }
+#lf-app .lf-hold-h small { flex: 1; font-size: 11.5px; color: var(--lf-dim2, #9d9094); }
+#lf-app .lf-hold-list { display: grid; gap: 5px; margin-top: 8px; }
+#lf-app .lf-hold-i { display: flex; align-items: center; gap: 8px; padding: 5px 4px 5px 10px; border-radius: 10px; background: rgba(242, 200, 121, .06); border: 1px solid rgba(242, 200, 121, .2); font-size: 13px; }
+#lf-app .lf-hold-i span { flex: 1; }
+#lf-app .lf-hold-i small { font-size: 11px; color: #ecd6a6; white-space: nowrap; }
+#lf-app .lf-hold-i.off { background: none; border-style: dashed; opacity: .75; }
+#lf-app .lf-hold-gone { margin-top: 8px; font-size: 12.5px; }
+#lf-app .lf-hold-gone summary { cursor: pointer; color: var(--lf-dim2, #9d9094); }
+#lf-app .lf-hold-gone .lf-hold-i { margin-top: 5px; }
+#lf-app .lf-sg-stale { display: block; margin-top: 3px; font-style: normal; font-size: 11.5px; color: #ecd6a6; }
+#lf-app .lf-sg-stale .lf-i { width: 12px; height: 12px; vertical-align: -2px; }
+#lf-app .lf-sg-jump { border: 0; background: rgba(255, 255, 255, .06); color: var(--lf-dim, #b3a6a9); border-radius: 6px; padding: 0 5px; font: 11px/1.6 inherit; cursor: pointer; }
+#lf-app .lf-arc-beats li { display: flex; align-items: flex-start; gap: 4px; }
+#lf-app .lf-arc-beats li > button:first-child { flex: 1; }
+#lf-app .lf-arc-beats li .lf-iconbtn { opacity: .55; }
+#lf-app .lf-arc-st { font-style: normal; font-size: 10.5px; letter-spacing: .04em; text-transform: uppercase; padding: 0 5px; border-radius: 5px; background: rgba(255, 255, 255, .06); color: var(--lf-dim2, #9d9094); text-decoration: none; display: inline-block; }
+#lf-app .lf-arc-beats li.next .lf-arc-st { background: rgba(var(--lf-rose-rgb, 200, 120, 140), .2); color: var(--lf-rose2, #e8a0b4); }
+#lf-app .lf-arc-beats li small { font-size: 11px; color: var(--lf-dim2, #9d9094); }
+#lf-app .lf-arc-beats li small.late { color: #f0a07a; }
+#lf-app .lf-cal-b button.on { color: #f2c879; }
