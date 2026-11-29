@@ -15,6 +15,9 @@
 //   запоминается. Говорящий — первое имя в ремарке; «сказала она» в посте Баки — не Баки: последняя названная
 //   женщина в посте, иначе персона. Не понять кого — цвет кавычек темы (речь всё равно отделена).
 
+// 0.97 — «древний баг: красит весь абзац» (её #850 в 14:08): строку-реплику до первого тега заворачивают в <q> (регекс),
+// Колоризатор красит q — ремарка и тире выходили его цветом. Теперь q в строке-реплике — цветом текста, всё не-речевое,
+// что перекрасила чужая обёртка, — span.lf-qn цветом текста.
 // 0.95 — «колорайзер в жопе» (её скрины 29.11, пост #850): «, — » посреди реплики — не всегда ремарка. «…ради спасения
 // остальных, — это расчёты Золы и Пирса, я в их бухгалтерии…» — это всё ещё речь, а красилась как слова автора
 // (и наоборот). Теперь кусок после «, — » проверяется: ремарка — глагол речи («сказала она», «твёрдо… ответил он»),
@@ -554,7 +557,17 @@ function nameFormsNow() {
 
 function unpaint(text) {
     text.querySelectorAll('span.lf-qd, span.lf-qn').forEach(sp => { const p = sp.parentNode; while (sp.firstChild) p.insertBefore(sp.firstChild, sp); sp.remove(); p.normalize?.(); });
+    text.querySelectorAll('q[data-lf-qx]').forEach(q => { q.style.removeProperty('color'); delete q.dataset.lfQx; });
 }
+/** 0.97: цвет обычного текста абзаца. */
+function plainOf(block) {
+    try { return getComputedStyle(block).color || ''; } catch { return ''; }
+}
+/** 0.97: узел перекрашен чужой обёрткой (не нашей и не оформлением Life) — его цвет не цвет абзаца. */
+const tintedIn = (block, plain) => (node) => {
+    for (let el = node.parentElement; el && el !== block; el = el.parentElement) if (el.matches?.('.lf-f, a, code')) return false;
+    try { return getComputedStyle(node.parentElement).color !== plain; } catch { return false; }
+};
 /** Строки блока: текстовые узлы подряд, новая строка — после <br>. → [{ nodes, map, flat, qs }]; qs — кавычки <q>. */
 function linesOf(block) {
     const lines = [];
@@ -582,7 +595,7 @@ function linesOf(block) {
     push();
     return lines;
 }
-function wrap(f, from, to, color, cls = 'lf-qd') {
+function wrap(f, from, to, color, cls = 'lf-qd', test = null) {
     const first = f.map[from], lastC = f.map[to - 1];
     if (!first || !lastC || !color) return 0;
     let n = 0;
@@ -591,6 +604,7 @@ function wrap(f, from, to, color, cls = 'lf-qd') {
         const a = ni === first[0] ? first[1] : 0;
         const b = ni === lastC[0] ? lastC[1] + 1 : node.data.length;
         if (b <= a || !node.data.slice(a, b).trim()) continue;
+        if (test && !test(node)) continue;
         let mid = node;
         if (b < node.data.length) node.splitText(b);
         if (a > 0) mid = node.splitText(a);
@@ -642,8 +656,24 @@ function paintLine(f, st) {
         const rem = parts.filter(p => !p.speech).map(p => flat.slice(p.from, p.to)).join(' ');
         const color = colorOf(whoOf(rem, st), st);
         saw(flat, st);
+        // 0.97: «древний баг — красит весь абзац» (её #850, 29.11): строку-реплику целиком заворачивают в <q> (регекс
+        // «диалоги через тире» — от «— » до первого тега), а Колоризатор красит q — ремарка и тире выходили цветом q.
+        // Теперь <q> в строке-реплике — цветом текста (речь всё равно красится своим span), а всё, что не речь и что
+        // перекрасила любая другая чужая обёртка, — span.lf-qn цветом текста.
+        const plain = plainOf(f.block);
+        if (plain) for (const q of f.qs) { q.el.dataset.lfQx = '1'; q.el.style.color = plain; }
+        const jobs = [];
+        let at = 0;
+        for (const p of parts) {
+            if (!p.speech) continue;
+            if (p.from > at) jobs.push({ from: at, to: p.from, speech: false });
+            jobs.push(p);
+            at = p.to;
+        }
+        if (at < flat.length) jobs.push({ from: at, to: flat.length, speech: false });
+        const tinted = plain && f.block ? tintedIn(f.block, plain) : null;
         let n = 0;
-        for (const p of [...parts].reverse()) if (p.speech) n += wrap(f, p.from, p.to, color);
+        for (const p of jobs.reverse()) n += p.speech ? wrap(f, p.from, p.to, color) : (tinted ? wrap(f, p.from, p.to, plain, 'lf-qn', tinted) : 0);
         return n;
     }
     // реплики в кавычках: сперва кто (по порядку), потом обёртка (с конца — позиции не съезжают)
@@ -684,7 +714,7 @@ export function paintQcolor(el, id) {
     const text = el?.querySelector?.('.mes_text');
     if (!text) return;
     const m = A.chatArr()?.[id];
-    if (!m || m.is_system || !qcolorOn()) { if (text.querySelector('span.lf-qd, span.lf-qn')) unpaint(text); text.dataset.lfQc = ''; return; }
+    if (!m || m.is_system || !qcolorOn()) { if (text.querySelector('span.lf-qd, span.lf-qn, q[data-lf-qx]')) unpaint(text); text.dataset.lfQc = ''; return; }
     const pal = palette(text);
     const author = m.is_user ? userName() : (A.canonName(m.name || '') || m.name || '');
     const h = A.hash(m.mes || '');
@@ -695,7 +725,7 @@ export function paintQcolor(el, id) {
     let n = 0;
     for (const block of text.querySelectorAll('p, li, blockquote')) {
         if (block.querySelector('p, li, blockquote')) continue;   // только листья — без двойной покраски
-        for (const f of linesOf(block)) n += paintLine(f, st);
+        for (const f of linesOf(block)) { f.block = block; n += paintLine(f, st); }
     }
     text.dataset.lfQc = `${h}|${palSig(palMemo.pal || pal)}`;   // выданные по ходу цвета — уже в подписи
     text.dataset.lfQcN = String(n);
