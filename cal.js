@@ -516,6 +516,9 @@ export async function calClick(act, el) {
 }
 
 /** Для «Ранее…» и перемотки: ближайшее открытое (n дней вперёд). */
+/** 0.96: все свои события (для поиска 🔍) — без удалённых. */
+export function calList() { try { return M().list.filter(e => e && e.st !== 'del').map(own); } catch { return []; } }
+
 export function calSoon(n = 7) {
     const t0 = today();
     if (!t0) return [];

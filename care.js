@@ -9,44 +9,153 @@ const mb = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} МБ` : `${Math.m
 /** Грубо: токенов в тексте (русский с разметкой — около 2,7 знака на токен). */
 export const tokensOf = (chars) => Math.round((Number(chars) || 0) / 2.7);
 
-// ───────────── рероллы ─────────────
+// ───────────── разгрузка чата ─────────────
+// Таверна шлёт чат целиком после каждого поста. У старых сообщений копится мусор: тексты выброшенных рероллов,
+// вторая копия служебного у выбранного варианта (таверна держит её для свайпа — у старых постов свайпать нечего),
+// «печати» мыслей модели (уходят обратно только Gemini), варианты Реплик к давним постам и к убранным вариантам.
+// Не трогаю: номер выбранного варианта (swipe_id), текст поста, его мысли, сырой текст, Horae, Life — по swipe_id
+// и тексту пост узнают закладки, Ангар, Дом, Реплики. Варианты не схлопываю, а опустошаю: номера остаются.
 
-const KEEP = 20;
-const size = (v) => { try { return JSON.stringify(v ?? '').length; } catch { return 0; } };
+export const KEEPS = [20, 10, 5];
+const KEEP = KEEPS[0];
+const enc = new TextEncoder();
+const B = (v) => { try { return enc.encode(JSON.stringify(v ?? '')).length; } catch { return 0; } };
+const curOf = (m) => Math.min(Math.max(0, Number(m?.swipe_id) || 0), Math.max(0, (Array.isArray(m?.swipes) ? m.swipes.length : 1) - 1));
+const obj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+/** Пустая карточка варианта: дата остаётся (по ней Реплики и Кошелёк узнают вариант), служебное — нет. */
+function stub(x) {
+    const o = { send_date: x?.send_date };
+    if (x?.gen_started !== undefined) o.gen_started = x.gen_started;
+    if (x?.gen_finished !== undefined) o.gen_finished = x.gen_finished;
+    o.extra = {};
+    return o;
+}
+const bare = (x) => obj(x) && (!obj(x.extra) || !Object.keys(x.extra).length) && Object.keys(x).every(k => ['send_date', 'gen_started', 'gen_finished', 'extra'].includes(k));
 
-/** Что можно убрать: у постов старше последних keep — варианты, кроме выбранного. */
-export function swipeStats(keep = KEEP) {
-    const chat = A.chatArr();
-    let posts = 0, swipes = 0, bytes = 0;
-    for (let i = 0; i < chat.length - keep; i++) {
+/** Ключи Реплик (`дата|вариант`), к которым уже нет поста среди последних keep сообщений. */
+function repDead(meta, chat, end) {
+    const rp = meta?.repliky;
+    if (!obj(rp)) return [];
+    const live = new Set();
+    for (let i = end; i < chat.length; i++) {
         const m = chat[i];
-        if (!Array.isArray(m?.swipes) || m.swipes.length < 2) continue;
-        const cur = Math.min(Math.max(0, m.swipe_id ?? 0), m.swipes.length - 1);
-        posts++;
-        m.swipes.forEach((t, k) => { if (k !== cur) { swipes++; bytes += size(t) + size(m.swipe_info?.[k]); } });
+        if (m?.send_date != null) live.add(String(m.send_date));
+        if (Array.isArray(m?.swipe_info)) for (const x of m.swipe_info) if (x?.send_date != null) live.add(String(x.send_date));
     }
-    return { posts, swipes, bytes, total: chat.length };
+    return Object.keys(rp).filter(k => {
+        const j = k.lastIndexOf('|');
+        if (j <= 0) return false;
+        const d = k.slice(0, j);
+        return !d.startsWith('#') && !live.has(d);
+    });
 }
 
-/** Убрать выброшенные варианты. Выбранный остаётся единственным; всё, что Life помнит о посте, переезжает за ним. */
-export async function swipeClean(keep = KEEP) {
+/** Что и сколько можно убрать у сообщений старше последних keep. Байты — как в файле (UTF-8). */
+export function unloadPlan(keep = KEEP) {
     const chat = A.chatArr();
-    const st = swipeStats(keep);
-    if (!st.swipes) return st;
-    for (let i = 0; i < chat.length - keep; i++) {
+    const meta = A.ctx().chatMetadata || {};
+    const end = Math.max(0, chat.length - keep);
+    const p = { keep, end, n: chat.length, total: B(meta), sw: { posts: 0, n: 0, b: 0 }, dup: { n: 0, b: 0 }, sig: { n: 0, b: 0 }, rep: { n: 0, b: 0 } };
+    for (let i = 0; i < chat.length; i++) p.total += B(chat[i]) + 1;
+    for (let i = 0; i < end; i++) {
         const m = chat[i];
-        if (!Array.isArray(m?.swipes) || m.swipes.length < 2) continue;
-        const cur = Math.min(Math.max(0, m.swipe_id ?? 0), m.swipes.length - 1);
-        const before = () => A.rekeySwipe?.(i, cur);
-        const move = before();           // запомнить ключи до смены варианта
-        m.swipes = [m.swipes[cur] ?? m.mes];
-        if (Array.isArray(m.swipe_info)) m.swipe_info = [m.swipe_info[cur] ?? {}];
-        m.swipe_id = 0;
-        try { move?.(); } catch (e) { console.warn('[Life] чистка: ключи', e); }
+        if (!obj(m)) continue;
+        const sw = Array.isArray(m.swipes) ? m.swipes : null, si = Array.isArray(m.swipe_info) ? m.swipe_info : null, cur = curOf(m);
+        if (sw && sw.length > 1) {
+            let hit = 0;
+            for (let k = 0; k < sw.length; k++) {
+                if (k === cur) continue;
+                let b = typeof sw[k] === 'string' && sw[k] ? B(sw[k]) - 2 : 0;
+                if (obj(si?.[k]) && !bare(si[k])) b += Math.max(0, B(si[k]) - B(stub(si[k])));
+                if (b > 0) { hit++; p.sw.b += b; }
+            }
+            if (hit) { p.sw.posts++; p.sw.n += hit; }
+        }
+        const x = si?.[cur];
+        if (obj(x) && obj(x.extra) && Object.keys(x.extra).length) { p.dup.n++; p.dup.b += B(x.extra) - 2; }
+        if (m.extra?.reasoning_signature) { p.sig.n++; p.sig.b += B(m.extra.reasoning_signature); }
     }
-    try { await A.ctx().saveChat?.(); } catch (e) { console.warn('[Life] чистка: сохранить чат', e); }
-    A.saveMeta();
-    return st;
+    const rp = meta.repliky;
+    for (const k of repDead(meta, chat, end)) { p.rep.n++; p.rep.b += B(rp[k]) + B(k); }
+    return p;
+}
+
+/** Разгрузить. what = { sw, dup, sig, rep }. Возвращает, сколько чего убрано. */
+export async function unloadApply(keep = KEEP, what = { sw: true, dup: true, sig: true, rep: true }) {
+    const chat = A.chatArr();
+    const meta = A.ctx().chatMetadata || {};
+    const end = Math.max(0, chat.length - keep);
+    const r = { sw: 0, dup: 0, sig: 0, rep: 0 };
+    for (let i = 0; i < end; i++) {
+        const m = chat[i];
+        if (!obj(m)) continue;
+        const sw = Array.isArray(m.swipes) ? m.swipes : null, si = Array.isArray(m.swipe_info) ? m.swipe_info : null, cur = curOf(m);
+        if (what.sw && sw && sw.length > 1) for (let k = 0; k < sw.length; k++) {
+            if (k === cur) continue;
+            let hit = false;
+            if (typeof sw[k] === 'string' && sw[k]) { sw[k] = ''; hit = true; }
+            if (si && obj(si[k]) && !bare(si[k])) { si[k] = stub(si[k]); hit = true; }
+            if (hit) r.sw++;
+        }
+        if (what.dup && obj(si?.[cur]) && obj(si[cur].extra) && Object.keys(si[cur].extra).length) { si[cur].extra = {}; r.dup++; }
+        if (what.sig) {
+            if (m.extra?.reasoning_signature) { delete m.extra.reasoning_signature; r.sig++; }
+            if (si) for (const x of si) if (obj(x?.extra) && x.extra.reasoning_signature) delete x.extra.reasoning_signature;
+        }
+    }
+    if (what.rep && obj(meta.repliky)) for (const k of repDead(meta, chat, end)) { delete meta.repliky[k]; r.rep++; }
+    try { await A.ctx().saveChat?.(); } catch (e) { console.warn('[Life] разгрузка: сохранить чат', e); throw e; }
+    return r;
+}
+
+/** Где лежит файл чата на сервере (для копии командой в Termius). */
+function chatFile() {
+    const c = A.ctx();
+    const id = c.getCurrentChatId?.() || c.chatId;
+    if (!id) return null;
+    if (c.groupId) return { path: `group chats/${id}.jsonl`, id: String(id) };
+    const av = c.characters?.[c.characterId]?.avatar;
+    return av ? { path: `chats/${String(av).replace(/\.[^.]+$/, '')}/${id}.jsonl`, id: String(id) } : null;
+}
+export function backupCmd() {
+    const f = chatFile();
+    if (!f) return '';
+    const safe = f.id.replace(/[^\w.@-]+/g, '_').slice(0, 60) || 'chat';
+    return `docker cp "sillytavern:/home/node/app/data/default-user/${f.path}" "/root/${safe}-$(date +%F-%H%M).jsonl"`;
+}
+
+const unl = { keep: KEEP, what: { sw: true, dup: true, sig: true, rep: true }, plan: null };
+
+/** Галочку в листе разгрузки переключили — пересчитать надпись на кнопке. */
+export function unloadInput(el) {
+    if (!el?.dataset?.unl) return false;
+    unl.what[el.dataset.unl] = !!el.checked;
+    const p = unl.plan, go = el.closest('.lf-sheet')?.querySelector('[data-act="care-unload-go"]');
+    if (!p || !go) return true;
+    const sum = ['sw', 'dup', 'sig', 'rep'].reduce((a, k) => a + (unl.what[k] ? p[k].b : 0), 0);
+    delete go.dataset.sure;
+    go.disabled = !sum;
+    go.innerHTML = `${A.icon('feather')} ${sum ? `Разгрузить — минус ~${mb(sum)}` : 'Ничего не выбрано'}`;
+    return true;
+}
+
+function unloadSheet() {
+    const p = unl.plan;
+    const sum = ['sw', 'dup', 'sig', 'rep'].reduce((a, k) => a + (unl.what[k] ? p[k].b : 0), 0);
+    const row = (k, title, hint) => `<label class="lf-unl-row${p[k].b ? '' : ' off'}"><input type="checkbox" data-unl="${k}"${unl.what[k] && p[k].b ? ' checked' : ''}${p[k].b ? '' : ' disabled'}>
+        <span><b>${title}</b> — ${p[k].b ? `~${mb(p[k].b)}` : 'нет'}<small>${hint}</small></span></label>`;
+    const cmd = backupCmd();
+    A.openSheet(`${A.icon('feather')} Разгрузить чат`, `<div class="lf-unl">
+        <div class="lf-hint">Чат весит ~${mb(p.total)} — таверна отправляет его целиком после каждого поста. Текст ролки, выбранные варианты, мысли и всё, что видно в постах, остаются. Чищу у сообщений старше последних
+            <span class="lf-unl-keep">${KEEPS.map(n => `<button class="lf-chip${n === unl.keep ? ' on' : ''}" data-act="care-unload" data-keep="${n}">${n}</button>`).join('')}</span></div>
+        ${row('sw', 'Выброшенные рероллы', `${p.sw.n ? `${p.sw.n} ${A.plural(p.sw.n, 'вариант', 'варианта', 'вариантов')} у ${p.sw.posts} ${A.plural(p.sw.posts, 'поста', 'постов', 'постов')}. ` : ''}Номера вариантов не меняю — закладки, Ангар, Дом и Реплики не слетят.`)}
+        ${row('dup', 'Вторые копии служебного', 'Таверна держит у поста копию его мыслей и сырого текста на случай свайпа; у старых постов свайпать уже нечего. Оригиналы остаются в посте.')}
+        ${row('sig', 'Печати мыслей', 'Шифрованные подписи к мыслям модели. Таверна возвращает их только Gemini, у Claude они просто лежат. Сами мысли остаются.')}
+        ${row('rep', 'Старые Реплики', 'Варианты реплик к давним постам и к уже убранным вариантам — к ним не вернуться.')}
+        ${cmd ? `<div class="lf-field"><label>Сначала копия — в Termius, одной строкой</label><textarea class="lf-unl-cmd" readonly rows="4">${esc(cmd)}</textarea>
+            <button class="lf-btn ghost full" data-act="care-unload-copy">${A.icon('layers')} Скопировать команду</button></div>` : ''}
+        <button class="lf-btn primary full" data-act="care-unload-go"${sum ? '' : ' disabled'}>${A.icon('feather')} ${sum ? `Разгрузить — минус ~${mb(sum)}` : 'Чистить нечего'}</button>
+    </div>`);
 }
 
 // ───────────── копия настроек ─────────────
@@ -142,11 +251,11 @@ export function promptHtml(parts) {
 }
 
 export function careHtml() {
-    const sw = swipeStats();
+    const n = A.chatArr().length;
     return `<div class="lf-care">
-        <div class="lf-field"><label>Старые рероллы</label>
-            <div class="lf-hint">${sw.swipes ? `У ${sw.posts} ${A.plural(sw.posts, 'поста', 'постов', 'постов')} лежит ${sw.swipes} ${A.plural(sw.swipes, 'выброшенный вариант', 'выброшенных варианта', 'выброшенных вариантов')} — около ${mb(sw.bytes)}. Чат целиком сохраняется после каждого поста: чем он легче, тем быстрее.` : 'Выброшенных вариантов нет — чистить нечего.'} Последние ${KEEP} постов не трогаю.</div>
-            ${sw.swipes ? `<button class="lf-btn full" data-act="care-swipes">${A.icon('trash')} Почистить старые рероллы…</button>` : ''}</div>
+        <div class="lf-field"><label>Разгрузка чата</label>
+            <div class="lf-hint">Таверна сохраняет чат целиком после каждого поста — чем он легче, тем быстрее. Убираю выброшенные рероллы и служебные копии у старых сообщений; текст ролки, выбранные варианты и мысли остаются.${n > KEEP ? '' : ` Сейчас сообщений ${n} — последние ${KEEP} не трогаю, чистить нечего.`}</div>
+            ${n > KEEP ? `<button class="lf-btn full" data-act="care-unload">${A.icon('feather')} Разгрузить чат…</button>` : ''}</div>
         <div class="lf-field"><label>Копия настроек Life <small>(люди, места, голоса, эмоции, герои — всё, что не в чате)</small></label>
             <div class="lf-hint">Раз в день копия сама уходит на сервер (семь последних дней)${A.settings().backupDay ? ` — последняя ${esc(A.settings().backupDay)}` : ''}.</div>
             <div class="lf-actions"><button class="lf-btn" data-act="care-export">${A.icon('upload')} Скачать</button><button class="lf-btn ghost" data-act="care-copies">Копии на сервере…</button><label class="lf-btn ghost">Из файла…<input type="file" accept=".json,application/json" data-in="care-file" hidden></label></div></div>
@@ -156,17 +265,35 @@ export function careHtml() {
 export async function careClick(act, el) {
     if (!act.startsWith('care-')) return false;
     switch (act) {
-        case 'care-swipes': {
-            const sw = swipeStats();
-            A.openSheet(`${A.icon('trash')} Старые рероллы`, `<div class="lf-hint">Уберу ${sw.swipes} ${A.plural(sw.swipes, 'выброшенный вариант', 'выброшенных варианта', 'выброшенных вариантов')} у ${sw.posts} ${A.plural(sw.posts, 'поста', 'постов', 'постов')} — чат станет легче примерно на ${mb(sw.bytes)}. У каждого поста останется тот вариант, что выбран сейчас; последние ${KEEP} постов не трогаю. <b>Вернуть убранное будет нельзя.</b></div>
-                <button class="lf-btn primary full" data-act="care-swipes-go">${A.icon('trash')} Да, почистить</button>`);
+        case 'care-swipes':
+        case 'care-unload': {
+            if (el?.dataset?.keep) unl.keep = Number(el.dataset.keep) || KEEP;
+            const sheet = el?.closest?.('.lf-sheet');
+            sheet?.querySelectorAll('[data-unl]').forEach(c => { if (!c.disabled) unl.what[c.dataset.unl] = c.checked; });
+            await A.withBusy(el, async () => { unl.plan = unloadPlan(unl.keep); }, 'Считаю…');
+            unloadSheet();
             return true;
         }
-        case 'care-swipes-go': {
+        case 'care-unload-copy': {
+            const t = backupCmd();
+            try { await navigator.clipboard.writeText(t); A.toast('success', 'Команда скопирована — вставь в Termius', '✦ Life', { timeOut: 2500 }); }
+            catch { const ta = el.closest('.lf-sheet')?.querySelector('.lf-unl-cmd'); ta?.focus(); ta?.select(); A.toast('info', 'Выделила — скопируй вручную', '✦ Life', { timeOut: 2500 }); }
+            return true;
+        }
+        case 'care-unload-go': {
+            const sheet = el.closest('.lf-sheet');
+            sheet?.querySelectorAll('[data-unl]').forEach(c => { if (!c.disabled) unl.what[c.dataset.unl] = c.checked; });
+            const what = { ...unl.what };
+            if (!Object.values(what).some(Boolean)) { A.toast('info', 'Ничего не выбрано', '✦ Life', { timeOut: 2000 }); return true; }
+            if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'Точно? Вернуть будет нельзя — тапни ещё раз'; return true; }
+            const p = unl.plan || unloadPlan(unl.keep);
+            const freed = ['sw', 'dup', 'sig', 'rep'].reduce((a, k) => a + (what[k] ? p[k].b : 0), 0);
             let r = null;
-            await A.withBusy(el, async () => { r = await swipeClean(); }, 'Чищу…');
+            try { await A.withBusy(el, async () => { r = await unloadApply(unl.keep, what); }, 'Разгружаю…'); }
+            catch (e) { A.toast('warning', `Не сохранилось: ${esc(String(e?.message || e))}`, '✦ Life', { timeOut: 5000 }); return true; }
+            unl.plan = null;
             A.closeSheet();
-            A.toast('success', `Убрала вариантов: ${r?.swipes || 0} — минус ~${mb(r?.bytes || 0)}`, '✦ Life', { timeOut: 4000 });
+            A.toast('success', `Чат легче на ~${mb(freed)}${r?.sw ? ` · вариантов: ${r.sw}` : ''}${r?.rep ? ` · реплик: ${r.rep}` : ''}`, '✦ Life', { timeOut: 4500 });
             A.render();
             return true;
         }

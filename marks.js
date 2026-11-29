@@ -143,7 +143,11 @@ export function paintMarksBar() {
     const c = cfg();
     const list = marksOn() && A.hasChat() ? marksSorted(A.chatArr(), M()) : [];
     const parent = marksOn() && A.hasChat() ? branchParent() : '';
-    if (!chatEl?.parentElement || !c.bar || (!list.length && !parent)) { bar?.remove(); paintPen(); return; }
+    // 0.96: справа — 📞 и 🔍 (moon.js); без закладок полоса остаётся ради них, слева тогда — глава
+    let extra = '';
+    try { extra = A.hasChat() ? A.barExtra?.() || '' : ''; } catch (e) { console.warn('[Life] полоса: кнопки', e); }
+    const marksPart = !!c.bar && (list.length > 0 || !!parent);
+    if (!chatEl?.parentElement || (!marksPart && !extra)) { bar?.remove(); paintPen(); return; }
     if (!bar) {
         bar = document.createElement('div');
         bar.id = 'lf-marks';
@@ -151,12 +155,14 @@ export function paintMarksBar() {
         chatEl.parentElement.insertBefore(bar, chatEl);
     }
     if (cur >= list.length) cur = Math.max(0, list.length - 1);
-    const x = list[cur];
+    const x = marksPart ? list[cur] : null;
     const label = x ? (x.mk.t || x.mk.snip || 'закладка') : '';
-    const html = `${parent ? `<button class="lf-mk-src" data-mk="src" title="Ветка: вернуться в исходный чат «${esc(parent)}»">⤺ <span>к исходнику</span></button>` : ''}
+    let title = '';
+    if (!marksPart) { try { title = A.barTitle?.() || ''; } catch { /* */ } }
+    const html = `${title}${marksPart && parent ? `<button class="lf-mk-src" data-mk="src" title="Ветка: вернуться в исходный чат «${esc(parent)}»">⤺ <span>к исходнику</span></button>` : ''}
         ${x ? `<button class="lf-mk-main" data-mk="go" title="к посту${x.i >= 0 ? ` #${x.i}` : ''}">🔖 <b>${esc(A.cut(label, 60))}</b>${x.i < 0 ? ' <i>пост удалён</i>' : ''}${list.length > 1 ? ` <small>${cur + 1}/${list.length}</small>` : ''}</button>
         ${list.length > 1 ? '<button data-mk="prev" title="предыдущая">‹</button><button data-mk="next" title="следующая">›</button>' : ''}
-        <button data-mk="all" title="все закладки">☰</button>` : ''}`;
+        <button data-mk="all" title="все закладки">☰</button>` : ''}${extra ? `<span class="lf-mk-sp"></span>${extra}` : ''}`;
     const sig = A.hash(html);
     if (bar.dataset.sig !== sig) { bar.innerHTML = html; bar.dataset.sig = sig; }
     paintPen();
@@ -178,6 +184,7 @@ async function onBarClick(ev) {
         case 'prev': cur = (cur - 1 + list.length) % list.length; paintMarksBar(); if (list[cur]) await go(list[cur].i); return;
         case 'next': cur = (cur + 1) % list.length; paintMarksBar(); if (list[cur]) await go(list[cur].i); return;
         case 'all': A.openDays?.(); setTimeout(() => document.querySelector('#lf-dialog .lf-marks-list')?.scrollIntoView({ block: 'start' }), 350); return;
+        default: try { await A.barClick?.(b.dataset.mk, b); } catch (e) { console.warn('[Life] полоса', e); }
     }
 }
 

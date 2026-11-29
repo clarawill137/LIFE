@@ -417,6 +417,9 @@ export function fixMarkup(src) {
 
 // ───────────── из свайпов ─────────────
 
+/** Сколько вариантов с текстом (разгрузка чата опустошает выброшенные, номера оставляя). */
+const liveSwipes = (m) => (m?.swipes || []).filter(t => String(t || '').trim()).length;
+
 function swipeParas(m) {
     const out = [];
     (m?.swipes || []).forEach((sw, si) => {
@@ -429,11 +432,11 @@ function swipeParas(m) {
 function mergeSheet(i) {
     const m = A.chatArr()[i];
     const list = swipeParas(m);
-    if ((m?.swipes || []).length < 2) { A.toast('info', 'У этого ответа один вариант — свайпни, чтобы было из чего собирать'); return; }
+    if (liveSwipes(m) < 2) { A.toast('info', 'У этого ответа один вариант — свайпни, чтобы было из чего собирать'); return; }
     A.openHub?.('scene');
     setTimeout(() => A.openSheet(`${A.icon('layers')} Собрать из свайпов · #${i}`, `
         <div class="lf-hint">Тапай абзацы в нужном порядке — номер появится рядом. Соберу в один пост и сглажу стыки; это будет новый свайп, старые останутся.</div>
-        <div class="lf-mg">${(m.swipes || []).map((_, si) => `<div class="lf-mg-sw"><b>Вариант ${si + 1}${si === m.swipe_id ? ' (сейчас)' : ''}</b>${list.filter(x => x.si === si).map(x => `<button class="lf-mg-p" data-act="fx-mgp" data-k="${si}:${x.pi}"><i></i>${esc(A.cut(plain(x.t), 220))}</button>`).join('')}</div>`).join('')}</div>
+        <div class="lf-mg">${(m.swipes || []).map((sw, si) => !String(sw || '').trim() ? '' : `<div class="lf-mg-sw"><b>Вариант ${si + 1}${si === m.swipe_id ? ' (сейчас)' : ''}</b>${list.filter(x => x.si === si).map(x => `<button class="lf-mg-p" data-act="fx-mgp" data-k="${si}:${x.pi}"><i></i>${esc(A.cut(plain(x.t), 220))}</button>`).join('')}</div>`).join('')}</div>
         <button class="lf-btn primary full" data-act="fx-mgo" data-mes="${i}">${A.icon('check')} Собрать</button>`), 250);
 }
 
@@ -643,7 +646,7 @@ export function paintFix(el, id) {
                     ${row('fx-mine', id, `${U} — моя`, `убрать всё, что модель написала за ${U}`)}
                     ${row('fx-beat', id, '+ бит', 'дописать абзац в конец, по подсказке или сам')}
                     ${row('fx-slow', id, '🐢 Притормози', sel ? 'с выбранного абзаца — медленнее, до твоей реакции' : 'пробежал момент галопом — раскрыть медленнее и встать там, где нужна твоя реакция')}
-                    ${(m.swipes || []).length > 1 ? row('fx-merge', id, 'Из свайпов', 'собрать из абзацев разных вариантов') : ''}
+                    ${liveSwipes(m) > 1 ? row('fx-merge', id, 'Из свайпов', 'собрать из абзацев разных вариантов') : ''}
                     ${row('fx-mark', id, 'Плашки', 'починить разметку GC, текст не трогать')}
                     ${A.markToggle ? row('fx-bm', id, A.markHas?.(id) ? '🔖 Снять закладку' : '🏷 Закладка', A.markHas?.(id) ? 'убрать этот пост из закладок' : 'в полосу над чатом и в «Дни»') : ''}
                     ${A.recsSheet ? row('fx-recs', id, 'Что записал пост', 'что Life взяла из поста — убрать лишнее') : ''}

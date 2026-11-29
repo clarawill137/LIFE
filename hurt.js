@@ -305,6 +305,10 @@ function formOf(b) { return FORM.find(([lim]) => b < lim)[1]; }
 export function hurtCap(who, now) {
     try { return hurtOn() && active(who).length ? Math.max(5, Math.round(100 - burden(who, now || rpNow()) * 7)) : 100; } catch { return 100; }
 }
+/** 0.96: свежие раны коротко — «порез (пятка)»; старые — с пометкой. */
+export function hurtList(who) {
+    try { return hurtOn() ? active(who).map(w => ({ t: String(w.t || ''), part: String(w.part || ''), old: isOld(w) })) : []; } catch { return []; }
+}
 export function hurtCount(who) { try { return hurtOn() ? active(who).length : 0; } catch { return 0; } }
 /** Прогноз тела на момент t (перемотка): что к тому времени заживёт, что останется и в какой стадии. */
 export function hurtAt(who, t) {

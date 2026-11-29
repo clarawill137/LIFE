@@ -201,6 +201,20 @@ const srcLine = (x) => [`лорбук «${x.book}»`, x.canon ? 'канон Marv
 // ───────────── экран ─────────────
 
 const ui = { view: 'home', sec: '', key: '', q: '', who: '', pair: null, edit: null, diff: null, conflict: null };
+/** 0.96: поиск 🔍 по статьям Кодекса (книги чата; спойлеры — как настроено). Сначала совпало в названии. */
+export async function kodeksFind(q, n = 8) {
+    const k = norm(q);
+    if (k.length < 2) return [];
+    try { await kodeksLoad(); } catch { return []; }
+    const hit = [];
+    for (const x of shown()) {
+        const inTitle = norm(x.title).includes(k) || x.keys.some(y => norm(y).includes(k));
+        const at = inTitle ? -1 : norm(x.text).indexOf(k);
+        if (!inTitle && at < 0) continue;
+        hit.push({ key: x.key, title: x.title, sec: secName(x.sec), text: x.text, w: inTitle ? 0 : 1 });
+    }
+    return hit.sort((a, b) => a.w - b.w).slice(0, n);
+}
 export function openKodeksTo(key) { ui.view = key ? 'art' : 'home'; ui.key = key || ''; }
 
 function badge(x) {

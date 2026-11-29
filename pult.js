@@ -345,6 +345,14 @@ export function pultOnce(type, consume = false) {
     return out.join('\n');
 }
 
+/** 0.96: заказ сцены от соседей (📞 звонок со страницы героя и из полосы над чатом). */
+export function pultOrderSet(title, text) {
+    if (!A?.hasChat?.() || !text) return false;
+    M().order = { title: String(title || ''), at: null, text: String(text) };
+    save();
+    return true;
+}
+
 /** Для соседей (Реплики, язычок): что держит пульт. */
 export function pultBrief() {
     if (!A?.hasChat?.()) return null;

@@ -669,6 +669,15 @@ function paintLine(f, st) {
     for (const j of jobs.reverse()) for (const p of [...j.parts].reverse()) n += wrap(f, j.q.from + p.from, j.q.from + p.to, p.speech ? j.color : j.plain, p.speech ? 'lf-qd' : 'lf-qn');
     return n;
 }
+/** 0.96: цвет человека — полоска у «подряд от одного», страница героя ('' — своего нет или цвет реплик выключен). */
+export function qcolorName(name, el) {
+    try {
+        if (!name || !qcolorOn()) return '';
+        const pal = palette(el || document.querySelector('#chat .mes_text') || document.body);
+        const k = Object.keys(pal).find(x => A.sameName(x, name));
+        return k ? pal[k] : '';
+    } catch { return ''; }
+}
 const palSig = (pal) => Object.entries(pal).map(([n, c]) => `${n}=${c}`).join(',');
 
 export function paintQcolor(el, id) {

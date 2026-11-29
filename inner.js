@@ -372,6 +372,17 @@ export function innerSetState(who, id, why = '', i = 0, src = 'ext') {
 }
 
 /** Строчка для генератора задумок и распорядка: увлечения, желания, ухаживания. */
+/** 0.96: одна мысль, что давит сильнее всего (для страницы героя). */
+export function innerThought(who) {
+    try {
+        if (!innerOn(who)) return '';
+        const on = I(who).thoughts.filter(t => t.status === 'on');
+        if (!on.length) return '';
+        const top = on.reduce((a, t) => ((t.w || 0) >= (a.w || 0) ? t : a), on[0]);
+        return String(top.t || '');
+    } catch { return ''; }
+}
+
 export function innerBrief(who) {
     if (!innerOn(who)) return '';
     const p = prof(who);

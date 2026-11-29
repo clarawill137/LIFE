@@ -66,7 +66,7 @@ import { initLore, coreRefresh, loreFor, cardText } from './lore.js';
 import { initSeed, seedApply } from './seed.js';
 import { makeChronMemory } from './memory.js';
 import { eraId, inEra, addEra } from './scope.js';
-import { initCare, careHtml, careClick, careInput, statsHtml, promptHtml, backupAuto } from './care.js';
+import { initCare, careHtml, careClick, careInput, unloadInput, statsHtml, promptHtml, backupAuto } from './care.js';
 import { splitEvent } from './hsplit.js';
 import { crossSame } from './names.js';
 import { initOoc, oocChron, oocAfterPost, paintOoc, oocClick, oocHtml, oocInput, oocEnsure, coreOf, oocAuto } from './ooc.js';
@@ -74,6 +74,7 @@ import { initLang, langPrompt, langHtml, langInput, langClick } from './lang.js'
 import { initFeel, applyFeel, feelOn, toggleFeel } from './feel.js';
 import { initHand, paintHand, handHtml, handClick } from './hand.js';
 import { initDuo, duoPrompt, duoSpeaker, paintDuo, duoSceneHtml, duoClick, duoCCHtml } from './duo.js';
+import { initMoon, paintMoon, applyMoon, moonBarHtml, moonBarTitle, moonBarClick, moonHtml } from './moon.js';
 import { initCall, callPrompt, callChron, callAfterPost, paintCall, callCfgHtml } from './call.js';
 import { initEcho, echoAdd, paintEcho, echoHtml, echoClick, echoRecs } from './echo.js';
 import { initRecs, addRecs, recsSheet, recsClick } from './recs.js';
@@ -177,7 +178,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '0.95.0';
+const VERSION = '0.96.0';
 const PROMPT_KEY = 'life_move';
 // 0.90 (SunnyMemories «якорь глубины», «Берём»): «Последние дни» — на одном месте промпта, сдвигается раз в N ответов.
 // Начало промпта до этого места не меняется — кэш Opus (claude.cachingAtDepth в config.yaml таверны) не слетает.
@@ -1124,32 +1125,6 @@ let chronRunning = false;
 
 // память Летописца — memory.js
 const { msgKey, chronStore, chronOf, rekeyChron, trimChron, forget: chronForget } = makeChronMemory({ chatArr: () => chatArr(), chatMeta: () => chatMeta(), saveMeta: () => saveMeta(), hash: (t) => hash(t) });
-
-/**
- * Чистка рероллов: у поста i остаётся только вариант cur и становится нулевым. Зовётся ДО правки сообщения,
- * возвращает функцию для ПОСЛЕ: запись Летописца, отметка правок Horae и кадры переезжают на новый ключ,
- * записи выброшенных вариантов уходят.
- */
-function rekeySwipe(i, cur) {
-    const m = chatArr()[i];
-    if (!m) return null;
-    const st = chronStore();
-    const oldSuf = msgKey(m);
-    const oldShot = `${i}:${m.swipe_id ?? 0}`;
-    return () => {
-        const newSuf = msgKey(m);
-        const keep = st[`${i}:${oldSuf}`];
-        for (const k of Object.keys(st)) if (parseInt(k, 10) === i && k.startsWith(`${i}:`)) delete st[k];
-        if (keep) st[`${i}:${newSuf}`] = keep;
-        if (m.horae_meta?._lifeFix === oldSuf) m.horae_meta._lifeFix = newSuf;
-        const cm = chatMeta();
-        if (Array.isArray(cm.cuts)) {
-            cm.cuts = cm.cuts.filter(c => !String(c.key || '').startsWith(`${i}:`) || c.key === oldShot);
-            for (const c of cm.cuts) if (c.key === oldShot) c.key = `${i}:0`;
-        }
-        chronForget();
-    };
-}
 
 function profiles() { return ctx().extensionSettings?.connectionManager?.profiles || []; }
 function chronProfile() { const s = settings(); return s.chron.profile || ctx().extensionSettings?.wardrobe?.watcherProfile || ''; }
@@ -3118,6 +3093,7 @@ function renderCfg() {
         ${sw('on', 'Якорь под кэш: «Последние дни» — на одном месте промпта, сдвигаются раз в 6 сообщений: кэш Opus их не теряет (кэш — claude.cachingAtDepth в config.yaml таверны; новое в днях доходит до модели с опозданием до 6 сообщений)', s.anchor || (s.anchor = { on: true, every: 6, v: 2 }), 'anchor.on')}
         ${sw('on', 'Цвет реплик: у каждого свой — и через тире, и в «кавычках»; ремарки и текст вокруг не красятся (цвет карточек — как в Колоризаторе; свой — ниже)', s.qcolor || (s.qcolor = { on: true, map: {} }), 'qcolor.on')}
         ${(() => { try { return qcolorHtml(); } catch (e) { console.warn('[Life] цвет реплик', e); return ''; } })()}
+        ${(() => { try { return moonHtml(sw); } catch (e) { console.warn('[Life] в духе MoonThemes', e); return ''; } })()}
         ${(() => { try { return trapHtml(); } catch (e) { console.warn('[Life] ловушка', e); return ''; } })()}
         <div class="lf-field"><label>Новая глава, когда меняется</label>
             <select data-set="chapterBy"><option value="top" ${s.chapterBy !== 'full' ? 'selected' : ''}>место целиком (квартира → бар)</option><option value="full" ${s.chapterBy === 'full' ? 'selected' : ''}>даже комната (кухня → спальня)</option></select></div>
@@ -4296,6 +4272,7 @@ async function onChange(ev) {
         if (path[0] === 'fmt') { updateMovePrompt(); applyFmt(); decorateSoon(60); }
         if (path[0] === 'wx') { try { updateWeather(true); } catch { /* */ } updateMovePrompt(); }
         if (path[0] === 'qcolor') decorateSoon(60);
+        if (path[0] === 'moon') { try { applyMoon(); paintMarksBar(); } catch (e) { console.warn('[Life] в духе MoonThemes', e); } decorateSoon(60); }
         if (path[0] === 'anchor') updateMovePrompt();
         if (path[0] === 'wit' || path[0] === 'pick') { updateMovePrompt(); decorateSoon(80); }
         if (HUD_KEYS.includes(path[0])) { updateMovePrompt(); decorateSoon(80); }
@@ -4717,9 +4694,9 @@ jQuery(async () => {
     // 0.78 Хронометр: время словами, сегодня по часам, журнал еды, сверка Horae (чип «⚠ Время» под постом)
     try { initChrono(extApi, { shiftDays: (i, d) => shiftDates(i, d) }); } catch (e) { console.warn('[Life] хронометр', e); }
     initSeed(extApi);
-    initCare({ ...extApi, version: VERSION, rekeySwipe: (i, cur) => rekeySwipe(i, cur) });
+    initCare({ ...extApi, version: VERSION });
     hubMods.push({ pre: 'care-', click: careClick, label: 'Обслуживание' });
-    hubInputs.push((el) => { if (el?.dataset?.in === 'care-file') { careInput(el); return true; } return false; });
+    hubInputs.push((el) => { if (el?.dataset?.in === 'care-file') { careInput(el); return true; } return unloadInput(el); });
     // копия настроек Life на сервер — раз в день, тихо
     setTimeout(() => { backupAuto().then(ok => { if (ok) console.info('[Life] копия настроек — на сервере'); }).catch(e => console.warn('[Life] копия настроек', e)); }, 30000);
     initReply({ ...extApi, onChoice: (u, c) => echoAdd(u, c), rulesJoin: (u) => rulesJoin(u), johariJoin: (u) => johariJoin(u), riskJoin: (u) => riskJoin(u), luckJoin: (u) => luckJoin(u) });
@@ -4838,6 +4815,20 @@ jQuery(async () => {
     initDuo({ ...extApi, namesInText, emoSrc: (i, w) => emoSrc(i, w) });
     initCall({ ...extApi, emoSrc: (i, w) => emoSrc(i, w) });
     painters.push((el, id) => paintDuo(el, id), (el, id) => paintCall(el, id));
+    // 0.96 в духе MoonThemes: подряд от одного, меню поста снизу, страница героя, 📞 и 🔍 над чатом
+    try {
+        initMoon({
+            ...extApi, moodOf, wardrobeWorn, jumpTo: (i) => jumpTo(i), openKodeks: (k) => openKodeks(k), marksBar: () => paintMarksBar(),
+            markHas: (i) => !!markOnPost(chatArr(), Array.isArray(chatMeta().marks) ? chatMeta().marks : [], i),
+            openWorld: (tab) => { ui.worldTab = tab; openHub('world'); },
+            openPerson: (n) => {
+                const npc = ![ctx().name1, ...groupMembers()].some(x => sameName(x, n)) ? findPerson(n) : null;
+                if (npc) { ui.npc = npc.id; openHub('people'); return; }
+                ui.who = canonName(n) || n; ui.pTab = 'life'; ui.item = ''; ui.pair = ''; ui.wset = ''; openHub('person');
+            },
+        });
+        painters.push((el, id) => paintMoon(el, id));
+    } catch (e) { console.warn('[Life] в духе MoonThemes', e); }
     hubMods.push({ pre: 'duo-', click: duoClick, label: 'Вдвоём' });
     initRecs({ ...extApi, openHub, invalidate });
     initGuide({ ...extApi, openHub });
@@ -4849,7 +4840,7 @@ jQuery(async () => {
         genActive: () => genActive, markToggle: (i) => markToggle(i), markHas: (i) => !!markOnPost(chatArr(), Array.isArray(chatMeta().marks) ? chatMeta().marks : [], i), marksBar: () => paintMarksBar() });
     // 0.82: закладки, полоса над чатом, плавающая ✎ (marks.js)
     try {
-        initMarks({ ...extApi, jumpTo: (i) => jumpTo(i), closeHub, openHub, openDays: () => { ui.worldTab = 'days'; openHub('world'); }, fixOpen: (i) => fixOpen(i) });
+        initMarks({ ...extApi, jumpTo: (i) => jumpTo(i), closeHub, openHub, openDays: () => { ui.worldTab = 'days'; openHub('world'); }, fixOpen: (i) => fixOpen(i), barExtra: () => moonBarHtml(), barTitle: () => moonBarTitle(), barClick: (k) => moonBarClick(k) });
         painters.push((el, id) => paintMarks(el, id));
         chatClicks.push((act, el) => marksClick(act, el));
         hubMods.push({ pre: 'mk-', click: marksClick, label: 'Закладки' });
