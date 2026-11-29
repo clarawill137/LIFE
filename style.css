@@ -5239,7 +5239,7 @@ body.lf-hold.lf-hold-ed #chat .mes.last_mes:not([is_user="true"]) .mes_block::af
 .lf-arc-hid .lf-arc-dot { cursor: default; }
 
 /* Цвет реплик */
-.mes_text span.lf-qd { transition: color .3s ease; }
+.mes_text span.lf-qd, .mes_text span.lf-qn { transition: color .3s ease; }   /* 0.90: lf-qn — ремарка внутри «кавычек», цветом текста */
 .lf-qc-list { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 4px; }
 .lf-qc-row { display: flex; align-items: center; gap: 10px; }
 .lf-qc-row span { flex: 1; font-weight: 600; }

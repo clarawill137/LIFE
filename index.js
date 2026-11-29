@@ -174,7 +174,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '0.89.0';
+const VERSION = '0.90.0';
 const PROMPT_KEY = 'life_move';
 const WARDROBE_DRAW = '/scripts/extensions/third-party/wardrobe/draw.js';
 
@@ -3083,7 +3083,7 @@ function renderCfg() {
         ${sw('on', 'Оформление: шёпот мельче и тише, мысли антиквой, воспоминание с пунктиром (Life просит модель метить, из контекста метки убираются)', s.fmt || (s.fmt = { on: true, hr: true }), 'fmt.on')}
         ${sw('hr', 'Разделитель *** — тонкая линия с точкой', s.fmt || (s.fmt = { on: true, hr: true }), 'fmt.hr')}
         ${sw('moon', 'Луна по дате истории: ночью на небе, в шапке сцены, модели и в кадрах', s.wx || (s.wx = { level: 'live', moon: true }), 'wx.moon')}
-        ${sw('on', 'Цвет реплик: прямая речь — цветом того, кто говорит (из аватарки; свой цвет — ниже)', s.qcolor || (s.qcolor = { on: true, map: {} }), 'qcolor.on')}
+        ${sw('on', 'Цвет реплик: у каждого свой — и через тире, и в «кавычках»; ремарки и текст вокруг не красятся (цвет карточек — как в Колоризаторе; свой — ниже)', s.qcolor || (s.qcolor = { on: true, map: {} }), 'qcolor.on')}
         ${(() => { try { return qcolorHtml(); } catch (e) { console.warn('[Life] цвет реплик', e); return ''; } })()}
         ${(() => { try { return trapHtml(); } catch (e) { console.warn('[Life] ловушка', e); return ''; } })()}
         <div class="lf-field"><label>Новая глава, когда меняется</label>
