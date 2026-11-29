@@ -55,7 +55,7 @@ export function unloadPlan(keep = KEEP) {
     const chat = A.chatArr();
     const meta = A.ctx().chatMetadata || {};
     const end = Math.max(0, chat.length - keep);
-    const p = { keep, end, n: chat.length, total: B(meta), sw: { posts: 0, n: 0, b: 0 }, dup: { n: 0, b: 0 }, sig: { n: 0, b: 0 }, rep: { n: 0, b: 0 } };
+    const p = { keep, end, n: chat.length, total: B(meta), sw: { posts: 0, n: 0, b: 0 }, dup: { n: 0, b: 0 }, think: { n: 0, b: 0 }, sig: { n: 0, b: 0 }, rep: { n: 0, b: 0 } };
     for (let i = 0; i < chat.length; i++) p.total += B(chat[i]) + 1;
     for (let i = 0; i < end; i++) {
         const m = chat[i];
@@ -73,6 +73,7 @@ export function unloadPlan(keep = KEEP) {
         }
         const x = si?.[cur];
         if (obj(x) && obj(x.extra) && Object.keys(x.extra).length) { p.dup.n++; p.dup.b += B(x.extra) - 2; }
+        if (typeof m.extra?.reasoning === 'string' && m.extra.reasoning) { p.think.n++; p.think.b += B(m.extra.reasoning) + (m.extra.reasoning_display_text ? B(m.extra.reasoning_display_text) : 0); }
         if (m.extra?.reasoning_signature) { p.sig.n++; p.sig.b += B(m.extra.reasoning_signature); }
     }
     const rp = meta.repliky;
@@ -80,12 +81,20 @@ export function unloadPlan(keep = KEEP) {
     return p;
 }
 
-/** Разгрузить. what = { sw, dup, sig, rep }. Возвращает, сколько чего убрано. */
-export async function unloadApply(keep = KEEP, what = { sw: true, dup: true, sig: true, rep: true }) {
+/** Мысли поста — пусто, как кнопка таверны «удалить мысли» (reasoning = '', без типа и длительности). */
+function dropThink(x) {
+    if (!obj(x) || typeof x.reasoning !== 'string' || !x.reasoning) return false;
+    x.reasoning = '';
+    delete x.reasoning_type; delete x.reasoning_duration; delete x.reasoning_display_text;
+    return true;
+}
+
+/** Разгрузить. what = { sw, dup, think, sig, rep }. Возвращает, сколько чего убрано. */
+export async function unloadApply(keep = KEEP, what = { sw: true, dup: true, think: true, sig: true, rep: true }) {
     const chat = A.chatArr();
     const meta = A.ctx().chatMetadata || {};
     const end = Math.max(0, chat.length - keep);
-    const r = { sw: 0, dup: 0, sig: 0, rep: 0 };
+    const r = { sw: 0, dup: 0, think: 0, sig: 0, rep: 0 };
     for (let i = 0; i < end; i++) {
         const m = chat[i];
         if (!obj(m)) continue;
@@ -98,6 +107,7 @@ export async function unloadApply(keep = KEEP, what = { sw: true, dup: true, sig
             if (hit) r.sw++;
         }
         if (what.dup && obj(si?.[cur]) && obj(si[cur].extra) && Object.keys(si[cur].extra).length) { si[cur].extra = {}; r.dup++; }
+        if (what.think && dropThink(m.extra)) { r.think++; dropThink(si?.[cur]?.extra); }
         if (what.sig) {
             if (m.extra?.reasoning_signature) { delete m.extra.reasoning_signature; r.sig++; }
             if (si) for (const x of si) if (obj(x?.extra) && x.extra.reasoning_signature) delete x.extra.reasoning_signature;
@@ -124,7 +134,8 @@ export function backupCmd() {
     return `docker cp "sillytavern:/home/node/app/data/default-user/${f.path}" "/root/${safe}-$(date +%F-%H%M).jsonl"`;
 }
 
-const unl = { keep: KEEP, what: { sw: true, dup: true, sig: true, rep: true }, plan: null };
+const PARTS = ['sw', 'dup', 'think', 'sig', 'rep'];
+const unl = { keep: KEEP, what: { sw: true, dup: true, think: true, sig: true, rep: true }, plan: null };
 
 /** Галочку в листе разгрузки переключили — пересчитать надпись на кнопке. */
 export function unloadInput(el) {
@@ -132,7 +143,7 @@ export function unloadInput(el) {
     unl.what[el.dataset.unl] = !!el.checked;
     const p = unl.plan, go = el.closest('.lf-sheet')?.querySelector('[data-act="care-unload-go"]');
     if (!p || !go) return true;
-    const sum = ['sw', 'dup', 'sig', 'rep'].reduce((a, k) => a + (unl.what[k] ? p[k].b : 0), 0);
+    const sum = PARTS.reduce((a, k) => a + (unl.what[k] ? p[k].b : 0), 0);
     delete go.dataset.sure;
     go.disabled = !sum;
     go.innerHTML = `${A.icon('feather')} ${sum ? `Разгрузить — минус ~${mb(sum)}` : 'Ничего не выбрано'}`;
@@ -141,7 +152,7 @@ export function unloadInput(el) {
 
 function unloadSheet() {
     const p = unl.plan;
-    const sum = ['sw', 'dup', 'sig', 'rep'].reduce((a, k) => a + (unl.what[k] ? p[k].b : 0), 0);
+    const sum = PARTS.reduce((a, k) => a + (unl.what[k] ? p[k].b : 0), 0);
     const row = (k, title, hint) => `<label class="lf-unl-row${p[k].b ? '' : ' off'}"><input type="checkbox" data-unl="${k}"${unl.what[k] && p[k].b ? ' checked' : ''}${p[k].b ? '' : ' disabled'}>
         <span><b>${title}</b> — ${p[k].b ? `~${mb(p[k].b)}` : 'нет'}<small>${hint}</small></span></label>`;
     const cmd = backupCmd();
@@ -150,6 +161,7 @@ function unloadSheet() {
             <span class="lf-unl-keep">${KEEPS.map(n => `<button class="lf-chip${n === unl.keep ? ' on' : ''}" data-act="care-unload" data-keep="${n}">${n}</button>`).join('')}</span></div>
         ${row('sw', 'Выброшенные рероллы', `${p.sw.n ? `${p.sw.n} ${A.plural(p.sw.n, 'вариант', 'варианта', 'вариантов')} у ${p.sw.posts} ${A.plural(p.sw.posts, 'поста', 'постов', 'постов')}. ` : ''}Номера вариантов не меняю — закладки, Ангар, Дом и Реплики не слетят.`)}
         ${row('dup', 'Вторые копии служебного', 'Таверна держит у поста копию его мыслей и сырого текста на случай свайпа; у старых постов свайпать уже нечего. Оригиналы остаются в посте.')}
+        ${row('think', 'Мысли модели', 'Свёрнутые «думал N с» у давних постов: в промпт они не идут (таверна берёт только свежие), Life их не читает. Текст постов — на месте.')}
         ${row('sig', 'Печати мыслей', 'Шифрованные подписи к мыслям модели. Таверна возвращает их только Gemini, у Claude они просто лежат. Сами мысли остаются.')}
         ${row('rep', 'Старые Реплики', 'Варианты реплик к давним постам и к уже убранным вариантам — к ним не вернуться.')}
         ${cmd ? `<div class="lf-field"><label>Сначала копия — в Termius, одной строкой</label><textarea class="lf-unl-cmd" readonly rows="4">${esc(cmd)}</textarea>
@@ -287,7 +299,7 @@ export async function careClick(act, el) {
             if (!Object.values(what).some(Boolean)) { A.toast('info', 'Ничего не выбрано', '✦ Life', { timeOut: 2000 }); return true; }
             if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'Точно? Вернуть будет нельзя — тапни ещё раз'; return true; }
             const p = unl.plan || unloadPlan(unl.keep);
-            const freed = ['sw', 'dup', 'sig', 'rep'].reduce((a, k) => a + (what[k] ? p[k].b : 0), 0);
+            const freed = PARTS.reduce((a, k) => a + (what[k] ? p[k].b : 0), 0);
             let r = null;
             try { await A.withBusy(el, async () => { r = await unloadApply(unl.keep, what); }, 'Разгружаю…'); }
             catch (e) { A.toast('warning', `Не сохранилось: ${esc(String(e?.message || e))}`, '✦ Life', { timeOut: 5000 }); return true; }
