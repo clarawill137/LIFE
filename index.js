@@ -177,7 +177,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '0.93.0';
+const VERSION = '0.94.0';
 const PROMPT_KEY = 'life_move';
 // 0.90 (SunnyMemories «якорь глубины», «Берём»): «Последние дни» — на одном месте промпта, сдвигается раз в N ответов.
 // Начало промпта до этого места не меняется — кэш Opus (claude.cachingAtDepth в config.yaml таверны) не слетает.
@@ -185,7 +185,10 @@ const PROMPT_KEY = 'life_move';
 const MEM_KEY = 'life_mem';
 function anchorMem(text, whoKey = '') {
     const c = ctx();
-    const a = settings().anchor;
+    // 0.94: её «Кэш го» (29.11) — якорь включён по умолчанию; один раз включить и тем, у кого он уже был выключен
+    const st = settings();
+    if (!st.anchor || st.anchor.v !== 2) st.anchor = { ...(st.anchor || {}), on: true, every: st.anchor?.every || 6, v: 2 };
+    const a = st.anchor;
     const off = () => { try { c.setExtensionPrompt(MEM_KEY, '', c.extension_prompt_types?.IN_CHAT ?? 1, 0); } catch { /* */ } };
     if (!a?.on || !text || !hasChat()) { off(); return false; }
     const cm = chatMeta();
@@ -3112,7 +3115,7 @@ function renderCfg() {
         ${sw('on', 'Оформление: шёпот мельче и тише, мысли антиквой, воспоминание с пунктиром (Life просит модель метить, из контекста метки убираются)', s.fmt || (s.fmt = { on: true, hr: true }), 'fmt.on')}
         ${sw('hr', 'Разделитель *** — тонкая линия с точкой', s.fmt || (s.fmt = { on: true, hr: true }), 'fmt.hr')}
         ${sw('moon', 'Луна по дате истории: ночью на небе, в шапке сцены, модели и в кадрах', s.wx || (s.wx = { level: 'live', moon: true }), 'wx.moon')}
-        ${sw('on', 'Якорь под кэш: «Последние дни» — на одном месте промпта, сдвигаются раз в 6 ответов (включать вместе с кэшем Opus в config.yaml таверны; память доходит с опозданием до 6 ответов)', s.anchor || (s.anchor = { on: false, every: 6 }), 'anchor.on')}
+        ${sw('on', 'Якорь под кэш: «Последние дни» — на одном месте промпта, сдвигаются раз в 6 сообщений: кэш Opus их не теряет (кэш — claude.cachingAtDepth в config.yaml таверны; новое в днях доходит до модели с опозданием до 6 сообщений)', s.anchor || (s.anchor = { on: true, every: 6, v: 2 }), 'anchor.on')}
         ${sw('on', 'Цвет реплик: у каждого свой — и через тире, и в «кавычках»; ремарки и текст вокруг не красятся (цвет карточек — как в Колоризаторе; свой — ниже)', s.qcolor || (s.qcolor = { on: true, map: {} }), 'qcolor.on')}
         ${(() => { try { return qcolorHtml(); } catch (e) { console.warn('[Life] цвет реплик', e); return ''; } })()}
         ${(() => { try { return trapHtml(); } catch (e) { console.warn('[Life] ловушка', e); return ''; } })()}
