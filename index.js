@@ -178,7 +178,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '0.98.0';
+const VERSION = '0.99.0';
 const PROMPT_KEY = 'life_move';
 // 0.90 (SunnyMemories «якорь глубины», «Берём»): «Последние дни» — на одном месте промпта, сдвигается раз в N ответов.
 // Начало промпта до этого места не меняется — кэш Opus (claude.cachingAtDepth в config.yaml таверны) не слетает.
@@ -4752,7 +4752,7 @@ jQuery(async () => {
     chatClicks.push((act, el) => chronoClick(act, el));
     hubMods.push({ pre: 'clk-', click: chronoClick, label: 'Хронометр' });
     // 0.80: Пульт мастера
-    try { initPult({ ...extApi, openPult, groupMembers: () => groupMembers?.() || [] }); } catch (e) { console.warn('[Life] пульт', e); }
+    try { initPult({ ...extApi, openPult, groupMembers: () => groupMembers?.() || [], peopleList }); } catch (e) { console.warn('[Life] пульт', e); }
     painters.push((el, id) => paintPult(el, id));
     chatClicks.push((act, el) => pultChatClick(act, el));
     hubMods.push({ pre: 'pu-', click: pultClick, label: 'Пульт мастера' });

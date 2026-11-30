@@ -13,7 +13,11 @@
 //    твисты «с кем», «Заказать сцену» из календаря, «куда ведём» (Сюжетка: темп, бит не раньше N, подзадачи,
 //    бит-сюрприз), поведение персонажей, бросок d20, указания на 1/3/5 ходов, ИИ-мастер с замками, пресеты и
 //    пресет эпохи по умолчанию. 0.98: заказов сцен — до четырёх на ответ (все сразу или очередью), у каждого
-//    параметры (с кем, где, когда, объём, накал, оттенок, кто начинает, уточнение), своя сцена, магазин — 16 разделов. Пресет таверны не трогаем: строка стиля в ЗАМЕТКИ — только тумблером (выкл).
+//    параметры (с кем, где, когда, объём, накал, оттенок, кто начинает, уточнение), своя сцена, магазин — 16 разделов.
+//    0.99: параметры заказа — пять вкладок (тон · кто · где · подача · сюжет): 12 крутилок тона, персонажи по
+//    отдельности (роль и поведение слегка / заметно / сильно), 🎲 — силу или исход решает кубик в момент ответа, наборы,
+//    свои наборы, «наугад» (и «каждому заказу — наугад»). Поведение на сцену — 23 вместо 10, по группам, тоже с 🎲.
+//    Пресет таверны не трогаем: строка стиля в ЗАМЕТКИ — только тумблером (выкл).
 // Блок уходит модели в самый конец промпта (ключ режимов, глубина 0), первым в нём; порядок: стиль → жанр → тон → разовое.
 
 import { STYLES, GROUPS, BASE, BASE_RULES, styleById } from './pult-styles.js';
@@ -27,7 +31,9 @@ import { twistsHtml } from './twists.js';
 import { calSoon } from './cal.js';
 import { goldList } from './taste.js';
 import { storyYear, eraOf } from './era.js';
-import { SHOP, shopText, shopAll, OO, ooShort, ordersText } from './pult-shop.js';
+import { SHOP, shopText, shopAll, OO, ooShort, ordersText, OUT, outOf, LVL, lvlOfRoll, lvlNext, lvlMark, DIALS, BEH, BEH_G, ROLES, OG, OSETS,
+    behPhrase, ooValid, ooMigrate, ooCount, ooApply, ooPlain, ooRandom, ooMerge } from './pult-shop.js';
+import { d20, logAdd } from './luck.js';
 
 let A = null;
 export function initPult(api) { A = api; }
@@ -37,7 +43,9 @@ const icon = (n, c) => A.icon(n, c);
 const ctx = () => A.ctx();
 const userName = () => A.canonName?.(ctx().name1) || ctx().name1 || 'игрок';
 const U = () => A.shortName?.(userName()) || userName();
-const shopUi = { sec: '', opts: false };   // 0.90: открытый раздел магазина сцен; 0.98: открыты ли параметры заказа
+// 0.90: открытый раздел магазина сцен; 0.98: открыты ли параметры заказа; 0.99: вкладка параметров, раскрытый персонаж,
+// «из Связей» — для параметров новых заказов (tab, pc, more), в листе заказа (stab, spc, smore) и в «Поведении» (gpc)
+const shopUi = { sec: '', opts: false, tab: 'tone', pc: '', more: false, stab: 'tone', spc: '', smore: false, gpc: null };
 const is40 = () => { try { return eraOf(storyYear()) === '40s'; } catch { return false; } };
 const chat = () => A.chatArr();
 const plural = (n, a, b, c) => (A.plural ? A.plural(n, a, b, c) : c);
@@ -45,29 +53,11 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const MAX = 2;   // надстроек на сцене
 const MAX_ORD = 4;   // 0.98: заказов сцен, ещё не сыгранных
 
-export const BEH = [
-    ['jealous', 'ревнует', 'ревность прорывается: взгляд, колкость, собственнический жест'],
-    ['protect', 'оберегает', 'встаёт между ней и угрозой, проверяет, заботится делом'],
-    ['closed', 'закрылся', 'отвечает коротко, держит дистанцию, а внутри буря'],
-    ['flirt', 'флиртует', 'дразнит, смотрит, ищет повод коснуться'],
-    ['angry', 'злится', 'злость под кожей: резкость, сжатые кулаки, лишнее слово'],
-    ['guilty', 'виноват', 'вина гложет: избегает взгляда, пытается загладить делом'],
-    ['tease', 'подкалывает', 'подначки и шутки, но с теплом'],
-    ['distrust', 'не верит', 'проверяет, сомневается, ищет подвох'],
-    ['tired', 'вымотан', 'усталость в теле и в словах, всё даётся с трудом'],
-    ['needy', 'тянется', 'ищет близости и касаний, не хочет отпускать'],
-];
-const LVL = ['', 'слегка', 'заметно', 'сильно'];
+// 0.99: поведение (23, по группам), уровни и исходы d20 — в pult-shop.js (общие с заказом сцен)
+export { BEH };
 
 const DCS = [[8, 'легко'], [12, 'средне'], [16, 'трудно'], [20, 'почти невозможно']];
 const dcWord = (dc) => (DCS.find(d => d[0] === dc) || [0, 'своя'])[1];
-const OUT = {
-    crit: ['крит', 'блестяще — и сверху что-то хорошее сверх задуманного'],
-    ok: ['успех', 'получилось, как задумано'],
-    part: ['частичный успех', 'получилось, но с ценой или осложнением — выбери честное, из сцены'],
-    fail: ['провал', 'не вышло, и это меняет ситуацию — без смягчения'],
-    fumble: ['крит-провал', 'не вышло, и стало хуже: неудача с последствиями'],
-};
 
 export const PRESETS = [
     { id: 'wedding', n: 'Свадьба — нежность', styles: [['austen', 'bg']], genre: 'wholesome_romance', tone: { tender: 80, humor: 30, life: 30 }, heat: { want: 'smolder', kind: 'romance' } },
@@ -89,6 +79,7 @@ function cfg() {
     if (c.check === undefined) c.check = true;
     if (c.notes === undefined) c.notes = false;
     if (!Array.isArray(c.presets)) c.presets = [];
+    if (!Array.isArray(c.osets)) c.osets = [];   // 0.99: свои наборы параметров заказа
     if (!c.era || typeof c.era !== 'object') c.era = {};
     return c;
 }
@@ -104,8 +95,9 @@ function M() {
     // 0.98: заказы сцен — списком (до 0.98 был один p.order)
     if (!Array.isArray(p.orders)) p.orders = [];
     if (p.order) { if (p.order.text) p.orders.push({ id: oid(), kind: 'ext', title: String(p.order.title || ''), text: String(p.order.text), at: p.order.at ?? null, o: {}, note: '' }); delete p.order; }
-    for (const o of p.orders) { if (!o.o || typeof o.o !== 'object') o.o = {}; if (!o.id) o.id = oid(); }
+    for (const o of p.orders) { if (!o.o || typeof o.o !== 'object') o.o = {}; if (!o.id) o.id = oid(); ooMigrate(o.o); }
     if (!p.oo || typeof p.oo !== 'object') p.oo = {};
+    ooMigrate(p.oo);   // 0.99: «оттенок» → крутилка
     return p;
 }
 const oid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -266,12 +258,31 @@ function genreText(g, t) {
     }
     return lines.join('\n');
 }
-function behText() {
+/** Поведение на сцену. 0.99: 🎲 — силу решает кубик заново к каждому ответу t (свайп и «продолжить» — та же). */
+function behText(t, consume = false) {
+    const p = M();
     const lines = [];
-    for (const [who, map] of Object.entries(M().beh)) {
-        const items = Object.entries(map || {}).filter(([id, l]) => l > 0 && BEH.some(b => b[0] === id));
-        if (items.length) lines.push(`${who} — ${items.map(([id, l]) => { const b = BEH.find(x => x[0] === id); return `${b[1]} (${LVL[l]}): ${b[2]}`; }).join('; ')}`);
+    const dice = Object.values(p.beh).some(m => Object.values(m || {}).includes(4));
+    if (dice && consume && p.behR?.t !== t) p.behR = { t, m: {} };
+    const R = p.behR?.t === t ? p.behR.m : {};
+    let rolled = false;
+    for (const [who, map] of Object.entries(p.beh)) {
+        const got = {};
+        for (const [id, l] of Object.entries(map || {})) {
+            if (l !== 4) continue;
+            const key = `${who}|${id}`;
+            if (R[key] == null && consume && p.behR) {
+                const r = d20();
+                R[key] = lvlOfRoll(r);
+                rolled = true;
+                try { logAdd(t, 'поведение', `${A.shortName?.(who) || who} — ${BEH.find(b => b[0] === id)?.[1] || id}: ${r} — ${LVL[R[key]]}`); } catch { /* */ }
+            }
+            if (R[key]) got[id] = R[key];
+        }
+        const line = behPhrase(map, got);
+        if (line) lines.push(`${who} — ${line}`);
     }
+    if (rolled || (dice && consume)) A.saveMeta();
     return lines.length ? `Поведение на эту сцену — держать, показывать делом и мыслями, не объявлять: ${lines.join('. ')}.` : '';
 }
 function tempLeft(x, uc = userCount()) { return x.turns > 0 ? x.turns - (x.u0 == null ? 0 : uc - x.u0) : Infinity; }
@@ -306,7 +317,7 @@ export function pultPrompt(type, consume = false) {
     const g = genreNow();
     const blocks = st.map(x => styleText(x.s, { power: x.power, who: x.who }));
     if (g) blocks.push(genreText(g, t));
-    const beh = behText();
+    const beh = behText(t, consume);
     if (beh) blocks.push(beh);
     const temp = tempText(consume);
     if (temp) blocks.push(temp);
@@ -344,8 +355,9 @@ export function pultOnce(type, consume = false, mask = false) {
     // 0.98: заказы сцен — все сразу или очередью; mask — для «Что уйдёт модели», сюрпризы не показывать
     const ord = ordersFor(t, consume);
     if (ord.length) {
-        const shown = mask ? ord.map(o => (o.hid && o.at == null ? { ...o, kind: 'shop', title: '🙈 сюрприз', body: 'что выпало — узнаешь в ответе', o: {}, note: '' } : o)) : ord;
-        out.push(ordersText(shown, U(), !!p.oseq && p.omode !== 'queue'));
+        const shown = mask ? ord.map(o => (o.hid && o.at == null ? { ...o, kind: 'shop', title: '🙈 сюрприз', body: 'что выпало — узнаешь в ответе', o: {}, note: '' }
+            : o.ohid && o.at == null ? { ...o, xmask: true } : o)) : ord;
+        out.push(ordersText(shown, U(), !!p.oseq && p.omode !== 'queue', { cast: cast() }));
     }
     const sx = p.strict;
     if (sx) {
@@ -369,17 +381,52 @@ function ordersFor(t, consume) {
     const live = p.orders.filter(o => !gone(o));
     const here = live.filter(o => o.at === t);
     const list = p.omode === 'queue' ? (here.length ? here : live.filter(o => o.at == null).slice(0, 1)) : live.filter(o => o.at == null || o.at === t);
-    if (consume) for (const o of list) if (o.at == null) { o.at = t; changed = true; }
+    if (consume) for (const o of list) { if (o.at == null) { o.at = t; changed = true; } if (orderDice(o, t)) changed = true; }
     if (changed) A.saveMeta();
     return list;
+}
+/** 0.99: кубик заказа — исход (odds 🎲) и 🎲 у крутилок и поведения. Бросок держится за заказом: свайп — тот же. */
+function orderDice(o, t) {
+    const q = o.o || {};
+    const name = A.cut(String(o.title || '').replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, ''), 40) || 'сцена';
+    const log = (x) => { try { logAdd(t, 'заказ', `«${name}» · ${x}`); } catch { /* */ } };
+    let ch = false;
+    if (q.odds === 'dice' && !o.roll) { const r = d20(); o.roll = { r, out: outOf(r) }; ch = true; log(`исход: ${r} — ${OUT[o.roll.out][0]}`); }
+    const need = [];
+    for (const [k, l] of Object.entries(q.d || {})) if (l === 4) need.push([k, DIALS.find(x => x[0] === k)?.[2] || k]);
+    for (const [w, map] of Object.entries(q.beh || {})) for (const [id, l] of Object.entries(map || {})) if (l === 4) need.push([`b:${w}:${id}`, `${A.shortName?.(w) || w} — ${BEH.find(b => b[0] === id)?.[1] || id}`]);
+    for (const [key, label] of need) {
+        if (!o.dr || typeof o.dr !== 'object') o.dr = {};
+        if (o.dr[key]) continue;
+        const r = d20();
+        o.dr[key] = lvlOfRoll(r);
+        ch = true;
+        log(`${label}: ${r} — ${LVL[o.dr[key]]}`);
+    }
+    return ch;
+}
+/** Ответ на заказ уже есть (тогда кубик заказа можно показывать). */
+function orderSeen(o) { if (o.at == null) return false; const m = chat()[o.at]; return !!m && !m.is_user && !m.is_system; }
+/** Что выпало заказу — строкой для экрана. */
+function orderGot(o) {
+    const bits = [];
+    if (o.roll && OUT[o.roll.out]) bits.push(`исход ${o.roll.r} — ${OUT[o.roll.out][0]}`);
+    for (const [k, v] of Object.entries(o.dr || {})) {
+        if (k.startsWith('b:')) { const [, w, id] = k.match(/^b:(.*):([^:]+)$/) || []; const b = BEH.find(x => x[0] === id); if (w && b) bits.push(`${A.shortName?.(w) || w}: ${b[1]} — ${LVL[v]}`); }
+        else { const d = DIALS.find(x => x[0] === k); if (d) bits.push(`${d[1]} ${d[2]} — ${LVL[v]}`); }
+    }
+    return bits.length ? `🎲 Выпало: ${bits.join(' · ')}` : '';
 }
 const pending = () => M().orders.filter(o => o.at == null);
 /** Добавить заказ; сверх MAX_ORD — нет (кроме соседей: звонок важнее). */
 function orderAdd(o, force = false) {
     const p = M();
     if (!force && pending().length >= MAX_ORD) { A.toast?.('info', `Больше ${MAX_ORD} заказов на ответ не беру — убери один или включи «очередью»`, '🎬 Заказ сцен', { timeOut: 3200 }); return null; }
-    const { hid: _h, ...params } = o.o || {};
-    const x = { id: oid(), kind: o.kind || 'shop', title: String(o.title || ''), body: String(o.body || ''), text: o.text ? String(o.text) : undefined, at: null, o: params, note: String(o.note || ''), hid: !!o.hid };
+    const src = o.o || {};
+    const { hid: _h, rnd, ...own } = JSON.parse(JSON.stringify(src));
+    // 0.99: «каждому заказу — наугад» — случайное под заданным руками; с 🙈 — сюрпризом до ответа
+    const params = rnd ? ooMerge(ooRandom(), own) : own;
+    const x = { id: oid(), kind: o.kind || 'shop', title: String(o.title || ''), body: String(o.body || ''), text: o.text ? String(o.text) : undefined, at: null, o: params, note: String(o.note || ''), hid: !!o.hid, ohid: !!(rnd && src.hid) };
     p.orders.push(x);
     return x;
 }
@@ -427,7 +474,7 @@ function snapshot(n) {
 }
 function rollNow(what, dc) {
     const r = 1 + Math.floor(Math.random() * 20);
-    const out = r === 20 ? 'crit' : r === 1 ? 'fumble' : r >= dc ? 'ok' : r >= dc - 5 ? 'part' : 'fail';
+    const out = outOf(r, dc);
     M().roll = { what: String(what || '').trim().slice(0, 200), dc, r, out, at: null };
     save();
     return M().roll;
@@ -632,30 +679,92 @@ function orderHtml() {
         const hid = o.hid && o.at == null;
         const k = pend.indexOf(o);
         const st = o.at != null ? `сыграно в #${o.at}` : q && k > 0 ? `в очереди · ${k + 1}-й` : 'в следующем ответе';
-        const sh = ooShort(o.o, short);
+        const sh = o.ohid && o.at == null ? '🎲 параметры — сюрприз' : ooShort(o.o, short, orderSeen(o) ? { roll: o.roll, dr: o.dr } : {});
         const ico = /^\p{Extended_Pictographic}/u.test(o.title || '') ? '' : o.kind === 'cal' || o.kind === 'cal3' ? '📅 ' : '';
-        return `<div class="lf-pu-ord${o.at != null ? ' done' : ''}"><button class="lf-pu-ord-t" data-act="pu-ord-ed" data-id="${esc(o.id)}"><b>${hid ? '🙈 сюрприз' : `${ico}${esc(A.cut(o.title || '', 80))}`}</b><small>${esc(st)}${sh ? ` · ${esc(sh)}` : ''}${o.note ? ' · ✎ уточнение' : ''}</small></button><button class="lf-iconbtn sm" data-act="pu-ord-x" data-id="${esc(o.id)}" title="убрать">${icon('x')}</button></div>`;
+        return `<div class="lf-pu-ord${o.at != null ? ' done' : ''}"><button class="lf-pu-ord-t" data-act="pu-ord-ed" data-id="${esc(o.id)}"><b>${hid ? '🙈 сюрприз' : `${ico}${esc(A.cut(o.title || '', 80))}`}</b><small>${esc(st)}${sh ? ` · ${esc(A.cut(sh, 150))}` : ''}${o.note ? ' · ✎ уточнение' : ''}</small></button><button class="lf-iconbtn sm" data-act="pu-ord-x" data-id="${esc(o.id)}" title="убрать">${icon('x')}</button></div>`;
     }).join('');
     const mode = p.orders.length > 1 ? `<div class="lf-chips wrap sm">${chipBtn('pu-omode', 'все сразу', !q, ' data-v="all"')}${chipBtn('pu-omode', 'по одной в ответ', q, ' data-v="queue"')}${!q ? chipBtn('pu-oseq', 'по порядку', !!p.oseq) : ''}</div>` : '';
     const dsh = ooShort(p.oo, short);
+    const own = cfg().osets;
     return `<div class="lf-pu-sub">Заказать сцены — до ${MAX_ORD} на ответ${pend.length ? ` · заказано ${pend.length}` : ''}</div>
         ${rows ? `<div class="lf-pu-ords">${rows}</div>${mode}` : ''}
-        <div class="lf-chips wrap sm">${chipBtn('pu-oo-open', `⚙ параметры${dsh ? `: ${esc(dsh)}` : ' — как пойдёт'}${p.oo.hid ? ' · 🙈' : ''}`, shopUi.opts)}${p.orders.length ? chipBtn('pu-ord-clear', '× все заказы') : ''}</div>
-        ${shopUi.opts ? `<div class="lf-pu-oobox">${ooRows(p.oo, 'pu-oo')}
-            <div class="lf-chips wrap sm">${chipBtn('pu-oo-hid', '🙈 случайные — сюрпризом', !!p.oo.hid)}${dsh ? chipBtn('pu-oo-zero', 'всё — как пойдёт') : ''}</div>
-            <div class="lf-hint">Для новых заказов. У заказанного — тап по нему: свои параметры и уточнение.</div></div>` : ''}
+        <div class="lf-chips wrap sm">${chipBtn('pu-oo-open', `⚙ параметры${dsh ? `: ${esc(A.cut(dsh, 90))}` : ' — как пойдёт'}${p.oo.rnd ? ' · 🎲' : ''}${p.oo.hid ? ' · 🙈' : ''}`, shopUi.opts, ' data-wide="1"')}${p.orders.length ? chipBtn('pu-ord-clear', '× все заказы') : ''}</div>
+        ${shopUi.opts ? `<div class="lf-pu-oobox">${ooBox(p.oo)}
+            <div class="lf-chips wrap sm">${chipBtn('pu-oo-hid', '🙈 случайное — сюрпризом', !!p.oo.hid)}${chipBtn('pu-oo-auto', '🎲 каждому заказу — наугад', !!p.oo.rnd)}${dsh ? chipBtn('pu-oo-zero', 'всё — как пойдёт') : ''}</div>
+            <div class="lf-cue-own"><input type="text" data-in="pu-oo-name" placeholder="сохранить как набор: «Наш вечер»…"><button class="lf-btn" data-act="pu-oo-save">${icon('check')}</button></div>
+            ${own.length ? `<div class="lf-chips wrap sm">${own.map(x => chipBtn('pu-oo-setx', `× ${esc(x.n)}`, false, ` data-v="${esc(x.id)}"`)).join('')}</div>` : ''}
+            <div class="lf-hint">Для новых заказов. У заказанного — тап по нему: свои параметры и уточнение. 🎲 у крутилки, поведения или исхода — решит кубик в момент ответа. «Каждому заказу — наугад» — свои случайные параметры каждому (с 🙈 — сюрпризом до ответа).</div></div>` : ''}
         <div class="lf-pu-sub">…из календаря</div>
         ${soon.length ? `<div class="lf-chips wrap sm">${soon.map((e, n) => chipBtn('pu-order', `📅 ${esc(A.cut(`${e.title}${e.d ? ` · ${e.d.slice(8, 10)}.${e.d.slice(5, 7)}` : ''}`, 40))}`, false, ` data-n="${n}"`)).join('')}${chipBtn('pu-order3', 'одно из трёх — выберет модель')}</div>` : '<div class="lf-hint">В календаре на три недели вперёд пусто — события туда кладёт Летописец и ты (Мир → Календарь).</div>'}
         <div class="lf-pu-sub">…своя</div>
         <div class="lf-cue-own"><input type="text" data-in="pu-ord-own" placeholder="что должно случиться: Сэм зовёт на рыбалку…"><button class="lf-btn" data-act="pu-ord-own">${icon('plus')}</button></div>
         ${shopHtml()}`;
 }
-/** 0.98: ряды параметров заказа. o — параметры, act — действие, idAttr — для заказа из списка. */
-function ooRows(o, act, idAttr = '') {
+
+// ───────────── 0.99: параметры заказа — вкладки, крутилки, персонажи ─────────────
+
+/** Ряд одного параметра. ida — « data-id=…» у заказа из списка. */
+const ooRow = (o, k, ida) => {
+    const r = OO.find(x => x[0] === k);
+    return r ? `<div class="lf-pu-oo"><small>${esc(r[1])}</small><div class="lf-chips wrap sm">${r[2].map(([v, l]) => chipBtn('pu-oo', esc(l), String(o?.[k] || '') === v, ` data-k="${k}" data-v="${esc(v)}"${ida}`)).join('')}</div></div>` : '';
+};
+/** Крутилка: кольцо с уровнем, тап — сильнее, после «сильно» — 🎲, потом снять. */
+function knob(o, [k, e, n], ida) {
+    const l = Number(o?.d?.[k]) || 0;
+    return `<button class="lf-pu-knob l${l}" data-act="pu-oo-d" data-k="${k}"${ida}><span class="lf-pu-ring"><i>${e}</i></span><b>${esc(n)}</b><small>${l === 4 ? '🎲 кубик' : LVL[l] || '—'}</small></button>`;
+}
+/** «С кем»: любой, она, кто в сцене, все — и «＋ из Связей» (люди этой эпохи). */
+function whoRow(o, ida, sheet) {
     const me = userName();
-    const who = [['', 'любой'], ['user', `${A.shortName?.(me) || me}`], ...cast().slice(0, 6).map(n => [n, A.shortName?.(n) || n]), ['all', 'все']];
-    const row = (k, label, list) => `<div class="lf-pu-oo"><small>${esc(label)}</small><div class="lf-chips wrap sm">${list.map(([v, l]) => chipBtn(act, esc(l), String(o?.[k] || '') === v, ` data-k="${k}" data-v="${esc(v)}"${idAttr}`)).join('')}</div></div>`;
-    return row('who', 'с кем', who) + OO.map(([k, label, list]) => row(k, label, list.map(x => [x[0], x[1]]))).join('');
+    const c = cast().slice(0, 6);
+    const cur = String(o?.who || '');
+    const list = [['', 'любой'], ['user', A.shortName?.(me) || me], ...c.map(n => [n, A.shortName?.(n) || n])];
+    if (cur && !['user', 'all'].includes(cur) && !c.some(n => A.sameName(n, cur))) list.push([cur, A.shortName?.(cur) || cur]);
+    list.push(['all', 'все']);
+    const more = sheet ? shopUi.smore : shopUi.more;
+    let ppl = [];
+    try { ppl = (A.peopleList?.() || []).map(x => (typeof x === 'string' ? x : x?.name)).filter(n => n && !A.sameName(n, me) && !list.some(([v]) => A.sameName(v, n))).slice(0, 40); } catch { /* */ }
+    return `<div class="lf-pu-oo"><small>с кем</small><div class="lf-chips wrap sm">${list.map(([v, l]) => chipBtn('pu-oo', esc(l), cur === v, ` data-k="who" data-v="${esc(v)}"${ida}`)).join('')}${ppl.length ? chipBtn('pu-oo-more', more ? '− Связи' : '＋ из Связей', !!more, ida) : ''}</div>
+        ${more && ppl.length ? `<div class="lf-chips wrap sm lf-pu-ppl">${ppl.map(n => chipBtn('pu-oo', esc(A.shortName?.(n) || n), false, ` data-k="who" data-v="${esc(n)}"${ida}`)).join('')}</div>` : ''}</div>`;
+}
+/** Поведение по группам: тап — слегка → заметно → сильно → 🎲 → снять. */
+function behPick(map, act, who, ida = '') {
+    return BEH_G.map(([g, gl]) => `<div class="lf-pu-bg"><small>${esc(gl)}</small><div class="lf-chips wrap sm">${BEH.filter(b => b[3] === g).map(([id, l]) => { const v = map?.[id] || 0; return chipBtn(act, `${esc(l)}${v ? ` <i class="lf-pu-lv">${lvlMark(v)}</i>` : ''}`, !!v, ` data-who="${esc(who)}" data-v="${id}"${ida}`); }).join('')}</div></div>`).join('');
+}
+/** Персонаж строкой: имя, что задано; раскрыт — роль (у заказа) и поведение. */
+function pcRow(w, map, role, open, ida, acts) {
+    const sum = [role ? ROLES.find(r => r[0] === role)?.[1] : '', ...Object.entries(map || {}).filter(([, l]) => l > 0).map(([id, l]) => `${BEH.find(b => b[0] === id)?.[1] || id} ${lvlMark(l)}`)].filter(Boolean).join(' · ');
+    return `<div class="lf-pu-pc${open ? ' open' : ''}"><button class="lf-pu-pc-h" data-act="${acts.pc}" data-who="${esc(w)}"${ida}><b>${esc(A.shortName?.(w) || w)}</b><small>${esc(sum || 'как обычно')}</small><i>${open ? '▾' : '▸'}</i></button>
+        ${open ? `${acts.r ? `<div class="lf-chips wrap sm">${ROLES.map(([k, l]) => chipBtn(acts.r, esc(l), role === k, ` data-who="${esc(w)}" data-v="${k}"${ida}`)).join('')}</div>` : ''}${behPick(map, acts.b, w, ida)}` : ''}</div>`;
+}
+/** Кого можно настроить в заказе: кто в сцене, «с кем» и те, у кого уже что-то задано. */
+function castFor(o) {
+    const out = [];
+    const add = (n) => { if (n && !['user', 'all'].includes(n) && !out.some(x => A.sameName(x, n))) out.push(n); };
+    cast().forEach(add);
+    add(String(o?.who || ''));
+    for (const n of [...Object.keys(o?.role || {}), ...Object.keys(o?.beh || {})]) add(n);
+    return out.slice(0, 8);
+}
+/** Параметры заказа: наборы, «наугад», вкладки. id — заказ из списка ('' — для новых заказов). */
+function ooBox(o, id = '') {
+    const sheet = !!id;
+    const ida = id ? ` data-id="${esc(id)}"` : '';
+    const t0 = sheet ? shopUi.stab : shopUi.tab;
+    const tab = OG.some(g => g[0] === t0) ? t0 : 'tone';
+    const sets = `<div class="lf-chips sm lf-pu-osets">${chipBtn('pu-oo-rnd', '🎲 наугад', false, ida)}${[...OSETS, ...cfg().osets].map(x => chipBtn('pu-oo-set', esc(x.n), false, ` data-v="${esc(x.id)}"${ida}`)).join('')}</div>`;
+    const tabs = `<div class="lf-seg sm lf-pu-ootabs">${OG.map(([k, e, l]) => { const n = ooCount(o, k); return `<button class="${tab === k ? 'on' : ''}" data-act="pu-oo-tab" data-v="${k}"${ida}><span>${e}</span>${esc(l)}${n ? `<i>${n}</i>` : ''}</button>`; }).join('')}</div>`;
+    const rows = (ks) => ks.map(k => ooRow(o, k, ida)).join('');
+    let body = '';
+    if (tab === 'tone') body = `<div class="lf-pu-knobs">${DIALS.map(d => knob(o, d, ida)).join('')}</div><div class="lf-hint">Тап — крутить: слегка → заметно → сильно → 🎲 кубик → снять.</div>${rows(['lens', 'heat'])}`;
+    else if (tab === 'who') {
+        const names = castFor(o);
+        const open = sheet ? shopUi.spc : shopUi.pc;
+        body = `${whoRow(o, ida, sheet)}${rows(['init', 'eyes'])}${names.length ? `<div class="lf-pu-oo"><small>персонажи — каждый по отдельности</small>${names.map(w => pcRow(w, o?.beh?.[w], o?.role?.[w], open === w, ida, { pc: 'pu-oo-pc', r: 'pu-oo-r', b: 'pu-oo-b' })).join('')}</div>` : ''}`;
+    } else if (tab === 'wh') body = rows(['where', 'when', 'tod', 'wx']);
+    else if (tab === 'how') body = rows(['size', 'pace', 'focus']);
+    else body = `${rows(['twist', 'odds', 'end', 'mark'])}<div class="lf-hint">Исход — главного в сцене: затеи, попытки, риска. 🎲 — бросок d20 в момент ответа (как «Бросок d20» ниже); беременность и жизнь главных героев исход не решает.</div>`;
+    return `<div class="lf-pu-oog">${sets}${tabs}<div class="lf-pu-ootab">${body}</div></div>`;
 }
 /** 0.90: магазин сцен — разделы, в разделе — завязки (под эпоху). 0.98: 16 разделов, «🎲 из всего магазина». */
 function shopHtml() {
@@ -666,24 +775,53 @@ function shopHtml() {
         ${sec ? `<div class="lf-pu-shop">${sec.items.map((x, n) => `<button class="lf-pu-shopit" data-act="pu-shop-go" data-v="${sec.id}" data-n="${n}"><b>${esc(x.title)}</b><small>${esc(shopText(x, e40))}</small></button>`).join('')}
             <button class="lf-chip" data-act="pu-shop-go" data-v="${sec.id}" data-n="-1">🎲 любую из раздела</button></div>` : ''}`;
 }
-/** 0.98: лист заказа — что, параметры, уточнение, порядок. */
-function orderSheet(id) {
+/** 0.98: лист заказа — что, параметры, уточнение, порядок. 0.99: keep — обновить на месте, не сбрасывая прокрутку. */
+function orderSheet(id, keep = false) {
     const p = M();
     const o = p.orders.find(x => x.id === id);
     if (!o) { A.closeSheet?.(); return; }
     const hid = o.hid && o.at == null;
+    const ohid = o.ohid && o.at == null;
     const k = p.orders.indexOf(o);
+    const ida = ` data-id="${esc(o.id)}"`;
     const what = o.kind === 'shop' || o.kind === 'own'
         ? `<div class="lf-field"><label>Что должно случиться</label><textarea data-in="pu-ord-body" rows="3">${esc(o.body)}</textarea></div>`
         : `<div class="lf-hint">${esc(o.kind === 'ext' ? String(o.text || '').replace(/^\[|\]$/g, '') : o.body)}</div>`;
-    A.openSheet(`🎬 ${hid ? '🙈 сюрприз' : esc(A.cut(o.title || 'Заказ', 60))}`, `<div class="lf-pu-sheet">
+    const got = orderSeen(o) ? orderGot(o) : '';
+    const title = `🎬 ${hid ? '🙈 сюрприз' : esc(A.cut(o.title || 'Заказ', 60))}`;
+    const html = `<div class="lf-pu-sheet">
         <div class="lf-hint">${o.at != null ? `Сыграно в #${o.at} — на свайпе этого ответа повторится, после твоего поста уйдёт.` : 'В следующем ответе (или в свою очередь).'}</div>
-        ${hid ? `<div class="lf-hint">Что выпало — узнаешь в ответе.</div><button class="lf-chip" data-act="pu-ord-peek" data-id="${esc(o.id)}">👁 подсмотреть</button>` : what}
+        ${hid ? `<div class="lf-hint">Что выпало — узнаешь в ответе.</div><button class="lf-chip" data-act="pu-ord-peek"${ida}>👁 подсмотреть</button>` : what}
         <div class="lf-field"><label>Уточнение</label><input type="text" data-in="pu-ord-note" value="${esc(o.note || '')}" placeholder="пусть начнёт Баки; без драки; в машине…"></div>
-        ${ooRows(o.o, 'pu-ord-o', ` data-id="${esc(o.id)}"`)}
-        <button class="lf-btn primary full" data-act="pu-ord-save" data-id="${esc(o.id)}">${icon('check')} Готово</button>
-        <div class="lf-pu-row">${k > 0 ? `<button class="lf-chip" data-act="pu-ord-up" data-id="${esc(o.id)}">↑ раньше</button>` : ''}<button class="lf-chip" data-act="pu-ord-x" data-id="${esc(o.id)}">× убрать</button></div>
-    </div>`);
+        ${ohid ? `<div class="lf-pu-armed">🎲 Параметры выпали наугад — сюрприз до ответа <button class="lf-chip" data-act="pu-ord-peek"${ida}>👁 подсмотреть</button></div>` : ooBox(o.o, o.id)}
+        ${got ? `<div class="lf-pu-armed">${esc(got)} <button class="lf-chip" data-act="pu-ord-reroll"${ida}>🎲 перебросить</button></div>` : ''}
+        <button class="lf-btn primary full" data-act="pu-ord-save"${ida}>${icon('check')} Готово</button>
+        <div class="lf-pu-row">${k > 0 ? `<button class="lf-chip" data-act="pu-ord-up"${ida}>↑ раньше</button>` : ''}${ohid ? '' : `<button class="lf-chip" data-act="pu-oo-zero"${ida}>всё — как пойдёт</button>`}<button class="lf-chip" data-act="pu-ord-x"${ida}>× убрать</button></div>
+    </div>`;
+    if (keep && sheetSwap(title, html)) return;
+    A.openSheet(title, html);
+}
+/** Переписать открытый лист на месте: прокрутка остаётся, где была. */
+function sheetSwap(title, html) {
+    try {
+        const host = document.querySelector('#lf-app .lf-sheet-host.on');
+        const body = host?.querySelector('.lf-sheet-body');
+        if (!body) return false;
+        const top = body.scrollTop;
+        body.innerHTML = html;
+        body.scrollTop = top;
+        const t = host.querySelector('.lf-sheet-title');
+        if (t) t.innerHTML = title;
+        return true;
+    } catch { return false; }
+}
+/** Набранное в листе (что и уточнение) — сначала в заказ. */
+function sheetGrab(o, el) {
+    const sh = el?.closest?.('.lf-sheet');
+    const body = sh?.querySelector('[data-in="pu-ord-body"]');
+    const note = sh?.querySelector('[data-in="pu-ord-note"]');
+    if (body && body.value.trim()) o.body = body.value.trim();
+    if (note) o.note = note.value.trim().slice(0, 300);
 }
 function leadBlock() {
     const a = arcPultInfo();
@@ -702,9 +840,10 @@ function behBlock() {
     const c = cast();
     if (!c.length) return '';
     const b = M().beh;
-    return `<section class="lf-pu-sec">${head('Поведение на сцену', 'тап — сильнее, 4-й — снять', 'beh')}
-        ${c.map(w => `<div class="lf-pu-beh"><b>${esc(A.shortName?.(w) || w)}</b><div class="lf-chips wrap sm">${BEH.map(([id, l]) => { const v = b[w]?.[id] || 0; return `<button class="lf-chip${v ? ' on' : ''}" data-act="pu-beh" data-who="${esc(w)}" data-v="${id}">${esc(l)}${v ? ` · ${LVL[v]}` : ''}</button>`; }).join('')}</div></div>`).join('')}
-        <div class="lf-hint">Тропы пары — в карточке персонажа (Связи → Общее); правила мира — Мир → Правила.</div>
+    const open = shopUi.gpc ?? (c.length === 1 ? c[0] : '');
+    return `<section class="lf-pu-sec">${head('Поведение на сцену', 'слегка → заметно → сильно → 🎲 → снять', 'beh')}
+        ${c.map(w => pcRow(w, b[w], '', open === w, '', { pc: 'pu-beh-pc', r: '', b: 'pu-beh' })).join('')}
+        <div class="lf-hint">🎲 — силу решает кубик, заново к каждому ответу (свайп — та же). Тропы пары — в карточке персонажа (Связи → Общее); правила мира — Мир → Правила.</div>
     </section>`;
 }
 function rollBlock() {
@@ -814,8 +953,80 @@ function toneInfoSheet() {
 
 // ───────────── клики ─────────────
 
+/** 0.99: параметры — для новых заказов (без data-id) или заказа из списка (data-id: лист обновится на месте). */
+const OO_ACTS = new Set(['pu-oo', 'pu-ord-o', 'pu-oo-d', 'pu-oo-b', 'pu-oo-r', 'pu-oo-set', 'pu-oo-rnd', 'pu-oo-zero', 'pu-oo-tab', 'pu-oo-pc', 'pu-oo-more']);
+function ooClick(act, el) {
+    const p = M();
+    const ds = el?.dataset || {};
+    const id = ds.id || '';
+    const ord = id ? p.orders.find(x => x.id === id) : null;
+    if (id && !ord) return true;
+    if (ord) sheetGrab(ord, el);
+    const o = ord ? ord.o : p.oo;
+    const sheet = !!ord;
+    const v = ds.v ?? '';
+    const w = ds.who || '';
+    const fresh = () => { if (ord) { delete ord.roll; delete ord.dr; } };
+    let ui = false;
+    switch (act) {
+        case 'pu-oo': case 'pu-ord-o': {
+            const k = ds.k;
+            if (k !== 'who' && !ooValid(k, v)) return true;
+            if (v) o[k] = v; else delete o[k];
+            if (k === 'who') { if (sheet) shopUi.smore = false; else shopUi.more = false; }
+            if (k === 'odds' && ord) delete ord.roll;
+            break;
+        }
+        case 'pu-oo-d': {
+            if (!DIALS.some(x => x[0] === ds.k)) return true;
+            if (!o.d || typeof o.d !== 'object') o.d = {};
+            const nv = lvlNext(o.d[ds.k]);
+            if (nv) o.d[ds.k] = nv; else delete o.d[ds.k];
+            if (!Object.keys(o.d).length) delete o.d;
+            if (ord?.dr) delete ord.dr[ds.k];
+            break;
+        }
+        case 'pu-oo-b': {
+            if (!w || !BEH.some(b => b[0] === v)) return true;
+            if (!o.beh || typeof o.beh !== 'object') o.beh = {};
+            const m = o.beh[w] || (o.beh[w] = {});
+            const nv = lvlNext(m[v]);
+            if (nv) m[v] = nv; else delete m[v];
+            if (!Object.keys(m).length) delete o.beh[w];
+            if (!Object.keys(o.beh).length) delete o.beh;
+            if (ord?.dr) delete ord.dr[`b:${w}:${v}`];
+            break;
+        }
+        case 'pu-oo-r': {
+            if (!w || !ROLES.some(r => r[0] === v)) return true;
+            if (!o.role || typeof o.role !== 'object') o.role = {};
+            if (o.role[w] === v) delete o.role[w]; else o.role[w] = v;
+            if (!Object.keys(o.role).length) delete o.role;
+            break;
+        }
+        case 'pu-oo-set': {
+            const x = OSETS.find(z => z.id === v) || cfg().osets.find(z => z.id === v);
+            if (!x) return true;
+            ooApply(o, x.o);
+            fresh();
+            A.toast?.('info', `Набор «${esc(x.n)}»${sheet ? '' : ' — для новых заказов'}`, '🎬 Заказ сцен', { timeOut: 1500 });
+            break;
+        }
+        case 'pu-oo-rnd': ooApply(o, ooRandom()); fresh(); break;
+        case 'pu-oo-zero': for (const k of Object.keys(o)) if (k !== 'hid' && k !== 'rnd') delete o[k]; fresh(); break;
+        case 'pu-oo-tab': if (sheet) shopUi.stab = v; else shopUi.tab = v; ui = true; break;
+        case 'pu-oo-pc': if (sheet) shopUi.spc = shopUi.spc === w ? '' : w; else shopUi.pc = shopUi.pc === w ? '' : w; ui = true; break;
+        case 'pu-oo-more': if (sheet) shopUi.smore = !shopUi.smore; else shopUi.more = !shopUi.more; ui = true; break;
+    }
+    if (!ui || ord) save();
+    if (ord) orderSheet(ord.id, true);
+    A.render();
+    return true;
+}
+
 export async function pultClick(act, el) {
     if (!act.startsWith('pu-')) return false;
+    if (OO_ACTS.has(act)) return ooClick(act, el);
     const p = M();
     const v = el?.dataset?.v ?? '';
     const n = Number(el?.dataset?.n);
@@ -879,9 +1090,21 @@ export async function pultClick(act, el) {
         case 'pu-omode': p.omode = v === 'queue' ? 'queue' : 'all'; return done();
         case 'pu-oseq': p.oseq = !p.oseq; return done();
         case 'pu-oo-open': shopUi.opts = !shopUi.opts; A.render(); return true;
-        case 'pu-oo': { const k = el.dataset.k; if (k === 'who' || OO.some(x => x[0] === k)) { if (v) p.oo[k] = v; else delete p.oo[k]; } return done(); }
         case 'pu-oo-hid': p.oo.hid = !p.oo.hid; return done();
-        case 'pu-oo-zero': p.oo = { hid: !!p.oo.hid }; return done();
+        case 'pu-oo-auto': p.oo.rnd = !p.oo.rnd; return done();
+        case 'pu-oo-save': {
+            const name = val('pu-oo-name');
+            if (!name) { A.toast?.('warning', 'Назови набор', '🎬 Заказ сцен'); return true; }
+            const o = ooPlain(p.oo);
+            if (!Object.keys(o).length) { A.toast?.('info', 'Набор пуст — сначала покрути параметры', '🎬 Заказ сцен', { timeOut: 2200 }); return true; }
+            cfg().osets.push({ id: `s${Date.now().toString(36)}`, n: `★ ${name.slice(0, 30)}`, o });
+            if (cfg().osets.length > 16) cfg().osets.shift();
+            A.saveSettings();
+            A.toast?.('success', `Набор «${esc(name.slice(0, 30))}» — в наборах`, '🎬 Заказ сцен', { timeOut: 1800 });
+            A.render();
+            return true;
+        }
+        case 'pu-oo-setx': cfg().osets = cfg().osets.filter(x => x.id !== v); A.saveSettings(); A.render(); return true;
         case 'pu-ord-own': {
             const t = val('pu-ord-own');
             if (!t) { A.toast?.('info', 'Напиши, что должно случиться', '🎬 Заказ сцен', { timeOut: 2000 }); return true; }
@@ -889,21 +1112,16 @@ export async function pultClick(act, el) {
             A.toast?.('info', 'Своя сцена — в следующем ответе', '🎬 Заказ сцен', { timeOut: 2400 });
             return done();
         }
-        case 'pu-ord-ed': orderSheet(el.dataset.id); return true;
-        case 'pu-ord-o': case 'pu-ord-save': case 'pu-ord-peek': case 'pu-ord-up': {
+        case 'pu-ord-ed': shopUi.spc = ''; shopUi.smore = false; orderSheet(el.dataset.id); return true;
+        case 'pu-ord-save': case 'pu-ord-peek': case 'pu-ord-up': case 'pu-ord-reroll': {
             const o = p.orders.find(x => x.id === el.dataset.id);
             if (!o) return true;
-            // всё, что уже набрано в листе, — сначала в заказ
-            const sh = el.closest?.('.lf-sheet');
-            const body = sh?.querySelector('[data-in="pu-ord-body"]');
-            const note = sh?.querySelector('[data-in="pu-ord-note"]');
-            if (body && body.value.trim()) o.body = body.value.trim();
-            if (note) o.note = note.value.trim().slice(0, 300);
-            if (act === 'pu-ord-o') { const k = el.dataset.k; if (k === 'who' || OO.some(x => x[0] === k)) { if (v) o.o[k] = v; else delete o.o[k]; } }
-            if (act === 'pu-ord-peek') o.hid = false;
+            sheetGrab(o, el);   // всё, что уже набрано в листе, — сначала в заказ
+            if (act === 'pu-ord-peek') { o.hid = false; o.ohid = false; }
             if (act === 'pu-ord-up') { const i = p.orders.indexOf(o); if (i > 0) { p.orders.splice(i, 1); p.orders.splice(i - 1, 0, o); } }
+            if (act === 'pu-ord-reroll') { delete o.roll; delete o.dr; A.toast?.('info', 'Кубик бросится заново — на свайпе этого ответа', '🎲 Заказ сцен', { timeOut: 2400 }); }
             save();
-            if (act === 'pu-ord-save') { A.closeSheet?.(); A.render(); } else { orderSheet(o.id); A.render(); }
+            if (act === 'pu-ord-save') { A.closeSheet?.(); A.render(); } else { orderSheet(o.id, true); A.render(); }
             return true;
         }
         case 'pu-shop': shopUi.sec = shopUi.sec === v ? '' : v; A.render(); return true;
@@ -931,12 +1149,15 @@ export async function pultClick(act, el) {
         case 'pu-arc-sx': arcPultSet('sub-del', v); A.render(); return true;
         case 'pu-beh': {
             const who = el.dataset.who;
+            if (!who || !BEH.some(b => b[0] === v)) return true;
             p.beh[who] = p.beh[who] || {};
-            const nv = ((p.beh[who][v] || 0) + 1) % 4;
+            const nv = lvlNext(p.beh[who][v]);   // 0.99: … → сильно → 🎲 → снять
             if (nv) p.beh[who][v] = nv; else delete p.beh[who][v];
             if (!Object.keys(p.beh[who]).length) delete p.beh[who];
+            if (p.behR?.m) delete p.behR.m[`${who}|${v}`];
             return done();
         }
+        case 'pu-beh-pc': { const who = el.dataset.who; const c = cast(); const cur = shopUi.gpc ?? (c.length === 1 ? c[0] : ''); shopUi.gpc = cur === who ? '' : who; A.render(); return true; }
         case 'pu-roll': {
             const what = val('pu-roll-what');
             if (!what) { A.toast('warning', 'Напиши, что пробуешь', '🎲 d20'); return true; }

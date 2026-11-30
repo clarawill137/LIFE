@@ -5346,6 +5346,44 @@ body.lf-pal-paper #lf-wx { --lf-moon-lit: #f6f3ea; --lf-moon-dark: #5a6075; }
 .lf-pu-oo { display: flex; flex-direction: column; gap: 3px; }
 .lf-pu-oo > small { color: var(--lf-dim); font-size: 11.5px; letter-spacing: .02em; }
 .lf-pu-oo .lf-chips { margin: 0; }
+/* 0.99: параметры заказа — вкладки, крутилки, персонажи, наборы */
+.lf-pu-oog { display: flex; flex-direction: column; gap: 6px; }
+.lf-pu-oog .lf-chips.lf-pu-osets { margin: 0; padding-bottom: 2px; }
+.lf-pu-oog .lf-seg.lf-pu-ootabs { margin: 0; }
+.lf-pu-oog .lf-seg.lf-pu-ootabs button { flex-direction: column; gap: 1px; padding: 6px 2px 5px; font-size: 11.5px; line-height: 1.15; letter-spacing: 0; }
+.lf-pu-oog .lf-seg.lf-pu-ootabs button span { font-size: 16px; line-height: 1.1; }
+.lf-pu-oog .lf-seg.lf-pu-ootabs button i { position: absolute; top: 3px; right: 4px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px; display: grid; place-items: center; font-style: normal; font-size: 10px; background: var(--lf-rose); color: #fff; }
+.lf-pu-ootab { display: flex; flex-direction: column; gap: 6px; padding-top: 2px; }
+.lf-pu-ootab > .lf-hint { margin: 0; }
+.lf-pu-knobs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 4px; padding: 6px 0 2px; }
+.lf-pu-knob { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; padding: 0; border: 0; background: none; color: var(--lf-text2); font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.lf-pu-ring { --p: 0; width: 50px; height: 50px; border-radius: 50%; display: grid; place-items: center; transition: transform .25s var(--lf-ease, ease);
+    background: conic-gradient(from 225deg, var(--lf-rose) 0 calc(var(--p) * 2.7deg), rgba(var(--lf-line-rgb, 255, 255, 255), .16) 0 270deg, transparent 0); }
+.lf-pu-ring i { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 19px; line-height: 1; background: var(--lf-card); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .07), 0 2px 7px rgba(0, 0, 0, .28); }
+.lf-pu-knob.l1 .lf-pu-ring { --p: 33.4; }
+.lf-pu-knob.l2 .lf-pu-ring { --p: 66.7; }
+.lf-pu-knob.l3 .lf-pu-ring { --p: 100; }
+.lf-pu-knob.l4 .lf-pu-ring { background: conic-gradient(from 225deg, #f2a7c3, #f2c879 90deg, #7fa4d8 180deg, #b38be0 270deg, transparent 0); }
+.lf-pu-knob.l0 .lf-pu-ring i { opacity: .5; filter: grayscale(.7); }
+.lf-pu-knob:active .lf-pu-ring { transform: rotate(28deg) scale(.94); }
+.lf-pu-knob b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; font-weight: 500; color: var(--lf-text); line-height: 1.15; }
+.lf-pu-knob small { font-size: 10.5px; line-height: 1; color: var(--lf-dim); }
+.lf-pu-knob:not(.l0) small { color: var(--lf-rose2); }
+.lf-pu-pc { border: 1px solid var(--lf-line); border-radius: 12px; background: rgba(var(--lf-rose-rgb), .04); margin-top: 4px; }
+.lf-pu-pc-h { width: 100%; display: flex; align-items: baseline; gap: 8px; padding: 8px 10px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.lf-pu-pc-h b { flex: none; font-size: 13.5px; color: var(--lf-text); }
+.lf-pu-pc-h small { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--lf-dim); }
+.lf-pu-pc-h i { font-style: normal; color: var(--lf-dim); }
+.lf-pu-pc.open { padding-bottom: 8px; }
+.lf-pu-pc > .lf-chips, .lf-pu-pc > .lf-pu-bg { padding: 0 10px; }
+.lf-pu-pc > .lf-chips { margin: 0 0 4px; }
+.lf-pu-bg { display: flex; flex-direction: column; gap: 1px; margin-top: 3px; }
+.lf-pu-bg > small { font-size: 11px; color: var(--lf-dim); }
+.lf-pu-bg .lf-chips { margin: 0; }
+.lf-pu-lv { font-style: normal; font-size: 9px; letter-spacing: -.5px; opacity: .9; margin-left: 2px; }
+.lf-pu-sec > .lf-pu-pc { margin-top: 0; }
+.lf-chip[data-wide] { flex: 0 1 auto; max-width: 100%; white-space: normal; text-align: left; line-height: 1.3; border-radius: 14px; }
+.lf-pu-ppl { margin-top: 4px !important; padding: 6px 8px; border-radius: 10px; background: rgba(var(--lf-rose-rgb), .05); }
 .lf-pol-diary { margin-top: 7px; padding-top: 6px; border-top: 1px dashed rgba(91, 79, 73, .28); font-family: 'Caveat', 'Bradley Hand', 'Segoe Script', cursive; font-size: 16px; line-height: 1.2; color: #3b3330; }
 .lf-pol-diary small { display: block; margin-top: 3px; text-align: right; font-size: 14px; color: #6b5f59; }
 .lf-bag { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 8px 0; padding: 8px 11px; border-radius: 12px; background: rgba(231, 199, 122, .1); border: 1px solid rgba(231, 199, 122, .28); font-size: 13px; }
