@@ -12,7 +12,8 @@
 //  • Тон — восемь ползунков (modes.js: режимы = ползунки на 70+), напряжение — цель/вид/«спокойно» поверх Драмы,
 //    твисты «с кем», «Заказать сцену» из календаря, «куда ведём» (Сюжетка: темп, бит не раньше N, подзадачи,
 //    бит-сюрприз), поведение персонажей, бросок d20, указания на 1/3/5 ходов, ИИ-мастер с замками, пресеты и
-//    пресет эпохи по умолчанию. Пресет таверны не трогаем: строка стиля в ЗАМЕТКИ — только тумблером (выкл).
+//    пресет эпохи по умолчанию. 0.98: заказов сцен — до четырёх на ответ (все сразу или очередью), у каждого
+//    параметры (с кем, где, когда, объём, накал, оттенок, кто начинает, уточнение), своя сцена, магазин — 16 разделов. Пресет таверны не трогаем: строка стиля в ЗАМЕТКИ — только тумблером (выкл).
 // Блок уходит модели в самый конец промпта (ключ режимов, глубина 0), первым в нём; порядок: стиль → жанр → тон → разовое.
 
 import { STYLES, GROUPS, BASE, BASE_RULES, styleById } from './pult-styles.js';
@@ -26,7 +27,7 @@ import { twistsHtml } from './twists.js';
 import { calSoon } from './cal.js';
 import { goldList } from './taste.js';
 import { storyYear, eraOf } from './era.js';
-import { SHOP, shopText, shopOrder } from './pult-shop.js';
+import { SHOP, shopText, shopAll, OO, ooShort, ordersText } from './pult-shop.js';
 
 let A = null;
 export function initPult(api) { A = api; }
@@ -36,12 +37,13 @@ const icon = (n, c) => A.icon(n, c);
 const ctx = () => A.ctx();
 const userName = () => A.canonName?.(ctx().name1) || ctx().name1 || 'игрок';
 const U = () => A.shortName?.(userName()) || userName();
-const shopUi = { sec: '' };   // 0.90: открытый раздел магазина сцен (только на экране)
+const shopUi = { sec: '', opts: false };   // 0.90: открытый раздел магазина сцен; 0.98: открыты ли параметры заказа
 const is40 = () => { try { return eraOf(storyYear()) === '40s'; } catch { return false; } };
 const chat = () => A.chatArr();
 const plural = (n, a, b, c) => (A.plural ? A.plural(n, a, b, c) : c);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const MAX = 2;   // надстроек на сцене
+const MAX_ORD = 4;   // 0.98: заказов сцен, ещё не сыгранных
 
 export const BEH = [
     ['jealous', 'ревнует', 'ревность прорывается: взгляд, колкость, собственнический жест'],
@@ -99,8 +101,14 @@ function M() {
     if (!Array.isArray(p.styles)) p.styles = [];
     for (const k of ['lock', 'sent', 'marks', 'gold', 'beh']) if (!p[k] || typeof p[k] !== 'object' || Array.isArray(p[k])) p[k] = {};
     if (!Array.isArray(p.temp)) p.temp = [];
+    // 0.98: заказы сцен — списком (до 0.98 был один p.order)
+    if (!Array.isArray(p.orders)) p.orders = [];
+    if (p.order) { if (p.order.text) p.orders.push({ id: oid(), kind: 'ext', title: String(p.order.title || ''), text: String(p.order.text), at: p.order.at ?? null, o: {}, note: '' }); delete p.order; }
+    for (const o of p.orders) { if (!o.o || typeof o.o !== 'object') o.o = {}; if (!o.id) o.id = oid(); }
+    if (!p.oo || typeof p.oo !== 'object') p.oo = {};
     return p;
 }
+const oid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const save = () => { A.saveMeta(); A.updatePrompt(); };
 
 // ───────────── кто, когда ─────────────
@@ -318,12 +326,12 @@ export function pultPrompt(type, consume = false) {
 }
 
 /** Разовое: бросок d20, заказ сцены, «✎ в стиле». Идёт после тона. */
-export function pultOnce(type, consume = false) {
+export function pultOnce(type, consume = false, mask = false) {
     if (!pultOn() || !A?.hasChat?.() || type === 'quiet' || type === 'impersonate' || type === 'continue') return '';
     const p = M();
     const t = targetOf(type);
     const out = [];
-    for (const k of ['roll', 'order']) {
+    for (const k of ['roll']) {
         const x = p[k];
         if (!x) continue;
         // сыграно в ответе x.at: свайп/реген того же ответа — повторить; после нового поста игрока — снять
@@ -332,6 +340,12 @@ export function pultOnce(type, consume = false) {
         if (consume && x.at == null) { x.at = t; A.saveMeta(); }
         if (k === 'roll') { const o = OUT[x.out]; out.push(`[Бросок d20 — заказала ${U()}: ${U()} пробует «${x.what}». Сложность ${x.dc} (${dcWord(x.dc)}), выпало ${x.r} — ${o[0]}: ${o[1]}. Сыграй ровно этот исход в этом ответе: что именно и как — реши из сцены, результат не меняй, за ${U()} не решай и не говори.]`); }
         else out.push(x.text);
+    }
+    // 0.98: заказы сцен — все сразу или очередью; mask — для «Что уйдёт модели», сюрпризы не показывать
+    const ord = ordersFor(t, consume);
+    if (ord.length) {
+        const shown = mask ? ord.map(o => (o.hid && o.at == null ? { ...o, kind: 'shop', title: '🙈 сюрприз', body: 'что выпало — узнаешь в ответе', o: {}, note: '' } : o)) : ord;
+        out.push(ordersText(shown, U(), !!p.oseq && p.omode !== 'queue'));
     }
     const sx = p.strict;
     if (sx) {
@@ -345,10 +359,35 @@ export function pultOnce(type, consume = false) {
     return out.join('\n');
 }
 
-/** 0.96: заказ сцены от соседей (📞 звонок со страницы героя и из полосы над чатом). */
+/** 0.98: какие заказы идут в ответ t. Сыгранные (at) повторяются на свайпе этого ответа; после нового поста игрока —
+ *  снимаются. Очередь — по одному, первый несыгранный. consume — отметить at и снять отыгранное. */
+function ordersFor(t, consume) {
+    const p = M();
+    let changed = false;
+    const gone = (o) => o.at != null && t > o.at + 1;
+    if (consume && p.orders.some(gone)) { p.orders = p.orders.filter(o => !gone(o)); changed = true; }
+    const live = p.orders.filter(o => !gone(o));
+    const here = live.filter(o => o.at === t);
+    const list = p.omode === 'queue' ? (here.length ? here : live.filter(o => o.at == null).slice(0, 1)) : live.filter(o => o.at == null || o.at === t);
+    if (consume) for (const o of list) if (o.at == null) { o.at = t; changed = true; }
+    if (changed) A.saveMeta();
+    return list;
+}
+const pending = () => M().orders.filter(o => o.at == null);
+/** Добавить заказ; сверх MAX_ORD — нет (кроме соседей: звонок важнее). */
+function orderAdd(o, force = false) {
+    const p = M();
+    if (!force && pending().length >= MAX_ORD) { A.toast?.('info', `Больше ${MAX_ORD} заказов на ответ не беру — убери один или включи «очередью»`, '🎬 Заказ сцен', { timeOut: 3200 }); return null; }
+    const { hid: _h, ...params } = o.o || {};
+    const x = { id: oid(), kind: o.kind || 'shop', title: String(o.title || ''), body: String(o.body || ''), text: o.text ? String(o.text) : undefined, at: null, o: params, note: String(o.note || ''), hid: !!o.hid };
+    p.orders.push(x);
+    return x;
+}
+
+/** 0.96: заказ сцены от соседей (📞 звонок со страницы героя и из полосы над чатом). 0.98 — в список заказов. */
 export function pultOrderSet(title, text) {
     if (!A?.hasChat?.() || !text) return false;
-    M().order = { title: String(title || ''), at: null, text: String(text) };
+    orderAdd({ kind: 'ext', title, text }, true);
     save();
     return true;
 }
@@ -495,6 +534,8 @@ function nowRow() {
     if (d) chips.push(`<span class="lf-pu-now">🔥 ${esc(d.pause ? 'спокойно' : d.level || 'накал')}${d.own ? ` → ${esc({ smolder: 'тлеет', burn: 'горит', blaze: 'пожар' }[d.want])}` : ''}</span>`);
     if (p.temp.length) chips.push(`<span class="lf-pu-now">⏳ ${p.temp.length} ${plural(p.temp.length, 'указание', 'указания', 'указаний')}</span>`);
     if (p.roll) chips.push(`<span class="lf-pu-now">🎲 ${p.roll.r} — ${esc(OUT[p.roll.out][0])}</span>`);
+    const po = pending().length;
+    if (po) chips.push(`<span class="lf-pu-now">🎬 ${po} ${plural(po, 'заказ', 'заказа', 'заказов')}${p.omode === 'queue' && po > 1 ? ' · очередью' : ''}</span>`);
     return `<div class="lf-pu-nowrow">${chips.join('')}</div>`;
 }
 function holdHtml() {
@@ -513,7 +554,7 @@ function holdHtml() {
 }
 function sentHtml() {
     let text = '';
-    try { text = [pultPrompt('normal'), modesPrompt('normal'), pultOnce('normal')].filter(Boolean).join('\n'); } catch (e) { text = String(e?.message || e); }
+    try { text = [pultPrompt('normal'), modesPrompt('normal'), pultOnce('normal', false, true)].filter(Boolean).join('\n'); } catch (e) { text = String(e?.message || e); }
     return `<details class="lf-pu-fold"><summary>Что уйдёт модели${text ? ` · ${Math.round(text.length / 4)} ток.` : ''}</summary>${text ? `<pre class="lf-pre lf-pu-pre">${esc(text)}</pre>` : '<div class="lf-empty small">Пульт пуст — модель пишет по основе пресета.</div>'}<div class="lf-hint">Всё, что Life шлёт модели, по блокам — Мир → ⚙ → Обслуживание → «Что уходит модели».</div></details>`;
 }
 
@@ -581,22 +622,68 @@ function heatBlock() {
     </section>`;
 }
 function orderHtml() {
+    const p = M();
     let soon = [];
     try { soon = calSoon(21).slice(0, 3); } catch { /* */ }
-    const o = M().order;
-    return `<div class="lf-pu-sub">Заказать сцену — из календаря</div>
-        ${o ? `<div class="lf-pu-armed">${/^\p{Extended_Pictographic}/u.test(o.title || '') ? '' : '📅 '}${esc(A.cut(o.title || '', 90))}${o.at != null ? ` · сыграно в #${o.at}` : ' · в следующем ответе'} <button class="lf-iconbtn sm" data-act="pu-order-x">${icon('x')}</button></div>` : ''}
+    const pend = pending();
+    const q = p.omode === 'queue';
+    const short = (n) => A.shortName?.(n) || n;
+    const rows = p.orders.map(o => {
+        const hid = o.hid && o.at == null;
+        const k = pend.indexOf(o);
+        const st = o.at != null ? `сыграно в #${o.at}` : q && k > 0 ? `в очереди · ${k + 1}-й` : 'в следующем ответе';
+        const sh = ooShort(o.o, short);
+        const ico = /^\p{Extended_Pictographic}/u.test(o.title || '') ? '' : o.kind === 'cal' || o.kind === 'cal3' ? '📅 ' : '';
+        return `<div class="lf-pu-ord${o.at != null ? ' done' : ''}"><button class="lf-pu-ord-t" data-act="pu-ord-ed" data-id="${esc(o.id)}"><b>${hid ? '🙈 сюрприз' : `${ico}${esc(A.cut(o.title || '', 80))}`}</b><small>${esc(st)}${sh ? ` · ${esc(sh)}` : ''}${o.note ? ' · ✎ уточнение' : ''}</small></button><button class="lf-iconbtn sm" data-act="pu-ord-x" data-id="${esc(o.id)}" title="убрать">${icon('x')}</button></div>`;
+    }).join('');
+    const mode = p.orders.length > 1 ? `<div class="lf-chips wrap sm">${chipBtn('pu-omode', 'все сразу', !q, ' data-v="all"')}${chipBtn('pu-omode', 'по одной в ответ', q, ' data-v="queue"')}${!q ? chipBtn('pu-oseq', 'по порядку', !!p.oseq) : ''}</div>` : '';
+    const dsh = ooShort(p.oo, short);
+    return `<div class="lf-pu-sub">Заказать сцены — до ${MAX_ORD} на ответ${pend.length ? ` · заказано ${pend.length}` : ''}</div>
+        ${rows ? `<div class="lf-pu-ords">${rows}</div>${mode}` : ''}
+        <div class="lf-chips wrap sm">${chipBtn('pu-oo-open', `⚙ параметры${dsh ? `: ${esc(dsh)}` : ' — как пойдёт'}${p.oo.hid ? ' · 🙈' : ''}`, shopUi.opts)}${p.orders.length ? chipBtn('pu-ord-clear', '× все заказы') : ''}</div>
+        ${shopUi.opts ? `<div class="lf-pu-oobox">${ooRows(p.oo, 'pu-oo')}
+            <div class="lf-chips wrap sm">${chipBtn('pu-oo-hid', '🙈 случайные — сюрпризом', !!p.oo.hid)}${dsh ? chipBtn('pu-oo-zero', 'всё — как пойдёт') : ''}</div>
+            <div class="lf-hint">Для новых заказов. У заказанного — тап по нему: свои параметры и уточнение.</div></div>` : ''}
+        <div class="lf-pu-sub">…из календаря</div>
         ${soon.length ? `<div class="lf-chips wrap sm">${soon.map((e, n) => chipBtn('pu-order', `📅 ${esc(A.cut(`${e.title}${e.d ? ` · ${e.d.slice(8, 10)}.${e.d.slice(5, 7)}` : ''}`, 40))}`, false, ` data-n="${n}"`)).join('')}${chipBtn('pu-order3', 'одно из трёх — выберет модель')}</div>` : '<div class="lf-hint">В календаре на три недели вперёд пусто — события туда кладёт Летописец и ты (Мир → Календарь).</div>'}
+        <div class="lf-pu-sub">…своя</div>
+        <div class="lf-cue-own"><input type="text" data-in="pu-ord-own" placeholder="что должно случиться: Сэм зовёт на рыбалку…"><button class="lf-btn" data-act="pu-ord-own">${icon('plus')}</button></div>
         ${shopHtml()}`;
 }
-/** 0.90: магазин сцен — разделы, в разделе — завязки (под эпоху). */
+/** 0.98: ряды параметров заказа. o — параметры, act — действие, idAttr — для заказа из списка. */
+function ooRows(o, act, idAttr = '') {
+    const me = userName();
+    const who = [['', 'любой'], ['user', `${A.shortName?.(me) || me}`], ...cast().slice(0, 6).map(n => [n, A.shortName?.(n) || n]), ['all', 'все']];
+    const row = (k, label, list) => `<div class="lf-pu-oo"><small>${esc(label)}</small><div class="lf-chips wrap sm">${list.map(([v, l]) => chipBtn(act, esc(l), String(o?.[k] || '') === v, ` data-k="${k}" data-v="${esc(v)}"${idAttr}`)).join('')}</div></div>`;
+    return row('who', 'с кем', who) + OO.map(([k, label, list]) => row(k, label, list.map(x => [x[0], x[1]]))).join('');
+}
+/** 0.90: магазин сцен — разделы, в разделе — завязки (под эпоху). 0.98: 16 разделов, «🎲 из всего магазина». */
 function shopHtml() {
     const sec = SHOP.find(x => x.id === shopUi.sec);
     const e40 = is40();
-    return `<div class="lf-pu-sub">…или из магазина сцен${e40 ? ' · 1940-е' : ''}</div>
-        <div class="lf-chips wrap sm">${SHOP.map(x => chipBtn('pu-shop', `${x.ico} ${x.name}`, x.id === shopUi.sec, ` data-v="${x.id}"`)).join('')}</div>
+    return `<div class="lf-pu-sub">…или из магазина сцен${e40 ? ' · 1940-е' : ''} <small>${shopAll().length}</small></div>
+        <div class="lf-chips wrap sm">${SHOP.map(x => chipBtn('pu-shop', `${x.ico} ${x.name}`, x.id === shopUi.sec, ` data-v="${x.id}"`)).join('')}${chipBtn('pu-shop-go', '🎲 из всего магазина', false, ' data-v="*" data-n="-1"')}</div>
         ${sec ? `<div class="lf-pu-shop">${sec.items.map((x, n) => `<button class="lf-pu-shopit" data-act="pu-shop-go" data-v="${sec.id}" data-n="${n}"><b>${esc(x.title)}</b><small>${esc(shopText(x, e40))}</small></button>`).join('')}
             <button class="lf-chip" data-act="pu-shop-go" data-v="${sec.id}" data-n="-1">🎲 любую из раздела</button></div>` : ''}`;
+}
+/** 0.98: лист заказа — что, параметры, уточнение, порядок. */
+function orderSheet(id) {
+    const p = M();
+    const o = p.orders.find(x => x.id === id);
+    if (!o) { A.closeSheet?.(); return; }
+    const hid = o.hid && o.at == null;
+    const k = p.orders.indexOf(o);
+    const what = o.kind === 'shop' || o.kind === 'own'
+        ? `<div class="lf-field"><label>Что должно случиться</label><textarea data-in="pu-ord-body" rows="3">${esc(o.body)}</textarea></div>`
+        : `<div class="lf-hint">${esc(o.kind === 'ext' ? String(o.text || '').replace(/^\[|\]$/g, '') : o.body)}</div>`;
+    A.openSheet(`🎬 ${hid ? '🙈 сюрприз' : esc(A.cut(o.title || 'Заказ', 60))}`, `<div class="lf-pu-sheet">
+        <div class="lf-hint">${o.at != null ? `Сыграно в #${o.at} — на свайпе этого ответа повторится, после твоего поста уйдёт.` : 'В следующем ответе (или в свою очередь).'}</div>
+        ${hid ? `<div class="lf-hint">Что выпало — узнаешь в ответе.</div><button class="lf-chip" data-act="pu-ord-peek" data-id="${esc(o.id)}">👁 подсмотреть</button>` : what}
+        <div class="lf-field"><label>Уточнение</label><input type="text" data-in="pu-ord-note" value="${esc(o.note || '')}" placeholder="пусть начнёт Баки; без драки; в машине…"></div>
+        ${ooRows(o.o, 'pu-ord-o', ` data-id="${esc(o.id)}"`)}
+        <button class="lf-btn primary full" data-act="pu-ord-save" data-id="${esc(o.id)}">${icon('check')} Готово</button>
+        <div class="lf-pu-row">${k > 0 ? `<button class="lf-chip" data-act="pu-ord-up" data-id="${esc(o.id)}">↑ раньше</button>` : ''}<button class="lf-chip" data-act="pu-ord-x" data-id="${esc(o.id)}">× убрать</button></div>
+    </div>`);
 }
 function leadBlock() {
     const a = arcPultInfo();
@@ -778,20 +865,61 @@ export async function pultClick(act, el) {
             try { soon = calSoon(21).slice(0, 3); } catch { /* */ }
             if (!soon.length) return true;
             const when = (e) => `${e.title}${e.d ? ` (${e.d.slice(8, 10)}.${e.d.slice(5, 7)}${e.time ? `, ${e.time}` : ''})` : ''}`;
-            if (act === 'pu-order') { const e = soon[n]; if (!e) return true; p.order = { title: e.title, at: null, text: `[Заказ сцены от ${U()}: в этом ответе сцена ведёт к событию из календаря — ${when(e)}. Сведи к нему естественно — завязкой, звонком, переходом; важное по дороге не перескакивай; за ${U()} не решай.]` }; }
-            else p.order = { title: 'одно из трёх ближайших', at: null, text: `[Заказ сцены от ${U()}: пусть в этом ответе начнёт складываться одно из ближайших событий календаря — ${soon.map((e, k) => `${k + 1}) ${when(e)}`).join('; ')}. Выбери то, что ближе по ходу сцены, и подведи к нему естественно; за ${U()} не решай.]` };
+            if (act === 'pu-order') { const e = soon[n]; if (!e) return true; orderAdd({ kind: 'cal', title: e.title, body: when(e), o: p.oo }); }
+            else orderAdd({ kind: 'cal3', title: 'одно из трёх ближайших', body: soon.map((e, k) => `${k + 1}) ${when(e)}`).join('; '), o: p.oo });
             return done();
         }
-        case 'pu-order-x': p.order = null; return done();
+        case 'pu-order-x': case 'pu-ord-x': {
+            const id = el?.dataset?.id;
+            p.orders = id ? p.orders.filter(o => o.id !== id) : [];
+            if (act === 'pu-ord-x' && el?.closest?.('.lf-sheet')) A.closeSheet?.();
+            return done();
+        }
+        case 'pu-ord-clear': p.orders = []; return done();
+        case 'pu-omode': p.omode = v === 'queue' ? 'queue' : 'all'; return done();
+        case 'pu-oseq': p.oseq = !p.oseq; return done();
+        case 'pu-oo-open': shopUi.opts = !shopUi.opts; A.render(); return true;
+        case 'pu-oo': { const k = el.dataset.k; if (k === 'who' || OO.some(x => x[0] === k)) { if (v) p.oo[k] = v; else delete p.oo[k]; } return done(); }
+        case 'pu-oo-hid': p.oo.hid = !p.oo.hid; return done();
+        case 'pu-oo-zero': p.oo = { hid: !!p.oo.hid }; return done();
+        case 'pu-ord-own': {
+            const t = val('pu-ord-own');
+            if (!t) { A.toast?.('info', 'Напиши, что должно случиться', '🎬 Заказ сцен', { timeOut: 2000 }); return true; }
+            if (!orderAdd({ kind: 'own', title: `✍ ${A.cut(t, 60)}`, body: t, o: p.oo })) return true;
+            A.toast?.('info', 'Своя сцена — в следующем ответе', '🎬 Заказ сцен', { timeOut: 2400 });
+            return done();
+        }
+        case 'pu-ord-ed': orderSheet(el.dataset.id); return true;
+        case 'pu-ord-o': case 'pu-ord-save': case 'pu-ord-peek': case 'pu-ord-up': {
+            const o = p.orders.find(x => x.id === el.dataset.id);
+            if (!o) return true;
+            // всё, что уже набрано в листе, — сначала в заказ
+            const sh = el.closest?.('.lf-sheet');
+            const body = sh?.querySelector('[data-in="pu-ord-body"]');
+            const note = sh?.querySelector('[data-in="pu-ord-note"]');
+            if (body && body.value.trim()) o.body = body.value.trim();
+            if (note) o.note = note.value.trim().slice(0, 300);
+            if (act === 'pu-ord-o') { const k = el.dataset.k; if (k === 'who' || OO.some(x => x[0] === k)) { if (v) o.o[k] = v; else delete o.o[k]; } }
+            if (act === 'pu-ord-peek') o.hid = false;
+            if (act === 'pu-ord-up') { const i = p.orders.indexOf(o); if (i > 0) { p.orders.splice(i, 1); p.orders.splice(i - 1, 0, o); } }
+            save();
+            if (act === 'pu-ord-save') { A.closeSheet?.(); A.render(); } else { orderSheet(o.id); A.render(); }
+            return true;
+        }
         case 'pu-shop': shopUi.sec = shopUi.sec === v ? '' : v; A.render(); return true;
         case 'pu-shop-go': {
-            const sec = SHOP.find(x => x.id === v);
-            if (!sec) return true;
-            const x = n >= 0 ? sec.items[n] : sec.items[Math.floor(Math.random() * sec.items.length)];
-            if (!x) return true;
-            p.order = { title: `${sec.ico} ${x.title}`, at: null, text: shopOrder(x, is40(), U()) };
+            const all = v === '*';
+            const sec = all ? null : SHOP.find(x => x.id === v);
+            if (!all && !sec) return true;
+            let pick = null;
+            if (all) pick = shopAll()[Math.floor(Math.random() * shopAll().length)];
+            else { const x = n >= 0 ? sec.items[n] : sec.items[Math.floor(Math.random() * sec.items.length)]; if (x) pick = { sec, x }; }
+            if (!pick) return true;
+            const rnd = n < 0;
+            const hid = rnd && !!p.oo.hid;
+            if (!orderAdd({ kind: 'shop', title: `${pick.sec.ico} ${pick.x.title}`, body: shopText(pick.x, is40()), o: p.oo, hid })) return true;
             shopUi.sec = '';
-            A.toast?.('info', `«${x.title}» — в следующем ответе`, '🎬 Заказ сцены', { timeOut: 3000 });
+            A.toast?.('info', hid ? 'Сюрприз из магазина — в следующем ответе' : `«${pick.x.title}» — ${pending().length > 1 && p.omode === 'queue' ? 'в очередь' : 'в следующем ответе'}`, '🎬 Заказ сцен', { timeOut: 3000 });
             return done();
         }
         case 'pu-arc-go': A.openHub?.('scene'); return true;
@@ -844,7 +972,7 @@ export async function pultClick(act, el) {
         case 'pu-pr-save': { const name = val('pu-pr-name'); if (!name) { A.toast('warning', 'Назови пресет', '◆ Пульт'); return true; } cfg().presets.push(snapshot(name)); if (cfg().presets.length > 24) cfg().presets.shift(); A.saveSettings(); A.render(); return true; }
         case 'pu-pr-del': cfg().presets = cfg().presets.filter(x => x.id !== v); for (const k of Object.keys(cfg().era)) if (cfg().era[k] === v) delete cfg().era[k]; A.saveSettings(); A.render(); return true;
         case 'pu-reset': {
-            p.styles = []; p.genre = null; p.beh = {}; p.temp = []; p.roll = null; p.order = null; p.strict = null; p.master = null; p.preset = '';
+            p.styles = []; p.genre = null; p.beh = {}; p.temp = []; p.roll = null; p.orders = []; p.strict = null; p.master = null; p.preset = '';
             for (const t of TONES) toneSet(t.id, 0, true);
             dramaPultSet('want', '', true); dramaPultSet('kind', '', true); dramaPultSet('pause', false, true);
             try { syncBody(); } catch { /* */ }

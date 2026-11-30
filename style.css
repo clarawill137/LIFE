@@ -5335,6 +5335,17 @@ body.lf-pal-paper #lf-wx { --lf-moon-lit: #f6f3ea; --lf-moon-dark: #5a6075; }
 .lf-pu-shopit b { font-size: 14px; }
 .lf-pu-shopit small { font-size: 12px; line-height: 1.35; color: var(--lf-dim); }
 .lf-pu-shopit:active { transform: scale(.985); }
+/* 0.98: несколько заказов сцен, параметры */
+.lf-pu-ords { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 4px; }
+.lf-pu-ord { display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 4px; border-radius: 12px; background: rgba(var(--lf-rose-rgb), .09); }
+.lf-pu-ord.done { opacity: .62; }
+.lf-pu-ord-t { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 5px 7px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.lf-pu-ord-t b { font-size: 13.5px; font-weight: 600; }
+.lf-pu-ord-t small { font-size: 11.5px; color: var(--lf-dim); line-height: 1.35; }
+.lf-pu-oobox { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; margin: 4px 0; border: 1px solid var(--lf-line); border-radius: 14px; background: var(--lf-card); }
+.lf-pu-oo { display: flex; flex-direction: column; gap: 3px; }
+.lf-pu-oo > small { color: var(--lf-dim); font-size: 11.5px; letter-spacing: .02em; }
+.lf-pu-oo .lf-chips { margin: 0; }
 .lf-pol-diary { margin-top: 7px; padding-top: 6px; border-top: 1px dashed rgba(91, 79, 73, .28); font-family: 'Caveat', 'Bradley Hand', 'Segoe Script', cursive; font-size: 16px; line-height: 1.2; color: #3b3330; }
 .lf-pol-diary small { display: block; margin-top: 3px; text-align: right; font-size: 14px; color: #6b5f59; }
 .lf-bag { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 8px 0; padding: 8px 11px; border-radius: 12px; background: rgba(231, 199, 122, .1); border: 1px solid rgba(231, 199, 122, .28); font-size: 13px; }
