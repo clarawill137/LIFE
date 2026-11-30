@@ -28,7 +28,7 @@ export function eraBooks() {
     try { const cx = core()?.context?.(); return Array.isArray(cx?.era?.lore) ? cx.era.lore.filter(Boolean) : []; } catch { return []; }
 }
 
-let memo = { sig: '', at: 0, eraId: '', patches: [], looks: {} };
+let memo = { sig: '', at: 0, eraId: '', patches: [], looks: {}, personaTime: '' };
 const recs = (data, type) => Object.values(data?.entries || {}).map(e => e?.gc).filter(g => g && g.type === type);
 
 /** Облик людей чата на дату и правки персоны эпохи — из Реестра ядра. Раз в минуту или при смене эпохи/чата. */
@@ -36,7 +36,7 @@ export async function coreRefresh(force = false) {
     const st = core();
     let cx = null;
     try { cx = st?.context?.() || null; } catch { /* */ }
-    if (!cx?.era || !st?.registry) { memo = { sig: '', at: Date.now(), eraId: '', patches: [], looks: {} }; return memo; }
+    if (!cx?.era || !st?.registry) { memo = { sig: '', at: Date.now(), eraId: '', patches: [], looks: {}, personaTime: '' }; return memo; }
     const sig = `${cx.world?.id || ''}|${cx.era.id}|${cx.chatId || ''}|${cx.date || ''}|${JSON.stringify(cx.people || {})}`;
     if (!force && memo.sig === sig && Date.now() - memo.at < 60000) return memo;
     let data = null;
@@ -48,13 +48,19 @@ export async function coreRefresh(force = false) {
         const sl = (ids.find(g => g.id === p?.identity)?.slices || []).find(x => x.id === p?.slice);
         if (sl && (str(sl.look) || str(sl.label))) looks[name] = { look: str(sl.look), label: str(sl.label) };
     }
-    memo = { sig, at: Date.now(), eraId: String(cx.era.id), patches: Array.isArray(era?.personaPatches) ? era.personaPatches : [], looks };
+    memo = { sig, at: Date.now(), eraId: String(cx.era.id), patches: Array.isArray(era?.personaPatches) ? era.personaPatches : [], looks, personaTime: str(era?.personaTime) };
     return memo;
 }
 
 function memoNow() {
     try { const cx = core()?.context?.(); return cx?.era && String(cx.era.id) === memo.eraId ? memo : null; } catch { return null; }
 }
+
+/** Реестр ядра для эпохи этого чата уже прочитан (облик, личное время персоны) — можно заводить своё на эпоху. */
+export function coreReady() { return !!memoNow(); }
+
+/** Личное время персоны в этой эпохе (путешественница: в 1943-м ей — середина 2020-го) — 'YYYY-MM' или ''. */
+export function eraPersonaTime() { const m = memoNow(); return m?.personaTime || ''; }
 
 /** Облик человека в эту эпоху по ядру (строка look его среза в Реестре) или ''. */
 export function eraLook(name) {

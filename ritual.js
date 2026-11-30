@@ -95,10 +95,11 @@ const FILL_SYSTEM = (pair) => `Ты читаешь длинную ролевую
 Только то, что правда есть в выдержках, лучше — что встречается не один раз. Не выдумывай. Уже записанное не повторяй.
 Ответь только JSON: {"ritual":[{"t":"что, 3–12 слов","kind":"joke|nickname|phrase|ritual","when":"когда бывает, 2–6 слов","who":["имена"],"mes":номер поста, где это видно}]} — до 10 штук, самое живое.`;
 
-/** Выдержки из всей истории: каждый пост — коротко; давние — через один-два, свежие — подряд. */
-function historyDigest(max = 26000) {
-    const chat = A.chatArr();
-    const isPost = A.isPost || ((m) => !!m && !m.is_system);
+/** Выдержки из всей истории: каждый пост — коротко; давние — через один-два, свежие — подряд. (1.0: и для шкал пары.) */
+export function historyDigest(max = 26000, api = null) {
+    const X = api || A;
+    const chat = X.chatArr();
+    const isPost = X.isPost || ((m) => !!m && !m.is_system);
     const ids = [];
     for (let i = 0; i < chat.length; i++) if (isPost(chat[i]) && String(chat[i]?.mes || '').trim()) ids.push(i);
     if (!ids.length) return '';
@@ -111,7 +112,7 @@ function historyDigest(max = 26000) {
     let total = 0;
     for (const i of pick) {
         const m = chat[i];
-        const t = `#${i} ${m.is_user ? (A.ctx().name1 || 'игрок') : (m.name || '')}: ${A.cut(A.plainText ? A.plainText(m.mes) : String(m.mes), per)}`;
+        const t = `#${i} ${m.is_user ? (X.ctx().name1 || 'игрок') : (m.name || '')}: ${X.cut(X.plainText ? X.plainText(m.mes) : String(m.mes), per)}`;
         if (total + t.length > max) break;
         out.push(t);
         total += t.length;

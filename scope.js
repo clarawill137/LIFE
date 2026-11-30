@@ -11,6 +11,8 @@ export const EPOCHS = Date.parse('2026-11-07T00:00:00Z');
 export function eraId() { try { return String(globalThis.SacredTimeline?.context?.()?.era?.id || ''); } catch { return ''; } }
 /** Эпоха мира по умолчанию — основная ролка ('' — ядра нет). */
 export function defaultEra() { try { return String(globalThis.SacredTimeline?.context?.()?.world?.defaultEra || ''); } catch { return ''; } }
+/** Чат прошлой эпохи (не основная ролка): ядро назвало эпоху, и она не эпоха мира по умолчанию. */
+export function pastEra() { const e = eraId(), d = defaultEra(); return !!e && !!d && e !== d; }
 /** Запись основной ролки: без списка эпох и заведена до эпох (или без даты). */
 export function legacyOf(x) {
     if (!x || (Array.isArray(x.eras) && x.eras.length)) return false;

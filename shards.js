@@ -1,6 +1,13 @@
 // Осколки памяти. Что Баки уже вспомнил — из 40-х, с Тео, из ГИДРЫ, после — коллекцией по эпохам.
 // Летописец замечает новые воспоминания в постах; «Собрать по истории» — проход по всему чату.
 // Модель знает, что он уже помнит, и что остальное — провалы: новое всплывает кусками, по ходу истории.
+// 1.0: эпохи. Кто «собирает осколки» — своё у каждой эпохи: в основной ролке — как было; в прошлой — заводится само
+// только там, где память уже стёрта (у Баки — с Гидры, 1945). В сороковых он помнит всё — осколков нет.
+
+import { lifeKey } from './sim.js';
+import { lifeYear } from './era.js';
+import { pastEra } from './scope.js';
+import { coreReady } from './lore.js';
 
 let A = null;
 export function initShards(api) { A = api; }
@@ -27,9 +34,35 @@ function cfg() {
     return c;
 }
 export const shardsOn = () => cfg().on !== false;
-const keyOf = (who) => Object.keys(cfg().who).find(n => A.sameName(n, who)) || '';
+const sKey = (who) => { try { return String(lifeKey(who)); } catch { return A.canonName(who) || who; } };
+const WIPED_FROM = 1945;   // память Баки стирают с Гидры — до этого осколков нет
+/** Ключ человека в этой эпохе ('' — осколков у него здесь нет). В прошлой эпохе Баки заводится сам, если память уже стёрта. */
+function keyOf(who) {
+    const c = cfg();
+    const k = sKey(who);
+    if (k.includes('@')) {
+        if (c.who[k]) return c.who[k].off ? '' : k;
+        if (!/баки|bucky|барнс|barnes/i.test(who)) return '';
+        const y = lifeYear(who);
+        const rec = y && y < WIPED_FROM ? { off: true, eras: [...ERAS_DEF] } : { eras: [...ERAS_DEF] };
+        if (!coreReady()) return '';   // Реестр эпохи ещё не прочитан — пока без осколков, ничего не записываю
+        c.who[k] = rec;
+        try { A.saveSettings(); } catch { /* */ }
+        return c.who[k].off ? '' : k;
+    }
+    return Object.keys(c.who).find(n => !n.includes('@') && A.sameName(n, who)) || '';
+}
 export const hasShards = (who) => !!keyOf(who);
 const erasOf = (who) => cfg().who[keyOf(who)]?.eras || ERAS_DEF;
+/** У кого в этом чате осколки: в основной ролке — все записи без эпохи, в прошлой — свои у тех, кто в чате. */
+function holders() {
+    if (!pastEra()) return Object.keys(cfg().who).filter(n => !n.includes('@'));
+    const out = [];
+    const add = (n) => { n = A.canonName(n); if (n && !out.some(x => A.sameName(x, n)) && hasShards(n)) out.push(n); };
+    try { add(A.ctx().name1); } catch { /* */ }
+    try { for (const n of A.groupMembers()) add(n); } catch { /* */ }
+    return out;
+}
 
 function M() {
     const cm = A.chatMeta();
@@ -71,7 +104,7 @@ export function shardTold(who, t, era, i, by = '') {
 
 export function shardsChron() {
     if (!A?.hasChat?.() || !shardsOn()) return null;
-    const who = Object.keys(cfg().who);
+    const who = holders();
     if (!who.length) return null;
     const have = M().list.slice(-12).map(x => `${A.shortName(x.who)}: ${x.t}`).join('; ');
     const RULE = `
@@ -95,7 +128,7 @@ export function shardsPrompt(type) {
     if (!A?.hasChat?.() || !shardsOn() || type === 'quiet' || type === 'impersonate') return '';
     const here = (A.worldState().scene?.characters_present || []).map(A.canonName);
     const out = [];
-    for (const who of Object.keys(cfg().who)) {
+    for (const who of holders()) {
         if (here.length && !here.some(h => A.sameName(h, who))) continue;
         const list = M().list.filter(x => A.sameName(x.who, who));
         if (!list.length) continue;

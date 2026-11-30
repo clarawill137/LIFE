@@ -114,8 +114,8 @@ export async function writeGap(p) {
         p.body.length ? `Тело к концу: ${p.body.map(b => `${b.who}: ${b.list.map(x => x.line).join('; ')}`).join(' | ')}` : '',
         p.preg.length ? `Срок: ${p.preg.map(x => `${x.who} — ${x.from} → ${x.to} (${x.belly})`).join('; ')}` : '',
     ].filter(Boolean).join('\n\n');
-    const out = await A.askModel([{ role: 'system', content: SYSTEM.replace('{user}', user) }, { role: 'user', content: input }], 900);
-    const j = A.extractJson(out);
+    const msgs = [{ role: 'system', content: SYSTEM.replace('{user}', user) }, { role: 'user', content: input }];
+    const j = A.askJson ? await A.askJson(msgs, 900, { what: 'Перемотка', check: (x) => !!x && typeof x === 'object' }) : A.extractJson(await A.askModel(msgs, 900));
     if (!j) throw new Error('модель ответила не JSON');
     const chars = {};
     for (const [n, v] of Object.entries(j.chars || {})) if (typeof v === 'string' && v.trim() && !A.sameName(n, user)) chars[A.canonName(n)] = v.trim().slice(0, 160);

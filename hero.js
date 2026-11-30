@@ -3,6 +3,9 @@
 // кого мир считает погибшим — в эти годы не узнают, а помнят и оплакивают; вернулся под своим именем — узнают под ним.
 // На каждого — периоды «с какого по какой год: как узнают в жизни / в костюме, статус». Собирает Летописец
 // из карточек, лорбуков и канона (лор живёт у неё, в коде его нет), правится руками. Берут Массовка и СМИ.
+// 1.0: геройское имя — своё у каждого периода (alias периода): в 1943-м Баки — сержант, а не Белый Волк; у кого в
+// эти годы периода нет — публика его не знает, героем сейчас он не числится. Старое общее имя — только периодам с
+// костюмом (геройским образом), пока Летописец не пересоберёт периоды с именами.
 
 import { storyYear } from './era.js';
 import { loreFor, cardText } from './lore.js';
@@ -98,15 +101,66 @@ export function rowFor(h, y) {
     return best;
 }
 
+/** Звучит ли имя в тексте — по основам слов («Белый Волк» → «белы», «волк»): «Сержант армии США» его не носит. */
+function mentions(alias, text) {
+    const t = A.norm(text);
+    if (!t) return false;
+    const stems = A.norm(alias).split(/[^a-zа-яё0-9]+/i).filter(w => w.length >= 4).map(w => w.slice(0, Math.max(4, Math.min(5, w.length - 1))));
+    return stems.length ? stems.some(x => t.includes(x)) : t.includes(A.norm(alias));
+}
+
+/**
+ * С какого года у человека общее геройское имя (старые периоды без своего имени): первый период, который это имя
+ * называет или где есть костюм. null — не понять (ни один период не называет) — тогда как раньше, на все годы.
+ */
+function aliasFrom(h) {
+    const al = str(h?.alias);
+    if (!al) return null;
+    const rows = (h.eras || []).filter(Boolean).slice().sort((a, b) => (num(a.from) ?? -9999) - (num(b.from) ?? -9999));
+    const r = rows.find(x => str(x.suit) || mentions(al, `${str(x.plain)} ${str(x.law)}`));
+    return r ? (num(r.from) ?? -9999) : null;
+}
+
+/**
+ * Геройское имя в этом периоде: своё у периода (с 1.0 — alias периода, «» — имени нет). У старых периодов без своего
+ * общее имя — с того периода, где оно появилось (его называет текст или есть костюм), и дальше; раньше — нет: сержант
+ * 1943-го не Белый Волк. Не понять, с какого, — как раньше, на все годы.
+ */
+export function aliasOfRow(h, r) {
+    if (!h) return '';
+    if (!r) return str(h.alias);
+    if (Object.prototype.hasOwnProperty.call(r, 'alias')) return str(r.alias);
+    const al = str(h.alias);
+    if (!al) return '';
+    const from = aliasFrom(h);
+    if (from == null) return al;
+    return (num(r.from) ?? -9999) >= from ? al : '';
+}
+
+/** Год истории для «как знают» (или переданный). */
+function yearOr(y) {
+    if (y !== undefined) return y;
+    try { return storyYear(); } catch { return null; }
+}
+
+/** Геройское имя человека сейчас (по году истории) — '' если в эти годы его нет. */
+export function aliasNow(name, y = undefined) {
+    const h = heroOf(name);
+    if (!h) return '';
+    const yr = yearOr(y);
+    const r = rowFor(h, yr);
+    if (yr && !r && (h.eras || []).length) return '';
+    return aliasOfRow(h, r);
+}
+
 /** Как знают этого человека сейчас (по году истории): { alias, plain, suit, status, from, to } или null. */
 export function fameNow(name, y = undefined) {
     if (!heroOn()) return null;
     const h = heroOf(name);
     if (!h) return null;
-    let yr = y;
-    if (yr === undefined) { try { yr = storyYear(); } catch { yr = null; } }
+    const yr = yearOr(y);
     const r = rowFor(h, yr);
-    return r ? { alias: str(h.alias), plain: str(r.plain), suit: str(r.suit), status: str(r.status), law: str(r.law), pop: Number.isFinite(Number(r.pop)) && r.pop !== '' ? Number(r.pop) : null, from: r.from, to: r.to } : null;
+    return r ? { alias: aliasOfRow(h, r), plain: str(r.plain), suit: str(r.suit), status: str(r.status), law: str(r.law), pop: Number.isFinite(Number(r.pop)) && r.pop !== '' ? Number(r.pop) : null, from: r.from, to: r.to } : null;
 }
 
 const unknown = (t) => !t || /^(не узна|никто не узна|не известн|неизвестн|—|-)/i.test(t);
@@ -145,14 +199,15 @@ const SYSTEM = `Ты ведёшь лор длинной ролевой (фанф
 • Только то, что знает публика: кто под маской, если это тайна, — в plain и suit не раскрывать.
 На каждого — 1–5 периодов по порядку, без дыр и наложений; у последнего "to": "".
 plain — как узнают в обычной жизни (или «не узнают» и почему), suit — как узнают в костюме или геройском образе ("" если такого нет). 5–20 слов каждое, с живой реакцией людей (косятся, просят селфи, шепчутся, крестятся, плачут).
+alias периода — геройское имя ИМЕННО в эти годы ("" — если героем он тогда не был): имена меняются со временем (солдат → Зимний солдат → Белый волк; агент → супергероиня), и в годы до появления имени его нет — сержант Второй мировой ещё не носит имени, которое получит через 70 лет.
 status: active (действует) | retired (в отставке) | dead («мёртв» для мира) | wanted (в розыске) | hidden (в тени, о нём не знают) | civil (не герой).
 law — что с ним по закону в эти годы (договор, розыск, помилование, амнистия), 3–12 слов, или "". pop — популярность у публики 0–100 (как у других Мстителей того времени), или "" если не на виду.
 Ещё на каждого: secret — true, если в какие-то годы лицо героя под маской публике неизвестно; knows — кто из персонажей знает эту тайну (по лору); suit — как выглядит костюм / геройский образ, 12–30 слов, или ""; feats — 0–5 подвигов на виду у людей по канону и лору: год, что сделал(а) (4–10 слов), как это видели люди (8–20 слов).
-Ответь только JSON: {"heroes":[{"name":"имя как в списке","alias":"геройское имя или ''","secret":false,"knows":[],"suit":"","eras":[{"from":2014,"to":2023,"plain":"…","suit":"…","status":"active","law":"","pop":70}],"feats":[{"year":2014,"t":"…","public":"…"}]}]}`;
+Ответь только JSON: {"heroes":[{"name":"имя как в списке","alias":"самое известное геройское имя или ''","secret":false,"knows":[],"suit":"","eras":[{"from":2014,"to":2023,"alias":"геройское имя в эти годы или ''","plain":"…","suit":"…","status":"active","law":"","pop":70}],"feats":[{"year":2014,"t":"…","public":"…"}]}]}`;
 
 let busy = false;
 let tried = '';
-const SCHEMA = 2;
+const SCHEMA = 3;   // 1.0: геройское имя — у каждого периода
 
 async function collectInput(names) {
     const parts = [];
@@ -169,6 +224,8 @@ async function collectInput(names) {
 function cleanEras(list) {
     const rows = (Array.isArray(list) ? list : []).map(r => ({
         from: num(r?.from) ?? '', to: num(r?.to) ?? '',
+        // имя периода — только если модель его дала (нет поля — как у старых: по тому, что период называет)
+        ...(r && Object.prototype.hasOwnProperty.call(r, 'alias') ? { alias: str(r.alias).slice(0, 40) } : {}),
         plain: str(r?.plain).slice(0, 220), suit: str(r?.suit).slice(0, 220),
         status: STATUS[str(r?.status)] ? str(r.status) : '',
         law: str(r?.law).slice(0, 140),
@@ -261,6 +318,7 @@ function eraRow(name, r, k, now) {
             ${now ? '<b class="lf-hero-now">сейчас</b>' : ''}
             <button class="lf-iconbtn sm" data-act="hero-del" data-name="${n}" data-k="${k}" title="Убрать период">${A.icon('x')}</button>
         </div>
+        <input type="text" data-in="hero-f" data-name="${n}" data-k="${k}" data-f="alias" value="${esc(Object.prototype.hasOwnProperty.call(r, 'alias') ? r.alias || '' : '')}" placeholder="геройское имя в эти годы (пусто — героем не был)">
         <input type="text" data-in="hero-f" data-name="${n}" data-k="${k}" data-f="plain" value="${esc(r.plain || '')}" placeholder="в жизни: как узнают (пусто — не узнают)">
         <input type="text" data-in="hero-f" data-name="${n}" data-k="${k}" data-f="suit" value="${esc(r.suit || '')}" placeholder="в костюме / геройском образе (если есть)">
         <input type="text" data-in="hero-f" data-name="${n}" data-k="${k}" data-f="law" value="${esc(r.law || '')}" placeholder="закон: договор, розыск, помилование (если есть)">
@@ -272,7 +330,7 @@ function personHtml(name, y) {
     const cur = rowFor(h, y);
     return `<div class="lf-hero-p">
         <div class="lf-hero-h">${A.ava(name, 'sm')}<b>${esc(A.shortName(name))}</b>
-            <input type="text" data-in="hero-alias" data-name="${esc(name)}" value="${esc(h.alias || '')}" placeholder="геройское имя">
+            <input type="text" data-in="hero-alias" data-name="${esc(name)}" value="${esc(h.alias || '')}" placeholder="самое известное имя">
             ${h.hand ? '<small>правлено</small>' : h.legacy ? '<small>старое, на все годы</small>' : ''}</div>
         ${(h.eras || []).map((r, k) => eraRow(name, r, k, r === cur)).join('') || '<div class="lf-dim">Не узнают никогда — или собери из лора.</div>'}
         <button class="lf-link" data-act="hero-add" data-name="${esc(name)}">${A.icon('plus')} период</button>
@@ -287,7 +345,7 @@ export function fameSheet(tail = extra) {
     try { y = storyYear(); } catch { /* */ }
     const names = heroRoster();
     A.openSheet(`${A.icon('users')} Кого как узнают — по годам`, `
-        <div class="lf-hint">${y ? `В истории сейчас ${y}-й — подсвечен период, который идёт в Массовку и СМИ.` : 'Год истории не записан — берётся период без годов.'} Пусто «в жизни» — не узнают. Тайну личности сюда не пиши — это то, что знает публика.</div>
+        <div class="lf-hint">${y ? `В истории сейчас ${y}-й — подсвечен период, который идёт в Массовку и СМИ.` : 'Год истории не записан — берётся период без годов.'} Пусто «в жизни» — не узнают. Геройское имя — у каждого периода своё: пусто — героем тогда не был. Тайну личности сюда не пиши — это то, что знает публика.</div>
         ${names.map(n => personHtml(n, y)).join('')}
         <div class="lf-actions"><button class="lf-btn" data-act="hero-collect">${A.icon('book')} ${Object.keys(cfg().list).length ? 'Собрать заново из лора' : 'Собрать из лора'}</button></div>
         <div class="lf-hint">Из карточек, лорбуков и канона: годы, маски, «гибели» и возвращения. Кого правила руками — не трогаю.</div>
@@ -312,7 +370,7 @@ export function heroInput(el) {
         const r = h.eras[Number(el.dataset.k)];
         if (!r) return true;
         const k = el.dataset.f;
-        r[k] = k === 'from' || k === 'to' ? (num(el.value) ?? '') : str(el.value).slice(0, k === 'law' ? 140 : 220);
+        r[k] = k === 'from' || k === 'to' ? (num(el.value) ?? '') : str(el.value).slice(0, k === 'alias' ? 40 : k === 'law' ? 140 : 220);
     }
     h.hand = true;
     delete h.legacy;
@@ -329,7 +387,7 @@ export async function heroClick(act, el) {
         const last = h.eras[h.eras.length - 1];
         let y = null;
         try { y = storyYear(); } catch { /* */ }
-        h.eras.push({ from: last ? (num(last.to) != null ? num(last.to) + 1 : '') : (y || ''), to: '', plain: '', suit: '', status: '' });
+        h.eras.push({ from: last ? (num(last.to) != null ? num(last.to) + 1 : '') : (y || ''), to: '', alias: '', plain: '', suit: '', status: '' });
         h.hand = true;
         delete h.legacy;
         A.saveSettings();

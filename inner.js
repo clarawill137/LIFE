@@ -457,9 +457,8 @@ async function innerSpice(who) {
     const input = [`Персонаж: ${A.canonName(who)}. Партнёр — ${userName()}${p.romance.rel ? ` (${p.romance.rel})` : ''}.`,
         cardText(who) ? `Карточка:\n${cardText(who)}` : '', lore ? `Лорбуки:\n${lore}` : '',
         p.turnons.length ? `Уже записано, что заводит: ${p.turnons.join('; ')}` : '', p.bed.length ? `Уже записано про постель: ${p.bed.join('; ')}` : ''].filter(Boolean).join('\n\n');
-    const out = await A.askModel([{ role: 'system', content: SPICE_SYSTEM }, { role: 'user', content: input }], 1200);
-    const j = A.extractJson(out);
-    if (!j) throw new Error('модель не прислала JSON (возможно, отказалась — попробуй профиль Летописца с другой моделью)');
+    // 1.0: с переспросом и настоящей причиной (не JSON — с началом ответа: видно, если модель отказалась)
+    const j = await A.askJson([{ role: 'system', content: SPICE_SYSTEM }, { role: 'user', content: input }], 1200, { what: 'Близость', check: (x) => !!x && typeof x === 'object' });
     const take = (v) => (Array.isArray(v) ? v : []).map(x => String(x || '').trim()).filter(Boolean);
     const a = take(j.turnons), b = take(j.bed);
     p.turnons = [...new Set([...p.turnons, ...a])].slice(0, 14);
@@ -497,9 +496,11 @@ async function innerFill(who, mode) {
     ].filter(Boolean).join('\n\n');
     // «Своё» по всей истории — большим заполнением (свод + умная модель); «подумать сейчас» — как раньше, из последнего
     const msgs = [{ role: 'system', content: mode === 'fill' ? FILL_SYSTEM : THINK_SYSTEM }, { role: 'user', content: input }];
-    const out = mode === 'fill' && A.askFill ? await A.askFill(msgs, 1400, 'Своё', { who }) : await A.askModel(msgs, mode === 'fill' ? 1400 : 700);
-    const j = A.extractJson(out);
-    if (!j) throw new Error('модель не прислала JSON');
+    // 1.0: с переспросом и настоящей причиной вместо голого «модель не прислала JSON»
+    const check = (x) => !!x && typeof x === 'object';
+    const j = mode === 'fill' && A.askFillJson
+        ? await A.askFillJson(msgs, 1400, { what: 'Своё', check }, { who })
+        : await A.askJson(msgs, mode === 'fill' ? 1400 : 700, { what: mode === 'fill' ? 'Своё' : 'Мысли', check });
     const str = (v) => typeof v === 'string' ? v.trim() : '';
     const arr = (v) => Array.isArray(v) ? v : [];
     const i = A.lastAiIndex();

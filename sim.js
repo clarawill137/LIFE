@@ -134,7 +134,7 @@ const KIND_ICON = { care: 'coffee', court: 'heart', flirt: 'flame', touch: 'hand
 
 // ───────────── облик (ядро «Священный таймлайн») ─────────────
 
-let lkMemo = { at: 0, cx: null };
+let lkMemo = { at: 0, cx: null, chat: '' };
 /**
  * Ключ профиля персонажа (увлечения, распорядок, как часто делится): один человек в разных эпохах — разные профили.
  * В эпохе мира по умолчанию — просто имя (всё, что уже заполнено, остаётся на месте); в других эпохах — «имя@облик».
@@ -143,8 +143,13 @@ let lkMemo = { at: 0, cx: null };
 export function lifeKey(who) {
     const k = A.canonName(who) || who;
     try {
-        if (Date.now() - lkMemo.at > 500) lkMemo = { at: Date.now(), cx: globalThis.SacredTimeline?.context?.() || null };
+        // 1.0: снимок помнится полсекунды — но не дольше, чем открыт тот же чат (сменила эпоху — ключи новые сразу)
+        let chat = '';
+        try { chat = String(A.ctx?.()?.getCurrentChatId?.() || ''); } catch { /* */ }
+        if (Date.now() - lkMemo.at > 500 || lkMemo.chat !== chat) lkMemo = { at: Date.now(), chat, cx: globalThis.SacredTimeline?.context?.() || null };
         const cx = lkMemo.cx;
+        // снимок ядра ещё от прошлого чата (ядро не успело) — ключ по имени: ничего не заведётся на чужой облик
+        if (cx?.chatId && chat && String(cx.chatId) !== chat) return k;
         if (!cx?.era || !cx.world || String(cx.era.id) === String(cx.world.defaultEra || '')) return k;
         const people = cx.people || {};
         const hit = people[who] || Object.entries(people).find(([n]) => A.sameName(n, who))?.[1];
@@ -985,9 +990,7 @@ async function petFill(p) {
     const input = [`Питомец: ${p.name} (${kindWord(p)}). Люди в истории: ${A.castNames().join(', ')}. Игрок пишет за: ${A.ctx().name1}.`,
         lore ? `Лорбуки:\n${lore}` : '', chips ? `События чата:\n${chips}` : '', mem ? `Моменты:\n${mem}` : '',
         `Уже записано: ${JSON.stringify({ sex: p.sex, age: p.age, look: p.look, traits: p.traits, likes: p.likes, owner: p.owner, people: p.people, story: p.story })}`].filter(Boolean).join('\n\n');
-    const out = await A.askModel([{ role: 'system', content: PET_FILL }, { role: 'user', content: input }], 1500);
-    const j = A.extractJson(out);
-    if (!j) throw new Error('модель не прислала JSON');
+    const j = await A.askJson([{ role: 'system', content: PET_FILL }, { role: 'user', content: input }], 1500, { what: 'Питомец', check: (x) => !!x && typeof x === 'object' });
     const str = (v) => (typeof v === 'string' ? v.trim() : '');
     const arr = (v) => (Array.isArray(v) ? v.map(str).filter(Boolean) : []);
     if (!p.sex && ['f', 'm'].includes(str(j.sex))) p.sex = str(j.sex);

@@ -1,8 +1,11 @@
 // Привычки по кругу. Микро-привычки персонажа (из психо-лорбука: «садится спиной к стене», «щёлкает пальцами
 // металлической руки, когда нервничает», «мурлычет Гленна Миллера») — модели по одной, через ход, к месту,
 // по кругу: недавно показанные не повторяются. «Собрать из лорбука» — дешёвая модель вытаскивает список.
+// 1.0: список — свой у каждой эпохи (ключ облика, как у «Жизни»): в сороковых у Баки нет металлической руки, чтобы
+// ею щёлкать. Собранное в основной ролке — её; в прошлой эпохе — собрать заново (лорбук читается по эпохе).
 
 import { eraVisible, eraBooks } from './lore.js';
+import { lifeKey } from './sim.js';
 
 let A = null;
 export function initHabits(api) { A = api; }
@@ -19,7 +22,11 @@ function cfg() {
     return c;
 }
 export const habitsOn = () => cfg().on !== false;
-const keyOf = (who) => Object.keys(cfg().list).find(n => A.sameName(n, who)) || '';
+const hKey = (who) => { try { return String(lifeKey(who)); } catch { return A.canonName(who) || who; } };
+/** Ключ привычек человека в этой эпохе: в основной — имя (старые записи), в прошлой — имя@облик ('' — ещё нет). */
+const keyOf = (who) => { const k = hKey(who); if (k.includes('@')) return cfg().list[k] ? k : ''; return Object.keys(cfg().list).find(n => !n.includes('@') && A.sameName(n, who)) || ''; };
+/** Куда писать новые привычки этого человека в этой эпохе. */
+const keyNew = (who) => keyOf(who) || (hKey(who).includes('@') ? hKey(who) : A.canonName(who) || who);
 export function habitsOf(who) { return cfg().list[keyOf(who)] || []; }
 
 function M() {
@@ -106,12 +113,13 @@ async function collect(who) {
     const lore = await loreAbout(who);
     const card = [A.cardOf?.(who)?.description, A.cardOf?.(who)?.personality].filter(Boolean).join('\n');
     if (!lore && !card) throw new Error('в лорбуках ничего о его привычках не нашлось');
-    const out = await (A.askFill || A.askModel)([{ role: 'system', content: SYSTEM }, { role: 'user', content: [`Персонаж: ${A.canonName(who)}`, lore ? `Лорбук:\n${lore}` : '', card ? `Карточка:\n${A.cut(card, 4000)}` : ''].filter(Boolean).join('\n\n') }], 1500, 'Привычки', { who, acts: false });
-    const j = A.extractJson(out);
+    const msgs = [{ role: 'system', content: SYSTEM }, { role: 'user', content: [`Персонаж: ${A.canonName(who)}`, lore ? `Лорбук:\n${lore}` : '', card ? `Карточка:\n${A.cut(card, 4000)}` : ''].filter(Boolean).join('\n\n') }];
+    // 1.0: с переспросом — пришёл не JSON или оборвался, второй раз с запасом и настоящей причиной в ошибке
+    const j = await (A.askFillJson || A.askJson)(msgs, 1500, { what: 'Привычки', check: (x) => Array.isArray(x?.habits) }, { who, acts: false });
     const list = (Array.isArray(j?.habits) ? j.habits : []).map(x => String(x || '').trim()).filter(x => x.length > 6).slice(0, 40);
     if (!list.length) throw new Error('модель не нашла привычек');
     const c = cfg();
-    const k = keyOf(who) || A.canonName(who);
+    const k = keyNew(who);
     const have = c.list[k] || [];
     const norm = (t) => A.norm(t).replace(/[^a-zа-я0-9 ]/gi, '');
     let n = 0;
@@ -149,7 +157,7 @@ export async function habitsClick(act, el) {
             const t = (el.closest('.lf-sheet') || document).querySelector('[data-in="hab-t"]')?.value?.trim();
             if (!t) return true;
             const c = cfg();
-            const k = keyOf(who) || A.canonName(who);
+            const k = keyNew(who);
             (c.list[k] || (c.list[k] = [])).push({ id: `h${Date.now().toString(36)}`, t: t.slice(0, 160), on: true });
             A.closeSheet();
             return done();

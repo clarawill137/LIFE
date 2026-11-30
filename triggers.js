@@ -2,9 +2,16 @@
 // Сработало в посте (слово в тексте или Летописец увидел) — реакция по-настоящему, по силе ступени:
 // 3 — эпизод (диссоциация, бой или бегство), 2 — сильная реакция, но держится, 1 — вздрагивает и переводит дух.
 // Эпизоды пишутся; со временем и с поддержкой триггер слабеет — ступенька вниз (как «Прожитое»).
+// 1.0: эпохи. Список — свой у каждой эпохи (ключ облика, как у «Жизни»): записанное в основной ролке — её.
+// В чате прошлой эпохи список заводится сам из того, что к этим годам уже случилось (from — год, с которого
+// триггер есть: у Баки — с Гидры, 1945; у Хеди — после Красной комнаты, по её личному времени), дальше — руками.
 
 import { trigLuck } from './luck.js';
 import { hurtLevel } from './hurt.js';
+import { lifeKey } from './sim.js';
+import { lifeYear } from './era.js';
+import { pastEra } from './scope.js';
+import { coreReady } from './lore.js';
 let A = null;
 export function initTriggers(api) { A = api; }
 
@@ -14,12 +21,12 @@ export const LVL = ['отпустило', 'вздрагивает, перево�
 
 const SEED = {
     bucky: [
-        { t: 'Русские кодовые слова', re: 'желание|ржав|семнадцат|рассвет|(?<![а-яёa-z0-9])печь(?![а-яёa-z0-9])|девять|добросердечн|возвращение на родину|грузов\\w* вагон|longing|rusted|furnace|daybreak|benign|homecoming|freight car', lvl: 3, how: 'голос из головы, тело вспоминает раньше разума: застывает, взгляд пустеет — или бросается' },
-        { t: 'Холод и крио', re: 'крио|криокамер|капсул\\w* заморозк|морозильн|ледян\\w* вод|обледен|cryo', lvl: 2, how: 'дыхание сбивается, мерещится стекло капсулы, тянет уйти в тепло' },
-        { t: 'Фиксация рук', re: 'наручник|связа\\w* рук|фиксатор|ремн\\w* на запясть|пристегн\\w* к кресл|кресл\\w* для обнулен|обнулен', lvl: 3, how: 'рвёт фиксацию любой ценой, металлическая рука ломает всё' },
+        { from: 1945, t: 'Русские кодовые слова', re: 'желание|ржав|семнадцат|рассвет|(?<![а-яёa-z0-9])печь(?![а-яёa-z0-9])|девять|добросердечн|возвращение на родину|грузов\\w* вагон|longing|rusted|furnace|daybreak|benign|homecoming|freight car', lvl: 3, how: 'голос из головы, тело вспоминает раньше разума: застывает, взгляд пустеет — или бросается' },
+        { from: 1945, t: 'Холод и крио', re: 'крио|криокамер|капсул\\w* заморозк|морозильн|ледян\\w* вод|обледен|cryo', lvl: 2, how: 'дыхание сбивается, мерещится стекло капсулы, тянет уйти в тепло' },
+        { from: 1945, t: 'Фиксация рук', re: 'наручник|связа\\w* рук|фиксатор|ремн\\w* на запясть|пристегн\\w* к кресл|кресл\\w* для обнулен|обнулен', lvl: 3, how: 'рвёт фиксацию любой ценой, металлическая рука ломает всё' },
     ],
     hedy: [
-        { t: 'Красная комната', re: 'красн\\w* комнат|red room|дрейков|мадам б|выпускн\\w* церемон|балетн\\w* класс', lvl: 2, how: 'холодеет, лицо становится маской, тело встаёт в стойку' },
+        { from: 2003, t: 'Красная комната', re: 'красн\\w* комнат|red room|дрейков|мадам б|выпускн\\w* церемон|балетн\\w* класс', lvl: 2, how: 'холодеет, лицо становится маской, тело встаёт в стойку' },
     ],
 };
 
@@ -62,8 +69,52 @@ function stOf(who, tr) {
     return m.st[k];
 }
 
-export function listOf(who) { const c = cfg(); const k = Object.keys(c.list).find(n => A.sameName(n, who)); return k ? c.list[k] : []; }
-function allPairs() { const out = []; for (const [who, list] of Object.entries(cfg().list)) for (const tr of list || []) out.push([who, tr]); return out; }
+const tKey = (who) => { try { return String(lifeKey(who)); } catch { return A.canonName(who) || who; } };
+
+/** Посев для прошлой эпохи: что из канона к этим годам уже было (from ≤ год его жизни). */
+function eraSeed(who) {
+    const kind = /баки|bucky|барнс|barnes/i.test(who) ? 'bucky' : /^(хеди|hedy|ядвига)/i.test(A.canonName(who)) ? 'hedy' : '';
+    if (!kind) return [];
+    const y = lifeYear(who);
+    let k = 0;
+    return SEED[kind].filter(x => !y || !x.from || y >= x.from).map(x => ({ id: `t${++k}`, ...x }));
+}
+
+/** Список триггеров человека в этой эпохе; make — завести пустой, если его нет. */
+function listFor(who, make = false) {
+    const c = cfg();
+    const k = tKey(who);
+    if (k.includes('@')) {
+        if (!Array.isArray(c.list[k])) {
+            // Реестр эпохи ещё не прочитан (личное время персоны неизвестно) — показать посев, но не записывать
+            if (!coreReady() && !make) return eraSeed(who);
+            c.list[k] = eraSeed(who);
+            try { A.saveSettings(); } catch { /* */ }
+        }
+        return c.list[k];
+    }
+    const kk = Object.keys(c.list).find(n => !n.includes('@') && A.sameName(n, who));
+    if (kk) return c.list[kk];
+    if (!make) return [];
+    c.list[A.canonName(who) || who] = [];
+    return c.list[A.canonName(who) || who];
+}
+export function listOf(who) { return listFor(who); }
+
+/** Все триггеры чата: [кто, триггер]. В основной ролке — как было (все записи без эпохи), в прошлой — свои у тех, кто в чате. */
+function allPairs() {
+    const out = [];
+    if (!pastEra()) {
+        for (const [who, list] of Object.entries(cfg().list)) if (!who.includes('@')) for (const tr of list || []) out.push([who, tr]);
+        return out;
+    }
+    const cast = [];
+    const add = (n) => { n = A.canonName(n); if (n && !cast.some(x => A.sameName(x, n))) cast.push(n); };
+    try { add(A.ctx().name1); } catch { /* */ }
+    try { for (const n of A.groupMembers()) add(n); } catch { /* */ }
+    for (const n of cast) for (const tr of listFor(n)) out.push([n, tr]);
+    return out;
+}
 
 const re = (tr) => { try { return new RegExp(tr.re, 'i'); } catch { return null; } };
 
@@ -236,7 +287,7 @@ export function trigClick(act, el) {
     if (!act.startsWith('trg-')) return false;
     const c = cfg();
     const who = el.dataset.name;
-    const list = (() => { const k = Object.keys(c.list).find(n => A.sameName(n, who)) || A.canonName(who); if (!c.list[k]) c.list[k] = []; return c.list[k]; })();
+    const list = listFor(who, true);
     const tr = list.find(x => x.id === el.dataset.id);
     const done = () => { A.saveSettings(); A.saveMeta(); A.updatePrompt(); A.render(); return true; };
     switch (act) {

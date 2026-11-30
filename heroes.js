@@ -11,8 +11,8 @@
 // Что меняет история, отмечает Летописец по постам — записью в посте (свайпнула — запись ушла вместе с ним).
 // Лор живёт в её лорбуках и настройках, в коде — ни имён, ни лора.
 
-import { storyYear } from './era.js';
-import { heroRoster, heroOf, fameNow, fameCollect, STATUS, STATUS_SAY, heroOn, setFeats } from './hero.js';
+import { storyYear, eraCommsNote } from './era.js';
+import { heroRoster, heroOf, fameNow, fameCollect, STATUS, STATUS_SAY, heroOn, setFeats, rowFor, aliasOfRow, aliasNow } from './hero.js';
 import { canonText } from './canon.js';
 
 let A = null;
@@ -42,16 +42,32 @@ const getK = (obj, name) => { const k = kOf(obj, name); return k ? obj[k] : unde
 
 // ───────────── кто герой ─────────────
 
-/** Герои истории: { name, h (лор), f (как знают сейчас) } — у кого есть геройское имя, тайна, костюм или статус. */
+/**
+ * Герои истории В ЭТИ ГОДЫ: { name, h (лор, как он сейчас), f (как знают сейчас) }. 1.0: по году истории — у кого
+ * период на этот год есть и в нём он герой (геройское имя, костюм или «мёртв» / в розыске / в отставке / в тени).
+ * h — запись героя глазами этого года: имя периода, тайна и костюм — только если в эти годы есть геройский образ.
+ * Без года — как раньше, по всей записи.
+ */
 export function heroesNow() {
     if (!A || !heroOn()) return [];
     const out = [];
+    const yr = year();
     for (const n of heroRoster()) {
         const h = heroOf(n);
         if (!h) continue;
         const f = fameNow(n);
-        const heroic = str(h.alias) || h.secret || str(h.suitLook) || (h.eras || []).some(r => r.suit || ['active', 'retired', 'dead', 'wanted', 'hidden'].includes(r.status));
-        if (heroic) out.push({ name: n, h, f });
+        if (!yr) {
+            const heroic = str(h.alias) || h.secret || str(h.suitLook) || (h.eras || []).some(r => r.suit || ['active', 'retired', 'dead', 'wanted', 'hidden'].includes(r.status));
+            if (heroic) out.push({ name: n, h, f });
+            continue;
+        }
+        const r = rowFor(h, yr);
+        if (!r && (h.eras || []).length) continue;            // в эти годы публика его не знает
+        const alias = aliasOfRow(h, r);
+        const suitNow = !r || !!str(r.suit);
+        const heroic = alias || (r ? !!str(r.suit) || ['retired', 'dead', 'wanted', 'hidden'].includes(r.status) : !!(h.secret || str(h.suitLook)));
+        if (!heroic) continue;
+        out.push({ name: n, h: { ...h, alias, secret: !!h.secret && suitNow, suitLook: suitNow ? h.suitLook : '', suitImg: suitNow ? h.suitImg : '' }, f });
     }
     return out;
 }
@@ -208,10 +224,14 @@ export function heroNote(names = [], prompt = '') {
     const out = { text: '', refs: [] };
     if (!A || !heroOn() || !names?.length) return out;
     const bits = [];
+    const yr = year();
     for (const n of names) {
         const h = heroOf(n);
         if (!h || (!h.suitLook && !h.suitImg)) continue;
-        const alias = str(h.alias);
+        // 1.0: в эти годы костюма нет (сержант 1943-го в форме — не Белый Волк) — не надевать
+        const r = yr ? rowFor(h, yr) : null;
+        if (yr && (h.eras || []).length && (!r || !str(r.suit))) continue;
+        const alias = aliasOfRow(h, r);
         const inSuit = (alias && new RegExp(alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i').test(prompt)) || /\b(suit|costume|armou?r|uniform|mask)\b|костюм|маск|броне/i.test(prompt);
         if (!inSuit) continue;
         if (h.suitLook) bits.push(`${short(n)}${alias ? ` as ${alias}` : ''} wears the hero suit: ${h.suitLook}`);
@@ -273,7 +293,7 @@ export function heroesRecs(i) {
     if (!h) return [];
     const rows = [];
     const add = (k, x, t, icon) => rows.push({ id: `hero:${k}:${rows.length}`, g: 'Герои', icon, t, del: () => { h[k] = arr(h[k]).filter(y => y !== x); if (!h[k].length) delete h[k]; if (!Object.keys(h).length) delete e.hero; ver++; } });
-    for (const x of arr(h.knows)) add('knows', x, `${short(x.who)} узнаёт, кто ${str(heroOf(x.about)?.alias) || short(x.about)}`, 'eye');
+    for (const x of arr(h.knows)) add('knows', x, `${short(x.who)} узнаёт, кто ${aliasNow(x.about) || short(x.about)}`, 'eye');
     for (const x of arr(h.clue)) add('clue', x, `улика: ${x.t}${x.seen ? ` (заметил ${short(x.seen)})` : ''}`, 'search');
     for (const x of arr(h.suit)) add('suit', x, `костюм ${short(x.who)}: ${[SUIT_ST[x.st], x.where, x.up && `апгрейд — ${x.up}`].filter(Boolean).join(', ')}`, 'shield');
     for (const x of arr(h.feat)) add('feat', x, `подвиг: ${x.t}`, 'star');
@@ -299,7 +319,8 @@ function heroLines() {
 }
 
 async function makeFans() {
-    const sys = `Ты — социолог и хроникёр фандома в мире ролевой (AU по MCU). Год истории — ${year() || 'не записан'}. Дай: рейтинг популярности героев у публики — наши герои и 4–6 других Мстителей и героев этого года по канону (кто тогда действует, а кто мёртв, в розыске или пропал — честно), очки 0–100, у наших — их текущая популярность; и 5–8 живых примет фандома вокруг наших героев: фан-клубы, мерч, граффити, косплей, фанфики, хештеги, хейтеры и петиции — с конкретикой этого города и года. Ответь только JSON: {"rating":[{"name":"геройское имя","score":80,"note":"почему, 3–8 слов","ours":true}],"fans":[{"kind":"клуб|мерч|граффити|косплей|фанфики|хештег|хейтеры|петиция","about":"геройское имя","t":"что именно, 8–20 слов"}]}`;
+    const era40 = eraCommsNote();   // 1.0: в сороковых — ни соцсетей, ни Мстителей: газеты, радио, кинохроника, плакаты
+    const sys = `Ты — социолог и хроникёр фандома в мире ролевой (AU по MCU). Год истории — ${year() || 'не записан'}.${era40 ? ` ${era40} Мстителей ещё нет: «рейтинг» — герои войны и кинохроники, «фандом» — письма поклонников, вырезки, плакаты, комиксы, радиопередачи; хештегов и мерча из будущего нет.` : ''} Дай: рейтинг популярности героев у публики — наши герои и 4–6 других Мстителей и героев этого года по канону (кто тогда действует, а кто мёртв, в розыске или пропал — честно), очки 0–100, у наших — их текущая популярность; и 5–8 живых примет фандома вокруг наших героев: фан-клубы, мерч, граффити, косплей, фанфики, хештеги, хейтеры и петиции — с конкретикой этого города и года. Ответь только JSON: {"rating":[{"name":"геройское имя","score":80,"note":"почему, 3–8 слов","ours":true}],"fans":[{"kind":"клуб|мерч|граффити|косплей|фанфики|хештег|хейтеры|петиция","about":"геройское имя","t":"что именно, 8–20 слов"}]}`;
     const j = await A.askJson([{ role: 'system', content: sys }, { role: 'user', content: `Наши герои:\n${heroLines()}\n\n${storyBits()}${canonText() ? `\n\nКанон:\n${canonText()}` : ''}` }], 2600, { what: 'Рейтинг и фанаты', check: (x) => arr(x?.rating).length });
     M().fans = {
         year: year(), at: Date.now(),
@@ -311,7 +332,8 @@ async function makeFans() {
 
 async function makeRumors() {
     const secret = heroesNow().filter(x => x.h.secret && str(x.h.alias));
-    const sys = `Ты — сарафанное радио и жёлтая пресса мира ролевой (AU по MCU). Напиши свежие слухи о героях: что говорят в соцсетях, в барах, в таблоидах. ${secret.length ? `Обязательно — «кто под маской» у ${secret.map(x => str(x.h.alias)).join(', ')}: догадки публики, в основном неверные и смешные; если риск раскрытия высокий — одна догадка опасно близко к правде, но без доказательств.` : ''} Правды публика не знает. 4–6 слухов, каждый 1–2 предложения, с источником. Ответь только JSON: {"rumors":[{"about":"геройское имя","text":"слух","src":"где говорят: таблоид, форум, бариста…","truth":"правда|полуправда|враньё"}]}`;
+    const era40 = eraCommsNote();   // 1.0: в сороковых слухи — в окопах, барах и газетах, не в соцсетях
+    const sys = `Ты — сарафанное радио и жёлтая пресса мира ролевой (AU по MCU). Год истории — ${year() || 'не записан'}. Напиши свежие слухи о героях: что говорят ${era40 ? `в окопах, в барах, в газетах и по радио. ${era40}` : 'в соцсетях, в барах, в таблоидах.'} ${secret.length ? `Обязательно — «кто под маской» у ${secret.map(x => str(x.h.alias)).join(', ')}: догадки публики, в основном неверные и смешные; если риск раскрытия высокий — одна догадка опасно близко к правде, но без доказательств.` : ''} Правды публика не знает. 4–6 слухов, каждый 1–2 предложения, с источником. Ответь только JSON: {"rumors":[{"about":"геройское имя","text":"слух","src":"где говорят: таблоид, форум, бариста…","truth":"правда|полуправда|враньё"}]}`;
     const risk = secret.map(x => `${str(x.h.alias)}: риск раскрытия ${riskWord(riskOf(x.name))}; что видели люди: ${cluesOf(x.name).slice(-3).map(c => c.t).join('; ') || '—'}`).join('\n');
     const j = await A.askJson([{ role: 'system', content: sys }, { role: 'user', content: `Герои:\n${heroLines()}\n${risk ? `\nТайны:\n${risk}\n` : ''}\n${storyBits()}\n\nУже ходили (не повторяй):\n${M().rumors.slice(-6).map(r => `- ${r.text}`).join('\n') || '—'}` }], 2200, { what: 'Слухи', check: (x) => arr(x?.rumors).length });
     const list = arr(j.rumors).map(r => ({ id: A.uid(), about: str(r?.about).slice(0, 40), text: str(r?.text).slice(0, 260), src: str(r?.src).slice(0, 60), truth: str(r?.truth).slice(0, 12), at: Date.now(), year: year() })).filter(r => r.text);
@@ -419,7 +441,7 @@ export function heroesHtml() {
 
     ${A.sec('Рейтинг и фанаты', fans ? `${fans.year || ''}` : '')}
     ${fans ? `<div class="lf-hr-rate">${fans.rating.map((r, k) => `<div class="lf-hr-rr${r.ours ? ' ours' : ''}"><b>${k + 1}</b><span>${esc(r.name)}<small>${esc(r.note)}</small></span><i style="--v:${r.score}"></i><em>${r.score}</em></div>`).join('')}</div>
-        <div class="lf-hr-fans">${fans.fans.map(f => `<div class="lf-hr-fan">${A.icon(FAN_IC[f.kind] || 'heart')}<span><small>${esc(f.kind)}${f.about ? ` · ${esc(f.about)}` : ''}</small>${esc(f.t)}</span></div>`).join('')}</div>` : '<div class="lf-hint">Кто популярнее среди Мстителей этого года, фан-клубы, мерч, граффити, косплей, хейтеры — по канону и тому, что было в истории.</div>'}
+        <div class="lf-hr-fans">${fans.fans.map(f => `<div class="lf-hr-fan">${A.icon(FAN_IC[f.kind] || 'heart')}<span><small>${esc(f.kind)}${f.about ? ` · ${esc(f.about)}` : ''}</small>${esc(f.t)}</span></div>`).join('')}</div>` : (eraCommsNote() ? '<div class="lf-hint">Кто на слуху в этом году — герои войны и кинохроники, письма поклонников, вырезки, плакаты — по канону и тому, что было в истории.</div>' : '<div class="lf-hint">Кто популярнее среди Мстителей этого года, фан-клубы, мерч, граффити, косплей, хейтеры — по канону и тому, что было в истории.</div>')}
     <div class="lf-actions tight"><button class="lf-btn" data-act="hr-fans">${A.icon('refresh')} ${fans ? 'Обновить' : 'Что творится в фандоме'}</button></div>
 
     ${A.sec('Слухи', 'кто под маской и не только')}
@@ -427,7 +449,7 @@ export function heroesHtml() {
         <div class="lf-rumor-f"><small>${A.icon('ear')} ${esc(r.src || 'говорят')}${r.about ? ` · ${esc(r.about)}` : ''}</small>
         <button class="lf-truth ${truthCls(r.truth)}">${esc(r.truth || '?')}</button>
         <button class="lf-iconbtn sm${m.rumorPush?.id === r.id ? ' on' : ''}" data-act="hr-rumor-push" data-id="${esc(r.id)}" title="Пустить в историю">${A.icon('message')}</button>
-        <button class="lf-iconbtn sm" data-act="hr-rumor-del" data-id="${esc(r.id)}" title="Выбросить">${A.icon('x')}</button></div></div>`).join('') : '<div class="lf-hint">Что говорят о героях в соцсетях, барах и таблоидах — и кто, по мнению публики, под маской.</div>'}
+        <button class="lf-iconbtn sm" data-act="hr-rumor-del" data-id="${esc(r.id)}" title="Выбросить">${A.icon('x')}</button></div></div>`).join('') : (eraCommsNote() ? '<div class="lf-hint">Что говорят о героях в окопах, барах и газетах — и кто, по мнению публики, кем был.</div>' : '<div class="lf-hint">Что говорят о героях в соцсетях, барах и таблоидах — и кто, по мнению публики, под маской.</div>')}
     <div class="lf-actions tight"><button class="lf-btn" data-act="hr-rumors">${A.icon('ear')} Свежие слухи</button></div>
 
     ${dead.length || m.memorials.length ? `${A.sec('Мемориалы', dead.length ? dead.map(x => esc(str(x.h.alias) || short(x.name))).join(', ') : '')}

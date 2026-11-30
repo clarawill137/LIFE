@@ -621,9 +621,11 @@ async function findOld(who) {
         have.list.filter(w => w.status === 'on' && isOld(w)).length ? `Уже записано: ${have.list.filter(w => w.status === 'on' && isOld(w)).map(w => w.t).join('; ')}` : '',
         have.scars.length ? `Шрамы уже записаны: ${have.scars.map(s => s.t).join('; ')}` : ''].filter(Boolean).join('\n\n');
     if (!card && !lore) throw new Error('не нашла про это ни карточки, ни записей в лорбуках');
-    const out = await (A.askFill || A.askModel)([{ role: 'system', content: OLD_SYSTEM }, { role: 'user', content: input }], 1500, 'Старые раны', { who, acts: false, pairs: false });
-    const j = A.extractJson(out);
-    if (!j) throw new Error('модель не прислала JSON — попробуй ещё раз');
+    const msgs = [{ role: 'system', content: OLD_SYSTEM }, { role: 'user', content: input }];
+    // 1.0: с переспросом и настоящей причиной
+    const j = A.askFillJson
+        ? await A.askFillJson(msgs, 1500, { what: 'Старые раны', check: (x) => !!x && typeof x === 'object' }, { who, acts: false, pairs: false })
+        : await A.askJson(msgs, 1500, { what: 'Старые раны', check: (x) => !!x && typeof x === 'object' });
     const now = rpNow();
     const h = H();
     let n = 0;

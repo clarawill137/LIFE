@@ -1,10 +1,13 @@
-// Рука. У кого протез (по карточке и «неизменному» ляп-фикса: «металлическая / бионическая рука», «протез руки» —
-// или отмечено руками в настройках) — его состояние отдельным трекером: на нём / снят (где лежит) / повреждён /
-// барахлит / на обслуживании (где, у кого). Летописец отмечает по тексту поста, снять и надеть — тапом в Сцене.
-// Модель знает, что с рукой сейчас (протеза нет — никаких металлических пальцев, всё одной рукой), ляп-фикс
-// сверяет с этим, на кадрах он без руки. Лор в коде не живёт: кто с протезом — из карточек.
+// Рука. У кого протез (по карточке, облику эпохи из Реестра ядра и «неизменному» ляп-фикса: «металлическая /
+// бионическая рука», «протез руки» — или отмечено руками в настройках) — его состояние отдельным трекером: на нём /
+// снят (где лежит) / повреждён / барахлит / на обслуживании (где, у кого). Летописец отмечает по тексту поста, снять
+// и надеть — тапом в Сцене. Модель знает, что с рукой сейчас (протеза нет — никаких металлических пальцев, всё одной
+// рукой), ляп-фикс сверяет с этим, на кадрах он без руки. Лор в коде не живёт: кто с протезом — из карточек.
+// 1.0: эпохи. «Металлической руки ещё нет», «обе руки свои» — это не протез (карточка сороковых так и пишет);
+// «неизменное» — своё на эпоху (ляп-фикс), облик эпохи — из Реестра.
 
-import { cardText } from './lore.js';
+import { cardText, eraLook } from './lore.js';
+import { factsOf } from './slip.js';
 
 let A = null;
 export function initArm(api) { A = api; }
@@ -42,10 +45,27 @@ function M() {
 
 const ARM_RE = /(?:металлическ|бионическ|кибернетическ|механическ|вибраниумов|стальн|роботизированн)[а-яё]*\s+(?:(?:лев|прав)[а-яё]*\s+)?рук|протез[а-яё]*\s+(?:(?:лев|прав)[а-яё]*\s+)?рук|рук[а-яё]*[\s-]+протез|(?:metal(?:lic)?|bionic|cybernetic|vibranium|prosthetic)\s+(?:(?:left|right)\s+)?arm/i;
 
-/** Протез руки по карточке и «неизменному» ляп-фикса: { what, side } или null. */
+// «обе руки свои», «two flesh-and-blood arms» — прямо сказано, что протеза нет
+const BOTH_RE = /(?:two|both)\s+(?:of\s+his\s+|of\s+her\s+)?(?:own\s+)?(?:flesh(?:[\s-]+and[\s-]+blood)?|human|real|natural)\s+arms|both\s+(?:of\s+)?(?:his|her)\s+arms\s+(?:are\s+)?(?:still\s+)?(?:his|her)\s+own|обе\s+руки\s*(?:—|–|-|:)?\s*(?:ещё\s+|пока\s+)?(?:свои|целы|живые|на\s+месте)/i;
+// рядом с упоминанием — отрицание или будущее: «металлической руки ещё нет», «the metal arm does not exist yet»
+const NEG_RE = /(?:^|[^a-zа-яё])(?:no|not|never|without|yet|until|before|later|will|won['’]t|isn['’]t|doesn['’]t|hasn['’]t|нет|без|ещё\s+не|пока\s+не|не\s+было|не\s+будет|не\s+существует|появится|будет|до\s+того|прежде)(?=[^a-zа-яё]|$)/i;
+
+/** Упоминание протеза в куске t на месте at…at+len — утвердительное (не «ещё нет», не «будет потом»)? */
+function armSaid(t, at, len) {
+    const L = Math.max(t.lastIndexOf('.', at), t.lastIndexOf('!', at), t.lastIndexOf('?', at), t.lastIndexOf(';', at), t.lastIndexOf('\n', at));
+    const ends = ['.', '!', '?', ';', '\n'].map(ch => t.indexOf(ch, at + len)).filter(x => x >= 0);
+    const R = ends.length ? Math.min(...ends) : t.length;
+    const near = t.slice(Math.max(L + 1, at - 45), Math.min(R, at + len + 45));
+    return !NEG_RE.test(near);
+}
+
+/** Протез руки по карточке, облику эпохи и «неизменному» ляп-фикса: { what, side } или null. */
 export function armDetect(text) {
     const t = String(text || '');
-    const m = t.match(ARM_RE);
+    if (BOTH_RE.test(t)) return null;
+    const re = new RegExp(ARM_RE.source, 'gi');
+    let m = null;
+    for (let x = re.exec(t); x; x = re.exec(t)) { if (armSaid(t, x.index, x[0].length)) { m = x; break; } if (x[0].length === 0) re.lastIndex++; }
     if (!m) return null;
     const win = t.slice(Math.max(0, m.index - 50), m.index + m[0].length + 50);
     const side = /лев|left/i.test(m[0]) ? 'left' : /прав|right/i.test(m[0]) ? 'right' : /лев[а-яё]*\s+(?:плеч|рук|сторон)|left (?:arm|shoulder)/i.test(win) ? 'left' : /прав[а-яё]*\s+(?:плеч|рук|сторон)|right (?:arm|shoulder)/i.test(win) ? 'right' : '';
@@ -62,11 +82,17 @@ export function armInfo(who) {
     const k = keyOf(who);
     const h = cfg().cards[k];
     if (h?.hand) return h.has ? { what: h.what || 'протез руки', side: h.side || '' } : null;
-    let a = auto.get(k);
+    let look = '';
+    try { look = eraLook(who); } catch { /* */ }
+    let facts = '';
+    try { facts = factsOf(who); } catch { /* */ }
+    const ak = `${k}|${look}|${facts}`;   // облик и «неизменное» — свои у эпохи
+    let a = auto.get(ak);
     if (!a || Date.now() - a.at > 60000) {
-        const facts = Object.entries(A.settings().slip?.facts || {}).find(([n]) => A.sameName(n, who))?.[1] || '';
-        a = { at: Date.now(), d: armDetect(`${cardText(who, 9000)}\n${facts}`) };
-        auto.set(k, a);
+        // облик эпохи из Реестра главнее: «обе руки свои» в нём — протеза в этом времени нет, что бы ни писала карточка
+        const d = look && BOTH_RE.test(look) ? null : armDetect(`${cardText(who, 9000)}\n${look}\n${facts}`);
+        a = { at: Date.now(), d };
+        auto.set(ak, a);
     }
     return a.d;
 }
@@ -280,7 +306,7 @@ export async function armClick(act, el) {
         const has = !armInfo(who);
         const d = armDetect(cardText(who, 9000));
         c.cards[k] = { hand: true, has, what: d?.what || 'металлическая рука', side: d?.side || 'left' };
-        auto.delete(k);
+        for (const x of [...auto.keys()]) if (x === k || x.startsWith(`${k}|`)) auto.delete(x);
         A.saveSettings();
         A.updatePrompt?.();
         A.render?.();

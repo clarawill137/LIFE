@@ -2,8 +2,11 @@
 // приступ (жжёт изнутри, темнеет в глазах). Энергия живёт сама по времени истории: к норме за сутки, давление копится
 // между приступами, стресс и сила разгоняют, покой и близость гасят. Перевалило — приступ: тебе сигнал сыграть,
 // модели — что видно снаружи. Через ту же энергию она чувствует малыша. Приступы «боли от Камней» из травм — отсюда.
+// 1.0: Камни — только в основной ролке (эпоха мира по умолчанию, её слова 30.11: «камней у Хеди нет ни в какой эпохе
+// кроме 2024»). В чатах прошлых эпох их нет нигде: ни карточки, ни заметки модели, ни экрана, ни кубика, ни «Силы».
 
 import { pregOf } from './zr.js';
+import { eraId, defaultEra } from './scope.js';
 
 let A = null;
 export function initStones(api) { A = api; }
@@ -26,7 +29,18 @@ function cfg() {
     }
     return c;
 }
-export const stonesOn = () => cfg().on !== false && !!cfg().who;
+/**
+ * Есть ли Камни в этой эпохе. Без ядра или вне мира — как раньше (есть). settings.stones.eras — свой список эпох
+ * (на будущее: эпоха «мёртвой» 2023–24); нет его — только эпоха мира по умолчанию.
+ */
+export function stonesHere() {
+    const e = eraId();
+    if (!e) return true;
+    const c = cfg();
+    const list = Array.isArray(c.eras) && c.eras.length ? c.eras.map(String) : [defaultEra()].filter(Boolean);
+    return !list.length || list.includes(e) || list.includes('*');
+}
+export const stonesOn = () => cfg().on !== false && !!cfg().who && stonesHere();
 export const stonesWho = () => cfg().who || '';
 
 function M() {

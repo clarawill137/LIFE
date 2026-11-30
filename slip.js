@@ -1,12 +1,17 @@
 // Ляп-фикс. Летописец после поста сверяет его с тем, что Life знает точно: неизменное о персонажах
 // (у Баки металлическая рука — левая), одежда из Гардероба, раны, срок из Зёрнышка, кто в сцене, время и место.
 // Ляп — чип ⚠ под постом; тап — список: что не так и как правильно; «Исправить» меняет в посте только кривую фразу.
+// 1.0: «неизменное» — своё у каждой эпохи (ключ облика, как у «Жизни»): записанное в основной ролке — её; в чате
+// прошлой эпохи — своё (пусто, пока не впишешь) + облик эпохи из Реестра ядра («обе руки свои, военная форма»).
 
 import { setMesText } from './mend.js';
 import { hurtFacts } from './hurt.js';
 import { armFact } from './arm.js';
 import { pregnancies } from './zr.js';
 import { canonText, eraLine, canonCfgHtml, canonInput, canonClick } from './canon.js';
+import { lifeKey } from './sim.js';
+import { eraLook } from './lore.js';
+import { pastEra, eraId } from './scope.js';
 
 let A = null;
 export function initSlip(api) { A = api; }
@@ -25,8 +30,9 @@ function cfg() {
 }
 export const slipOn = () => cfg().on !== false;
 
-/** Один раз: то, в чём модели путаются чаще всего. */
+/** Один раз: то, в чём модели путаются чаще всего (в основной ролке — в прошлых эпохах у Баки другая рука). */
 function seed(c) {
+    if (pastEra()) return;
     let names = [];
     try { names = A.groupMembers().map(A.canonName); } catch { /* */ }
     if (!names.length) return;
@@ -36,7 +42,14 @@ function seed(c) {
     A.saveSettings();
 }
 
-export function factsOf(who) { const c = cfg(); const k = Object.keys(c.facts).find(n => A.sameName(n, who)); return k ? String(c.facts[k] || '').trim() : ''; }
+const fKey = (who) => { try { return lifeKey(who); } catch { return A.canonName(who) || who; } };
+/** Ключ «неизменного» человека: в основной ролке — имя (старые записи), в прошлой эпохе — имя@облик. */
+function factKey(c, who) {
+    const k = fKey(who);
+    if (String(k).includes('@')) return k;
+    return Object.keys(c.facts).find(n => !n.includes('@') && A.sameName(n, who)) || k;
+}
+export function factsOf(who) { const c = cfg(); return String(c.facts[factKey(c, who)] || '').trim(); }
 
 // ───────────── сверка для Летописца ─────────────
 
@@ -77,6 +90,8 @@ function factsText(i) {
         const bits = [];
         const f = factsOf(n);
         if (f) bits.push(`неизменное: ${f}`);
+        // прошлая эпоха: облик этого времени из Реестра — в 1943-м у Баки обе руки свои, у Хеди тёмные кудри
+        if (pastEra()) { try { const lk = eraLook(n); if (lk) bits.push(`облик в эти годы: ${A.cut(lk, 220)}`); } catch { /* */ } }
         if (!here.length || here.some(h => A.sameName(h, n))) {
             const w = worn(n);
             if (w) bits.push(`одет(а): ${A.cut(w, 180)}`);
@@ -291,11 +306,17 @@ export function slipCfgHtml() {
     const add = (n) => { n = A.canonName(n); if (n && !names.some(x => A.sameName(x, n))) names.push(n); };
     for (const n of A.groupMembers()) add(n);
     add(A.ctx().name1);
-    for (const n of Object.keys(c.facts)) if (String(c.facts[n] || '').trim()) add(n);
+    const past = pastEra();
+    // записи этой эпохи (в прошлой — «имя@облик», в основной — просто имя)
+    for (const k of Object.keys(c.facts)) {
+        if (!String(c.facts[k] || '').trim()) continue;
+        const name = k.split('@')[0];
+        if (past ? (k.includes('@') && fKey(name) === k) : !k.includes('@')) add(name);
+    }
     return `${A.sec('Ляп-фикс', slipOn() ? 'сверяет каждый пост' : 'выключен')}
     <label class="lf-switch"><input type="checkbox" data-act="sl-on" ${slipOn() ? 'checked' : ''}><span></span>Сверять посты (чип ⚠ под постом)</label>
     <div class="lf-sl-facts">${names.map(n => `<div class="lf-field"><label>${esc(n)} — неизменное</label><input type="text" data-in="sl-fact" data-name="${esc(n)}" value="${esc(factsOf(n))}" placeholder="что модели нельзя путать: рука, шрам, цвет глаз…"></div>`).join('')}</div>
-    <div class="lf-hint">Ещё сверяется сама: одежда из Гардероба, раны, срок из Зёрнышка, кто был в сцене, время и место. Правит только кривую фразу — остальной пост не трогает.</div>
+    <div class="lf-hint">${past ? `«Неизменное» здесь — своё у эпохи ${esc(eraId())}: из основной ролки сюда ничего не переходит, а облик этих лет (рука, волосы, шрамы) Life берёт из Реестра сама. ` : ''}Ещё сверяется сама: одежда из Гардероба, раны, срок из Зёрнышка, кто был в сцене, время и место. Правит только кривую фразу — остальной пост не трогает.</div>
     ${canonCfgHtml()}`;
 }
 
@@ -304,7 +325,7 @@ export function slipInput(el) {
     if (el.dataset.in !== 'sl-fact') return false;
     const c = cfg();
     const name = el.dataset.name;
-    const k = Object.keys(c.facts).find(n => A.sameName(n, name)) || name;
+    const k = factKey(c, name);
     const v = String(el.value || '').trim();
     if (v) c.facts[k] = v.slice(0, 300); else delete c.facts[k];
     A.saveSettings();

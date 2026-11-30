@@ -49,7 +49,7 @@ import { initJohari, johariPrompt, johariChron, johariAfterPost, johariHtml, joh
 import { initCowriter, cowriterAfterPost, cowriterHtml, cowriterClick } from './cowriter.js';
 import { initHabits, habitsPrompt, habitsHtml, habitsClick } from './habits.js';
 import { initCrowd, crowdPrompt, crowdSceneHtml, crowdClick } from './crowd.js';
-import { initStones, stonesNow, stonesPrompt, stonesChron, stonesAfterPost, stonesHtml, stonesClick, stonesOwns } from './stones.js';
+import { initStones, stonesNow, stonesPrompt, stonesChron, stonesAfterPost, stonesHtml, stonesClick, stonesOwns, stonesHere } from './stones.js';
 import { initEra, applyEra, eraHtml, eraClick } from './era.js';
 import { initFix, paintFix, fixTap, fixClick, rewriteFor, noteOnce, noteGenEnd, fixOpen } from './fix.js';
 import { initMarks, paintMarks, paintMarksBar, marksClick, marksHtml, markToggle, markOn as markOnPost } from './marks.js';
@@ -178,7 +178,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '0.99.0';
+const VERSION = '1.0.0';
 const PROMPT_KEY = 'life_move';
 // 0.90 (SunnyMemories «якорь глубины», «Берём»): «Последние дни» — на одном месте промпта, сдвигается раз в N ответов.
 // Начало промпта до этого места не меняется — кэш Opus (claude.cachingAtDepth в config.yaml таверны) не слетает.
@@ -747,10 +747,25 @@ function horaeName(n, st = worldState()) {
 
 function userAvatar() { return document.querySelector('#chat .mes[is_user="true"] .avatar img')?.getAttribute('src') || ''; }
 
+/**
+ * 1.0: аватарка персоны в чате прошлой эпохи — облик эпохи из Реестра ядра (в 1943-м — Тео с тёмными кудрями), а не
+ * та, с которой написаны её старые посты. В основной ролке и без ядра — '' (как было: с её поста в чате).
+ */
+function eraPersonaAvatar() {
+    try {
+        const cx = timelineCx();
+        if (!cx?.era || !cx.world || String(cx.era.id) === String(cx.world.defaultEra || '')) return '';
+        if (cx.chatId && String(cx.chatId) !== String(ctx().getCurrentChatId?.() || '')) return '';
+        return String(cx.persona?.avatar || '');
+    } catch { return ''; }
+}
+
 function avatarUrl(name, full = false) {
     const c = ctx();
     const n = canonName(name);
     if (norm(n) === norm(c.name1)) {
+        const ea = eraPersonaAvatar();
+        if (ea) return full ? `/User Avatars/${encodeURIComponent(ea)}` : `/thumbnail?type=persona&file=${encodeURIComponent(ea)}`;
         const t = userAvatar();
         if (full && t.includes('thumbnail')) {
             try { const f = new URL(t, location.href).searchParams.get('file'); if (f) return `/User Avatars/${encodeURIComponent(f)}`; } catch { /* */ }
@@ -4097,7 +4112,8 @@ async function onClick(ev) {
                 ${sec(`${esc(B)} → ${esc(A)}`)}
                 ${SCALES.map(([f, label]) => rng('ba', f, label, theirs[f])).join('')}
                 <button class="lf-btn primary full" data-act="pair-save">${icon('check')} Сохранить</button>
-                <div class="lf-hint">Это точка отсчёта — дальше Летописец двигает шкалы сам после каждого поста, отдельно для каждой стороны. Шкала под замком стоит на месте, что бы ни случилось; «Любовь» Летописец не трогает вовсе — её ставишь ты.</div>`);
+                <button class="lf-btn ghost full" data-act="ty-fill" data-a="${esc(canonName(ui.who))}" data-b="${esc(canonName(ui.pair))}">${icon('sparkles')} Собрать все шкалы из истории</button>
+                <div class="lf-hint">Это точка отсчёта — дальше Летописец двигает шкалы сам после каждого поста, отдельно для каждой стороны. Шкала под замком стоит на месте, что бы ни случилось; «Любовь» Летописец не трогает вовсе — её ставишь ты (или «Собрать из истории»: умная модель читает этот чат и ставит, где чувства стоят сейчас, на дату и эпоху чата; запертое не трогает).</div>`);
             break;
         }
         case 'pair-save': {
@@ -4610,6 +4626,7 @@ globalThis.LifeBridge = {
             sleep: (who) => sleepDebtOf(who),                                      // { debt, nights, last } или null
             needs: (who) => innerNeeds(who),                                       // { food, energy, clean, health } или null
             stones: () => stonesNow(),                                             // { who, lvl, mode, pend } или null
+            stonesHere: () => stonesHere(),                                        // 1.0: есть ли Камни в этой эпохе (только основная ролка)
             patience: () => bickerPatience(),                                      // { who, pat, cur } или null
             trigAt: (i) => trigAt(i),                                              // триггеры, сработавшие в посте i
             mood: () => moodNow(),

@@ -6,8 +6,12 @@
 // подобрать умной модели — по характерам, тропам пары и скрытому характеру твоей персоны.
 // Новые шкалы Летописец двигает своим ключом «ties»; записи лежат при посте, как и шкалы ядра: свайп, правка
 // и «Что записал пост» работают сами. Замки пары (их ставишь ты или код-мозг) не трогаются.
+// 1.0: «Собрать из истории» — ВСЕ шкалы пары (и ядра, и новые) умной моделью по самой истории этого чата
+// (выдержки постов, дни, моменты, свод, карточки), на дату и эпоху чата: в чате, где Летописец не шёл с начала
+// (сороковые перенесены целиком), шкалы больше не стоят на «по умолчанию». Запертое не трогается.
 
 import { str, arr, clamp } from './hudkit.js';
+import { historyDigest } from './ritual.js';
 
 let A = null;
 export function initTies(api) { A = api; }
@@ -278,7 +282,7 @@ export function tiesPairHtml(who, other) {
     const rows = c.on.map(f => `<div class="lf-b2-row${Math.abs(mine[f] - theirs[f]) >= 25 ? ' asym' : ''}">${A.icon(iconOf(f))}<span>${esc(tiesLabel(f))}</span><span class="lf-b2-m">${meter(mine[f])}</span><span class="lf-b2-m">${meter(theirs[f])}</span></div>`).join('');
     const nRules = [[a, b], [b, a]].reduce((n, [x, y]) => n + Object.values(M().rules[dk(x, y)] || {}).filter(hasRule).length, 0);
     return `${rows ? `<div class="lf-bars2 lf-ty" data-act="ty-set" data-a="${esc(a)}" data-b="${esc(b)}">${rows}</div>` : ''}
-    <div class="lf-chips wrap lf-ty-acts"><button class="lf-chip" data-act="ty-set" data-a="${esc(a)}" data-b="${esc(b)}">${A.icon('sliders')} Шкалы пары${c.off.length || c.on.length ? ` · свои` : ''}${nRules ? ` · факторов ${nRules}` : ''}</button><button class="lf-chip" data-act="ty-log" data-a="${esc(a)}" data-b="${esc(b)}">${A.icon('notes')} Журнал</button></div>`;
+    <div class="lf-chips wrap lf-ty-acts"><button class="lf-chip" data-act="ty-fill" data-a="${esc(a)}" data-b="${esc(b)}">${A.icon('sparkles')} Собрать из истории</button><button class="lf-chip" data-act="ty-set" data-a="${esc(a)}" data-b="${esc(b)}">${A.icon('sliders')} Шкалы пары${c.off.length || c.on.length ? ` · свои` : ''}${nRules ? ` · факторов ${nRules}` : ''}</button><button class="lf-chip" data-act="ty-log" data-a="${esc(a)}" data-b="${esc(b)}">${A.icon('notes')} Журнал</button></div>`;
 }
 
 function setSheet(a, b) {
@@ -304,10 +308,10 @@ function setSheet(a, b) {
         <div class="lf-ty-list">${active.map(row).join('') || '<div class="lf-empty small">У пары не осталось шкал.</div>'}</div>
         <div class="lf-actions">
             <button class="lf-btn primary" data-act="ty-ai" data-a="${esc(a)}" data-b="${esc(b)}">${A.icon('sparkles')} Подобрать факторы</button>
-            ${c.on.length ? `<button class="lf-btn" data-act="ty-fill" data-a="${esc(a)}" data-b="${esc(b)}">${A.icon('book')} Новые шкалы — по истории</button>` : ''}
+            <button class="lf-btn" data-act="ty-fill" data-a="${esc(a)}" data-b="${esc(b)}">${A.icon('book')} Все шкалы — из истории</button>
         </div>
         <div class="lf-chips wrap"><button class="lf-chip" data-act="pr-edit" data-a="${esc(a)}" data-b="${esc(b)}">${A.icon('heart')} Тропы и курс пары</button></div>
-        <div class="lf-hint">«Подобрать факторы» — умная модель по характерам, тропам, своду истории и скрытому характеру твоей персоны предложит, что у каждого растит и роняет каждую шкалу. Всё можно переписать руками.</div>`);
+        <div class="lf-hint">«Подобрать факторы» — умная модель по характерам, тропам, своду истории и скрытому характеру твоей персоны предложит, что у каждого растит и роняет каждую шкалу. «Все шкалы — из истории» — расставит, где они стоят сейчас, по самому чату (на дату и эпоху чата); запертые не трогает. Всё можно переписать руками.</div>`);
 }
 
 function ruleSheet(a, b, f) {
@@ -391,8 +395,21 @@ const AI_RULES = `Ты помогаешь автору литературной 
 Это вымысел, а не терапия: не своди пару к «здоровым отношениям» и не пиши языком психологов; у своих привязанность может быть больше здравого смысла — так и оставь. Факторы — то, что видно в сцене (2–3 коротких через «;», со строчной, без имени в начале), а не абстракции вроде «проявляет уважение». Скрытый характер персоны игрока нужен, чтобы понять, какие её естественные поступки на что влияют; за неё не решай и её саму не пересказывай.
 Ответь только JSON: {"rules":[{"from":"имя","to":"имя","scale":"id шкалы","up":"…","down":"…","goal":null}]}`;
 
-const AI_FILL = `Ты помогаешь автору литературной ролевой истории на русском. По своду истории, карточкам и характерам оцени, где сейчас стоят названные шкалы у пары — отдельно в каждую сторону (чувства несимметричны). 0 — нет вовсе, 50 — заметно, 100 — предел. Опирайся на прожитое в истории, а не на последние посты; чего в истории нет — ставь осторожно, ближе к началу шкалы.
-Ответь только JSON: {"values":[{"from":"имя","to":"имя","scale":"id шкалы","v":0}]}`;
+// что значит каждая шкала ядра — для оценки по истории
+const CORE_SAYS = {
+    trust: 'доверие: верит ли словам и намерениям другого, открывается ли',
+    closeness: 'близость: насколько другой свой, родной, как тянется к нему',
+    desire: 'влечение: физическое, телесное желание',
+    jealousy: 'ревность: тревога за своё место рядом с другим, к соперникам',
+    tension: 'напряжение: недосказанное, обиды, конфликт, что копится между ними',
+    guilt: 'вина перед другим',
+    love: 'любовь: глубокая, романтическая или жертвенная — не влюблённость на день',
+};
+
+const AI_FILL_ALL = `Ты помогаешь автору литературной ролевой истории на русском. Нужно расставить шкалы отношений пары так, как они стоят СЕЙЧАС — на дату этого чата и по тому, что прожито в ЭТОМ чате: выдержки из постов (от давних к свежим), дни, моменты, свод, карточки и характеры.
+Оценивай отдельно в каждую сторону: чувства несимметричны — один может уже любить без памяти, а второй только присматриваться. 0 — нет вовсе, 50 — заметно, 100 — предел. Смотри на поступки и слова в истории, на то, что каждый знает о другом на эту дату, и на их прошлое (то, что было до чата, по карточкам). Чего в истории и карточках нет — осторожно, ближе к началу шкалы; что будет у них позже по хронологии — не переноси сюда.
+Это вымысел, а не терапия: не своди пару к «здоровым отношениям», не сглаживай.
+Ответь только JSON: {"values":[{"from":"имя","to":"имя","scale":"id шкалы","v":0,"why":"почему так, 3–10 слов"}]} — каждая названная шкала, обе стороны.`;
 
 async function aiRules(a, b) {
     const c = pairCfg(a, b);
@@ -417,19 +434,47 @@ async function aiRules(a, b) {
     return n;
 }
 
-async function aiFill(a, b) {
+/**
+ * Все шкалы пары по истории этого чата (1.0): шкалы ядра — точкой отсчёта (relSet, записи Летописца остаются),
+ * новые — своей точкой отсчёта. Запертые (её замок или код-мозг) не трогаются. → { n, locked, why }
+ */
+async function aiFillAll(a, b) {
     const c = pairCfg(a, b);
-    if (!c.on.length) throw new Error('у пары нет новых шкал');
-    const usr = `${pairBrief(a, b)}\n\nШкалы: ${c.on.map(f => `${f} — ${EX[f][4]}`).join('; ')}`;
-    const j = await (A.askFillJson || A.askJson)([{ role: 'system', content: AI_FILL }, { role: 'user', content: usr }], 1200, { check: (x) => Array.isArray(x?.values) && x.values.length, what: 'Шкалы по истории' }, { who: [a, b], acts: false });
-    let n = 0;
-    for (const r of arr(j.values).slice(0, 40)) {
+    const scales = [...CORE.map(x => x[0]).filter(f => !c.off.includes(f)), ...c.on];
+    if (!scales.length) throw new Error('у пары не осталось шкал — включи их в «Шкалы пары»');
+    const locked = (from, to, f) => isCore(f) && Number.isFinite(pinOf(from, to)[f]);
+    const ask = scales.filter(f => !(locked(a, b, f) && locked(b, a, f)));
+    if (!ask.length) throw new Error('все шкалы пары под замком — сними замок, чтобы расставить');
+    const lockLines = [[a, b], [b, a]].map(([x, y]) => { const l = scales.filter(f => locked(x, y, f)); return l.length ? `${A.shortName(x)} → ${A.shortName(y)}: ${l.map(tiesLabel).join(', ')}` : ''; }).filter(Boolean);
+    let moments = [];
+    try { moments = arr(A.relationsState(true)?.[pk(a, b)]?.moments).slice(-14).map(m => `#${m.mes} ${m.text}`); } catch { /* */ }
+    const days = Object.values(A.chatMeta().days?.sum || {}).map(x => x?.text).filter(Boolean).slice(-16).join('\n');
+    let hist = '';
+    try { hist = historyDigest(30000, A); } catch { /* */ }
+    if (!hist && !moments.length && !days) throw new Error('в чате пока нечего читать');
+    const usr = [
+        pairBrief(a, b),
+        `Шкалы: ${ask.map(f => `${f} — ${EX[f] ? EX[f][4] : CORE_SAYS[f] || tiesLabel(f).toLowerCase()}`).join('; ')}`,
+        lockLines.length ? `Под замком (их не оценивай): ${lockLines.join('; ')}` : '',
+        moments.length ? `Ключевые моменты пары (Летописец):\n${moments.join('\n')}` : '',
+        days ? `Коротко по дням:\n${days}` : '',
+        hist ? `Выдержки из истории этого чата:\n${hist}` : '',
+    ].filter(Boolean).join('\n\n');
+    const j = await (A.askFillJson || A.askJson)([{ role: 'system', content: AI_FILL_ALL }, { role: 'user', content: usr }], 2600,
+        { check: (x) => Array.isArray(x?.values) && x.values.length, what: 'Отношения по истории' }, { who: [a, b], acts: false });
+    let n = 0, skip = 0;
+    const why = [];
+    for (const r of arr(j.values).slice(0, 80)) {
         const from = A.canonName(str(r?.from, 50)), to = A.canonName(str(r?.to, 50)), f = str(r?.scale, 20);
-        if (!c.on.includes(f) || !Number.isFinite(Number(r?.v)) || ![[a, b], [b, a]].some(([x, y]) => A.sameName(from, x) && A.sameName(to, y))) continue;
-        setValue(from, to, f, Number(r.v));
-        n++;
+        const v = Number(r?.v);
+        if (!ask.includes(f) || !Number.isFinite(v) || ![[a, b], [b, a]].some(([x, y]) => A.sameName(from, x) && A.sameName(to, y))) continue;
+        const [x, y] = A.sameName(from, a) ? [a, b] : [b, a];
+        if (EX[f]) { setValue(x, y, f, v); n++; }
+        else if (A.relSet?.(x, y, f, v)) n++;
+        else { skip++; continue; }
+        if (str(r?.why, 120) && why.length < 6 && (f === 'love' || f === 'trust' || f === 'closeness')) why.push(`${A.shortName(x)} → ${A.shortName(y)}, ${tiesLabel(f).toLowerCase()} ${clamp(Math.round(v), 0, 100)}: ${str(r.why, 120)}`);
     }
-    return n;
+    return { n, skip, why };
 }
 
 /** Поставить новую шкалу в значение: двигаем точку отсчёта, записи Летописца остаются. */
@@ -476,15 +521,30 @@ export async function tiesClick(act, el) {
             setSheet(a, b);
             return true;
         }
-        case 'ty-ai': case 'ty-fill': {
+        case 'ty-ai': {
             const cm = A.chatMeta();
             await A.withBusy(el, async () => {
-                const n = act === 'ty-ai' ? await aiRules(a, b) : await aiFill(a, b);
+                const n = await aiRules(a, b);
                 if (A.chatMeta() !== cm) return;   // чат сменился, пока модель думала
                 A.saveMeta(); A.updatePrompt(); A.render();
-                A.toast(n ? 'success' : 'info', act === 'ty-ai' ? (n ? `Факторов вписано: ${n}. Проверь и поправь под себя.` : 'Модель ничего не предложила') : (n ? `Шкал расставлено: ${n}` : 'Модель ничего не расставила'), '✦ Шкалы пары', { timeOut: 3500 });
+                A.toast(n ? 'success' : 'info', n ? `Факторов вписано: ${n}. Проверь и поправь под себя.` : 'Модель ничего не предложила', '✦ Шкалы пары', { timeOut: 3500 });
                 setSheet(a, b);
             }, 'Думаю…');
+            return true;
+        }
+        case 'ty-fill': {
+            // 1.0: все шкалы пары — по истории чата; ошибку — тостом с причиной (раньше кнопка была только у новых шкал)
+            const cm = A.chatMeta();
+            const inSheet = !!el.closest('.lf-sheet');
+            await A.withBusy(el, async () => {
+                try {
+                    const r = await aiFillAll(a, b);
+                    if (A.chatMeta() !== cm) return;
+                    A.saveMeta(); A.updatePrompt(); A.render();
+                    A.toast(r.n ? 'success' : 'info', r.n ? `Шкал расставлено: ${r.n}${r.skip ? ` · под замком не тронула: ${r.skip}` : ''}${r.why.length ? `<br><small>${r.why.map(esc).join('<br>')}</small>` : ''}` : 'Модель ничего не расставила', `✦ ${esc(A.shortName(a))} × ${esc(A.shortName(b))} — из истории`, { timeOut: r.why.length ? 9000 : 3500, escapeHtml: false });
+                    if (inSheet) setSheet(a, b);
+                } catch (e) { A.toast('warning', esc(String(e?.message || e)), '✦ Шкалы из истории', { timeOut: 7000 }); }
+            }, 'Читаю историю…');
             return true;
         }
         default: return false;

@@ -215,9 +215,12 @@ export async function agendaUpdate({ manual = false } = {}) {
         }).join('\n\n');
         const prevEv = a.events.filter(e => e.status !== 'gone').slice(-4).map(e => `- ${e.who ? `${e.who} — ` : ''}${e.what}`).join('\n') || '(нет)';
         const user = `СОСТАВ ЭТОЙ ВЕТКИ:\n${rosterText()}\n\nСЕЙЧАС: ${[st.timestamp?.story_date, st.timestamp?.story_time].filter(Boolean).join(' ') || 'время не записано'}; место сцены: ${st.scene?.location || '—'}; в сцене: ${(st.scene?.characters_present || []).join(', ') || '—'}.\n\nПРОШЛЫЕ ПОВЕСТКИ:\n${prev}\n\nПРОШЛЫЕ СОБЫТИЯ ЗА КАДРОМ (если уже всплыли в чате — не повторяй):\n${prevEv}\n\nПОСЛЕДНИЕ СООБЩЕНИЯ ЧАТА:\n${transcript(cfg.ctx)}${echo?.text && withEvents ? `\n\n${echo.text}` : ''}\n\nОбнови повестки всех персонажей из состава. Ответ — только JSON.`;
-        const out = await A.askModel([{ role: 'system', content: systemPrompt(withEvents) }, { role: 'user', content: user }], 2600);
+        // 1.0: с переспросом — оборвался или пришёл не JSON (мысли съели токены) → второй раз с запасом; в ошибке — причина
+        const msgs = [{ role: 'system', content: systemPrompt(withEvents) }, { role: 'user', content: user }];
+        const j = A.askJson
+            ? await A.askJson(msgs, 2600, { what: 'Закулисье: повестки', check: (x) => !!x && typeof x === 'object' && (!!x.chars || !!x.events) })
+            : A.extractJson(await A.askModel(msgs, 2600));
         if (A.ctx().getCurrentChatId?.() !== chatId) return false;
-        const j = A.extractJson(out);
         if (!j || typeof j !== 'object') throw new Error('модель не прислала JSON');
         const got = j.chars && typeof j.chars === 'object' ? j.chars : {};
         const i = A.lastAiIndex();

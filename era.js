@@ -2,6 +2,8 @@
 // 40-е — бумага, печатная машинка, сепия; 2013–2016 — сталь ГИДРЫ (холодный металл, красные метки);
 // 2024 — как сейчас. Только вид — модель это не трогает.
 
+import { eraPersonaTime } from './lore.js';
+
 let A = null;
 export function initEra(api) { A = api; }
 
@@ -38,6 +40,20 @@ export function coreNow() {
         if (cx.chatId && chat && String(cx.chatId) !== String(chat)) return null;
         return cx;
     } catch { return null; }
+}
+
+/**
+ * Год в жизни человека: у всех — год истории; у персоны-путешественницы — её личное время в этой эпохе
+ * (Реестр ядра, personaTime: в 1943-м Хеди живёт серединой 2020-го — Красная комната у неё уже была).
+ */
+export function lifeYear(who) {
+    try {
+        if (who && A?.sameName?.(who, A.ctx().name1)) {
+            const m = String(eraPersonaTime() || '').match(/(19|20)\d{2}/);
+            if (m) return +m[0];
+        }
+    } catch { /* */ }
+    return storyYear();
 }
 
 export function eraOf(y) {
