@@ -144,7 +144,10 @@ export function lustPrompt(type) {
         const by = (k) => t.filter(x => x.kind === k).slice(-5).map(x => x.t).join(', ');
         rows.push(`${A.shortName(n)}: ${[by('kink') && `заводит — ${by('kink')}`, by('fetish') && `фетиши — ${by('fetish')}`, by('nogo') && `ТАБУ, не пересекать — ${by('nogo')}`, by('cold') && `гасит — ${by('cold')}`, by('libido') && `либидо — ${by('libido')}`].filter(Boolean).join('; ')}`);
     }
-    if (rows.length) out.push(`[Вкусы в постели: ${rows.join(' | ')}. Табу не нарушается и не «проверяется»; остальное — краска, к месту, не списком.]`);
+    // 1.2: вкусы ведёт Будуар (сила, контекст, границы) — своя строка не нужна, иначе дубль
+    let bd = false;
+    try { bd = !!globalThis.Buduar?.owns?.('tastes'); } catch { /* */ }
+    if (rows.length && !bd) out.push(`[Вкусы в постели: ${rows.join(' | ')}. Табу не нарушается и не «проверяется»; остальное — краска, к месту, не списком.]`);
     return out.join('\n');
 }
 
@@ -163,7 +166,7 @@ export function lustPultHtml() {
     ${group('где', 'where', WHERE)}
     ${group('слова', 'words', WORDS)}
     ${group('акценты', '', ACCENT)}
-    ${kinks.length ? group('из их вкусов', '', kinks) : ''}
+    ${(() => { let bh = ''; try { bh = globalThis.Buduar?.pultHtml?.() || ''; } catch { /* */ } return bh ? `<div class="lf-cue-g"><small>Будуар — их фетиши на эту сцену</small>${bh}</div>` : (kinks.length ? group('из их вкусов', '', kinks) : ''); })()}
     ${group('защита', 'prot', PROT)}
     ${A.cueOwnHtml(SRC)}
     ${A.cueStripHtml(SRC)}

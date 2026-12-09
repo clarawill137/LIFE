@@ -463,6 +463,18 @@ function renderCC() {
     </div>
     <div class="cc-chips wrap cc-help"><button class="cc-chip" data-cc="recap">${icon('feather')}Ранее в… — письмо соавтора</button><button class="cc-chip" data-cc="guide">${icon('book')}Что где — гайд по Life и правке постов</button></div>
 
+    ${(() => {
+        // 1.2: пульты близости — кнопками прямо здесь (её «то хуй найдёшь»); плитки соседей — Будуар, Шкаф и др.
+        let tiles = [];
+        try { tiles = api.bridgeTiles?.() || []; } catch { tiles = []; }
+        return `<div class="cc-label">Близость и соседи</div>
+    <div class="cc-grid small cc-near">
+        <button class="cc-tile" data-cc="trk" data-v="heat"><span class="cc-emo">🔥</span><span>Пульт близости</span></button>
+        <button class="cc-tile" data-cc="trk" data-v="bond"><span class="cc-emo">💗</span><span>Эмоциональная</span></button>
+        ${tiles.map(t => `<button class="cc-tile" data-cc="nb" data-v="${esc(t.id)}"><span class="cc-emo">${esc(t.ico)}</span><span>${esc(t.label)}</span></button>`).join('')}
+    </div>`;
+    })()}
+
     ${api.pultNowHtml ? (() => { const h = api.pultNowHtml(); return h ? `<div class="cc-label">Пульт мастера</div><div class="cc-chips wrap">${h}</div>` : ''; })() : ''}
 
     ${api.modesHtml ? (() => { const h = api.modesHtml(ttModes()); return h ? `<div class="cc-label">Режимы — тон сцены</div>${h}` : ''; })() : ''}
@@ -588,6 +600,8 @@ async function onCCClick(ev) {
         case 'bond': api.cycleBond?.(); renderCC(); break;
         case 'btone': api.setBondTone?.(el.dataset.v); renderCC(); break;
         case 'sheet-close': closeSheet(); break;
+        case 'trk': { const v = el.dataset.v; closeCC(); setTimeout(() => api.openTracker?.(v), 280); break; }
+        case 'nb': { const v = el.dataset.v; closeCC(); setTimeout(() => api.openTile?.(v), 280); break; }
         case 'scene': goLife('scene'); break;
         case 'map': goLife('map'); break;
         case 'person': goLife('person'); break;

@@ -11,7 +11,7 @@ import { initSim, simCfg, simChronOpts, simAfterPost, simPrompt, simClick, simSe
 import { initErrors } from './errors.js';
 import { peopleDedupe, peopleDropCards, peopleClaimEra, renderPeople, peopleClick, peoplePrompt, npcImg, peopleSetImg, findPerson, peopleList } from './people.js';
 import { agendaClick, agendaCfgHtml, agendaUpdate } from './agenda.js';
-import { initMood, MOOD_RULE, normalizeScene, moodPrompt, moodHtml, setMood, cycleIntim, moodNow, moodBrief, setTone, toggleIntimOpt, sceneLabel, cycleBond, setBondTone } from './mood.js';
+import { initMood, MOOD_RULE, normalizeScene, moodPrompt, moodHtml, setMood, cycleIntim, moodNow, moodBrief, setTone, toggleIntimOpt, sceneLabel, cycleBond, setBondTone, bondOnlyHtml } from './mood.js';
 import { initModes, MODES_KEY, MODES, modesOn, modesBrief, modesPrompt, modesHtml, toggleMode, armOnce, disarmOnce, syncBody } from './modes.js';
 import { initPult, pultPrompt, pultOnce, pultChron, pultAfterPost, pultHtml, pultClick, pultInput, paintPult, pultChatClick, pultBrief, pultNowHtml, pultTag } from './pult.js';
 import { initTwists, twistPrompt, twistsHtml, twistClick, twistChron, twistAfterPost, armTwist, clearTwist, twistByWord, TWISTS } from './twists.js';
@@ -28,7 +28,7 @@ import { initRules, rulesJoin, rulesWarm, rulesReady, rulesPrompt, paintRules, r
 import { initFresh, freshPrompt, freshAfterPost, freshHtml, freshClick } from './fresh.js';
 import { initFrames, framesChron, framesAfterPost, paintFrame, frameRowHtml, frameClick, FRAMES } from './frames.js';
 import { initWeather, updateWeather, cycleWx, wxLevel, wxLabel, moonGlyph, moonPrompt } from './weather.js';
-import { initZr } from './zr.js';
+import { initZr, pregOf } from './zr.js';
 import { initVoice, voicePrompt, voiceHtml, voiceRowHtml, voiceClick } from './voice.js';
 import { initSlip, slipChron, slipAfterPost, paintSlip, slipClick, slipCfgHtml, slipInput, slipAuto, locate } from './slip.js';
 import { initCal, calPrompt, calChron, calAfterPost, calHtml, calClick, eventsBetween as calBetween, today as calToday, calAdd, dateAt as calDateAt } from './cal.js';
@@ -51,7 +51,7 @@ import { initHabits, habitsPrompt, habitsHtml, habitsClick } from './habits.js';
 import { initCrowd, crowdPrompt, crowdSceneHtml, crowdClick } from './crowd.js';
 import { initStones, stonesNow, stonesPrompt, stonesChron, stonesAfterPost, stonesHtml, stonesClick, stonesOwns, stonesHere } from './stones.js';
 import { initEra, applyEra, eraHtml, eraClick } from './era.js';
-import { initFix, paintFix, fixTap, fixClick, rewriteFor, noteOnce, noteGenEnd, fixOpen } from './fix.js';
+import { initFix, paintFix, fixTap, fixClick, rewriteFor, rewriteQuote, noteOnce, noteGenEnd, fixOpen } from './fix.js';
 import { initMarks, paintMarks, paintMarksBar, marksClick, marksHtml, markToggle, markOn as markOnPost } from './marks.js';
 import { initTrap, syncTrap, trapHtml, trapClick } from './trap.js';
 import { initMapx, mapxChron, mapxAfterPost, mapxPrompt, mapxCardHtml, mapxClick, mapxInput, threatDot, placeHits, placePop } from './mapx.js';
@@ -93,7 +93,7 @@ import { replyRecs } from './reply.js';
 import { initCanon, canonEnsure, canonClick } from './canon.js';
 import { initHero, heroClick, heroInput, fameEnsure } from './hero.js';
 import { makeAskJson } from './ask.js';
-import { initArm, armPrompt, armChron, armAfterPost, armSceneHtml, armNote, armRecs, armClick, armCfgHtml } from './arm.js';
+import { initArm, armPrompt, armChron, armAfterPost, armSceneHtml, armNote, armRecs, armClick, armCfgHtml, armAt, armInfo } from './arm.js';
 import { initDollhouse, dollhouseHtml, dhClick, dhDefault, dhRemember, dhHomeKey } from './dollhouse.js';
 import { initHeroes, heroesPrompt, heroesChron, heroesAfterPost, heroesRecs, heroesHtml, heroesClick, heroesInput, heroNote } from './heroes.js';
 import { initDrama, dramaPrompt, dramaSceneHtml, dramaClick } from './drama.js';
@@ -151,7 +151,7 @@ import { stepsBetween } from './steps.js';
 import { coreAdd } from './ooc.js';
 import { emoHint } from './emo.js';
 import { bickerPatience } from './bicker.js';
-import { trigAt } from './triggers.js';
+import { trigAt, listOf as trigListOf } from './triggers.js';
 import { homeLoc as simHomeLoc, petsList as simPetsList } from './sim.js';
 import { onceArmed } from './modes.js';
 import { twistArmed } from './twists.js';
@@ -179,7 +179,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const PROMPT_KEY = 'life_move';
 // 0.90 (SunnyMemories «якорь глубины», «Берём»): «Последние дни» — на одном месте промпта, сдвигается раз в N ответов.
 // Начало промпта до этого места не меняется — кэш Opus (claude.cachingAtDepth в config.yaml таверны) не слетает.
@@ -1028,7 +1028,7 @@ function moveNote(mark) {
 }
 
 let promptParts = [];
-const BRIDGE_NAMES = { brain: 'код-мозг', 'life-cowriter': 'соавтор', 'life-heroes': 'герои', 'life-arm': 'рука', 'life-arc': 'сюжетка', 'life-stones': 'Камни', 'life-habits': 'привычки', 'life-crowd': 'массовка', 'life-trig': 'триггеры', 'life-shards': 'осколки памяти', 'life-johari': 'узнавание', 'life-stage': 'мизансцена', 'life-cal': 'календарь', 'life-steps': 'прожитое', 'life-ritual': 'своё', 'life-stance': 'позиции и споры', 'life-voice': 'голос', 'life-echo': 'эхо решений', 'life-canon': 'канон', 'life-lang': 'языки', 'life-ooc': 'ядро характера', 'life-hurt': 'травмы', 'life-call': 'звонок', 'life-see': 'покажи им', 'life-route': 'дорога', 'life-season': 'сезон', 'life-who': 'кто где', 'life-hand': 'почерк', 'life-belly': 'срок', 'life-taste': 'вкус: правила, образцы, темп, нити', 'life-smell': 'запахи', 'life-fight': 'бой', 'life-duel': 'словесная дуэль', 'life-bets': 'пари', 'life-under': 'под словами', 'life-heat': 'близость и следы', 'life-scars': 'шрамы доверия', 'life-diary': 'дневник и сны', 'life-brew': 'назревает', 'life-fac': 'репутация', 'life-know': 'кто что знает', 'life-dice': 'кубик близости', 'life-city': 'город сегодня', ht: 'праздники', 'life-pair': 'тропы и хедканоны', 'life-home': 'быт', 'life-powers': 'способности и эффекты', 'life-stats': 'свои статы', 'life-cue': 'твои команды', 'life-lust': 'близость: тела и вкусы', 'life-inv': 'приглашения', 'life-house': 'дом', 'life-bills': 'счета', 'life-wallet': 'деньги: у каждого свои счета', 'life-bicker': 'перепалки', 'life-pm': 'картинки: под какую рисовалку писать промт', 'life-dp': 'оператор: плёнка, свет сцены, какие кадры уже были', 'life-walls': 'глухие стены: пока тебя не было' };
+const BRIDGE_NAMES = { brain: 'код-мозг', 'life-cowriter': 'соавтор', 'life-heroes': 'герои', 'life-arm': 'рука', 'life-arc': 'сюжетка', 'life-stones': 'Камни', 'life-habits': 'привычки', 'life-crowd': 'массовка', 'life-trig': 'триггеры', 'life-shards': 'осколки памяти', 'life-johari': 'узнавание', 'life-stage': 'мизансцена', 'life-cal': 'календарь', 'life-steps': 'прожитое', 'life-ritual': 'своё', 'life-stance': 'позиции и споры', 'life-voice': 'голос', 'life-echo': 'эхо решений', 'life-canon': 'канон', 'life-lang': 'языки', 'life-ooc': 'ядро характера', 'life-hurt': 'травмы', 'life-call': 'звонок', 'life-see': 'покажи им', 'life-route': 'дорога', 'life-season': 'сезон', 'life-who': 'кто где', 'life-hand': 'почерк', 'life-belly': 'срок', 'life-taste': 'вкус: правила, образцы, темп, нити', 'life-smell': 'запахи', 'life-fight': 'бой', 'life-duel': 'словесная дуэль', 'life-bets': 'пари', 'life-under': 'под словами', 'life-heat': 'близость и следы', 'life-scars': 'шрамы доверия', 'life-diary': 'дневник и сны', 'life-brew': 'назревает', 'life-fac': 'репутация', 'life-know': 'кто что знает', 'life-dice': 'кубик близости', 'life-city': 'город сегодня', ht: 'праздники', 'life-pair': 'тропы и хедканоны', 'life-home': 'быт', 'life-powers': 'способности и эффекты', 'life-stats': 'свои статы', 'life-cue': 'твои команды', 'life-lust': 'близость: тела и вкусы', 'life-inv': 'приглашения', 'life-house': 'дом', 'life-bills': 'счета', 'life-wallet': 'деньги: у каждого свои счета', 'life-bicker': 'перепалки', 'life-pm': 'картинки: под какую рисовалку писать промт', 'life-dp': 'оператор: плёнка, свет сцены, какие кадры уже были', 'life-walls': 'глухие стены: пока тебя не было', buduar: 'Будуар: основа, фетиши, нежность', shkaf: 'Шкаф: жёсткие правила (хэды)' };
 function updateMovePrompt(type, consume = false) {
     const c = ctx();
     const p = settings().enabled ? pendingMarker() : null;
@@ -2050,6 +2050,8 @@ function paintChips() {
         const id = Number(el.getAttribute('mesid'));
         try { paintShots(el, id); } catch (e) { console.warn('[Life] кадры в посте', e); }
         for (const p of painters) { try { p(el, id); } catch (e) { console.warn('[Life] пост', e); } }
+        // 1.2: соседи (Будуар — сторож границ) рисуют под постом своё
+        for (const m of bridgeMods) { if (typeof m.paint !== 'function') continue; try { m.paint(el, id); } catch (e) { console.warn(`[Life] ${m.id}: под постом`, e); } }
         const host0 = el.querySelector('.mes_block') || el;
         const oldCut = host0.querySelector(':scope > .lf-cutcards');
         const cutHtml = cutCardHtml(id);
@@ -4551,6 +4553,10 @@ const controlApi = {
     setTone: (v) => setTone(v),
     toggleIntimOpt: (v) => toggleIntimOpt(v),
     cycleBond: () => cycleBond(),
+    // 1.2: пульты близости — кнопками в основном Пульте; плитки соседей (Будуар, Шкаф…)
+    openTracker: (id) => { openHub(); setTimeout(() => openTracker(id), 160); },
+    bridgeTiles: () => bridgeMods.filter(m => m.tile && typeof m.tile.open === 'function').map(m => ({ id: m.id, ico: m.tile.ico || '✦', label: m.tile.label || m.id })),
+    openTile: (id) => { const m = bridgeMods.find(x => x.id === id); try { m?.tile?.open?.(); } catch (e) { console.warn(`[Life] ${id}: плитка`, e); } },
     setBondTone: (v) => setBondTone(v),
     modesHtml: (tt) => (hasChat() && settings().enabled ? modesHtml(esc, tt) : ''),
     pultNowHtml: () => (hasChat() && settings().enabled ? pultNowHtml() : ''),
@@ -4622,6 +4628,9 @@ globalThis.LifeBridge = {
     // 0.93: соседи присоединяются к разбору её поста («Не пропусти»): f(u) → { system, input, tokens, take(json) } или null
     joins: Array.isArray(globalThis.LifeBridge?.joins) ? globalThis.LifeBridge.joins : [],
     api: { ...simApi, icon, uploadImage, fileToJpeg, openHub, renderSoon, hasChat, decorateSoon,
+        // 1.2: переписать абзац с цитатой по указанию (сторож Будуара) и перерисовать подписи под постами
+        fix: { quote: (i, q, task, who) => rewriteQuote(i, q, task, who) },
+        paintSoon: () => decorateSoon(80),
         cal: { today: () => calToday(), between: (from, to) => calBetween(from, to), add: (e) => calAdd(e) },
         season: { now: () => seasonNow(), holidays: (y) => seasonHolidays(y) },
         tastes: (who) => tastesOf(who), brief: (who) => briefOf(who),
@@ -4635,6 +4644,10 @@ globalThis.LifeBridge = {
             stonesHere: () => stonesHere(),                                        // 1.0: есть ли Камни в этой эпохе (только основная ролка)
             patience: () => bickerPatience(),                                      // { who, pat, cur } или null
             trigAt: (i) => trigAt(i),                                              // триггеры, сработавшие в посте i
+            // 1.2 — для Будуара: тело сегодня и триггеры человека
+            trigs: (who) => { try { return (trigListOf(who) || []).filter(x => x && !x.off).map(x => ({ t: x.t, lvl: x.lvl })); } catch { return []; } },
+            preg: (who) => { try { const p = pregOf(who); return p ? { ow: p.ow } : null; } catch { return null; } },
+            arm: (who) => { try { return armInfo(who) ? armAt(who) : null; } catch { return null; } },
             mood: () => moodNow(),
             state: (who) => innerStateOf(who),                                     // состояние из «Внутри»
             setState: (who, id, why, i, src) => innerSetState(who, id, why, i, src),
@@ -5265,6 +5278,8 @@ jQuery(async () => {
             { id: 'duel', ico: '🗣', name: 'Дуэль', on: sOn('duel'), hint: 'Оживает сама во время спора, ссоры, допроса: кто ведёт и кто что уступил.', idle: 'Сейчас никто не спорит.', state: () => (cmx().duel?.cur ? 'идёт' : ''), html: () => duelSceneHtml(), extra: () => duelPultHtml() },
             { id: 'bets', ico: '🎲', name: 'Пари', on: sOn('bets'), hint: 'Летописец сам замечает пари: кто с кем, на что, что на кону. Проигравший должен, пока не тапнешь «отдал».', idle: 'Открытых пари нет.', state: () => cnt((cmx().bets?.list || []).filter(x => x.st === 'open' || (!x.paid && x.stake)).length), html: () => betsSceneHtml() },
             { id: 'heat', ico: '🔥', name: 'Близость', on: sOn('heat'), hint: '18+. Ход сцены, тела, следы — сами; ниже пульт: твой тап уходит в промпт.', idle: 'Сцена не идёт, следов нет — но пульт работает и заранее.', state: () => (cmx().heat?.cur ? 'идёт' : cnt((cmx().heat?.marks || []).length)), html: () => `${heatSceneHtml()}${lustSceneHtml()}${diceSceneHtml()}`, extra: () => `${cmx().dice?.cur ? '' : '<button class="lf-btn full" data-act="dc-roll">🎲 Бросить кубик близости</button>'}${lustPultHtml()}` },
+            // 1.2: эмоциональная близость — своим листом (кнопка «💗» в основном Пульте); ниже — жесты Будуара
+            { id: 'bond', ico: '💗', name: 'Эмоц. близость', on: () => settings().enabled !== false, hint: 'Сцена на чувствах, а не на сексе: по душам, признание, утешение, забота… Авто — Летописец угадывает сам, тап — твой оттенок до конца главы.', idle: '', state: () => { try { return moodNow().bondOn ? 'идёт' : ''; } catch { return ''; } }, html: () => { let h = ''; try { h = bondOnlyHtml(); } catch (e) { console.warn('[Life] близость', e); } let b = ''; try { b = globalThis.Buduar?.bondHtml?.() || ''; } catch { /* */ } return `${h}${b}`; } },
             { id: 'bicker', ico: '🙄', name: 'Перепалки', on: sOn('bicker'), hint: 'Он с тобой ссориться не любит и уходит от конфликта — пока ты не доведёшь. Терпение, поводы, вечные темы; Life сама иногда подкидывает мелочь.', state: () => bickerState(), html: () => bickerHtml() },
             { id: 'bills', ico: '📨', name: 'Счета', on: sOn('bills'), hint: 'Почта раз в неделю истории, коммуналка в начале месяца, чеки быта за день. В срок — списывается сам; не хватило денег — просрочка, пеня, а там и отключат.', state: () => { const b = billsState(); return b.cut || walletState().neg ? '!' : cnt(b.open); }, html: () => `${walletHomeHtml()}${billsHtml()}` },
             { id: 'home', ico: '🔧', name: 'Быт', on: sOn('home'), hint: 'Дом сам пылится и пустеет по времени истории; что сломано, кто кому должен, недосып, кто одет не по погоде; действующие эффекты.', idle: 'Ничего не сломано, долгов нет.', state: () => cnt(houseState().filter(x => x.lvl >= 2).length + (cmx().home?.broken || []).filter(x => !x.fixed).length + (cmx().home?.debts || []).filter(x => !x.paid).length), html: () => `${houseHtml()}${homeSceneHtml()}${powersSceneHtml()}` },

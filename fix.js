@@ -132,6 +132,15 @@ async function rewriteLine(i, line, how, custom = '', whoArg = '') {
 }
 
 /** Переписать абзац, где цитата q, голосом who (для «⚠ не он»). why — что не так. */
+/** 1.2: переписать абзац, где цитата q, по указанию task (для соседей: сторож границ Будуара). */
+export async function rewriteQuote(i, q, task, who = '') {
+    const raw = String(A.chatArr()[i]?.mes || '');
+    const loc = locate(raw, q);
+    const line = loc ? rawLines(raw).find(l => l.includes(loc.from)) || rawLines(raw).find(l => toks(l).join(' ').includes(toks(q).slice(0, 4).join(' '))) : null;
+    if (!line) throw new Error('не нашла это место в посте — текст поменялся?');
+    await rewriteLine(i, line, 'own', String(task || ''), who);
+}
+
 export async function rewriteFor(i, q, who, why = '') {
     const raw = String(A.chatArr()[i]?.mes || '');
     const loc = locate(raw, q);

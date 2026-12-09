@@ -216,7 +216,10 @@ export function moodPrompt(type) {
     const n = moodNow();
     const out = [];
     const mood = moodById(n.manual) || (n.intimOn || n.intimLevel ? moodById(n.auto) : null);
-    const tone = toneById(n.tone);
+    // 1.2: колпак Будуара — авто «жёстко/зло» при основе «без грубости» модели не уходит (её ручной выбор — главнее)
+    let toneId = n.tone;
+    try { const capped = globalThis.Buduar?.capTone?.(toneId, { manual: !!n.toneManual }); if (capped !== undefined && capped !== toneId) toneId = capped; } catch { /* */ }
+    const tone = toneById(toneId);
     if (n.intimOn) {
         const how = tone ? ` Оттенок — ${tone[1].toLowerCase()}: ${tone[4]}.` : mood ? ` Тон: ${mood[3]}.` : '';
         const preg = n.preg ? ' Она беременна: учитывай живот и чувствительную грудь, позы без давления на живот, вес на локтях; желание и силы могут меняться от минуты к минуте — это не повод останавливаться, а повод быть внимательнее.' : '';
@@ -336,6 +339,13 @@ export function moodHtml(kind = 'life') {
 }
 
 /** Блок эмоциональной близости — над сексом, устроен так же. */
+/** 1.2: только блок эмоциональной близости — для листа «💗 Эмоц. близость» (кнопка в основном Пульте). */
+export function bondOnlyHtml() {
+    const n = moodNow();
+    const chip = (act, id, on, label, ic) => `<button class="lf-chip${on ? ' on' : ''}" data-act="${act}" data-v="${id}">${icon(ic)} ${label}</button>`;
+    return bondHtml(n, false, chip, 'data-act');
+}
+
 function bondHtml(n, cc, chip, attr) {
     const tl = bondById(n.btone)?.[1];
     const sub = n.btoneManual && n.bondOn ? `твой оттенок: ${tl.toLowerCase()} — модель в курсе`

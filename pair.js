@@ -56,7 +56,10 @@ export function pairPrompt(type) {
         if (!(v.tropes?.length || v.course) || ![a, b].every(n => here.some(x => A.sameName(x, n)))) continue;
         out.push(`[Пара ${A.shortName(a)} × ${A.shortName(b)} — замысел автора${v.tropes?.length ? `: тропы — ${v.tropes.join(', ')}` : ''}${v.course ? `; курс — ${v.course}` : ''}. Это рамка, а не сценарий: веди к этому шагами по ходу сцены, не перепрыгивая и не объявляя.]`);
     }
-    const hc = pickHc(here);
+    // 1.2: хедканоны ведёт Шкаф (жёсткими правилами, целиком) — он же подмешивает и эти; иначе дубль
+    let sk = false;
+    try { sk = !!globalThis.Shkaf?.owns?.('hc'); } catch { /* */ }
+    const hc = sk ? [] : pickHc(here);
     if (hc.length) out.push(`[Хедканоны автора (верны в этой истории): ${hc.map(h => `${h.who.map(A.shortName).join(' и ')} — ${h.t}`).join('; ')}. Пусть проявляются к месту, деталью, без пересказа.]`);
     return out.join('\n');
 }

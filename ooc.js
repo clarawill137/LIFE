@@ -97,7 +97,7 @@ function whoIn(i) {
     const m = A.chatArr()[i];
     if (!m || m.is_user) return [];
     const out = [];
-    const add = (n) => { n = A.canonName(n); if (n && !NARR.test(n) && !A.sameName(n, A.ctx().name1) && coreOf(n) && !out.some(x => A.sameName(x, n))) out.push(n); };
+    const add = (n) => { n = A.canonName(n); if (n && !NARR.test(n) && !A.sameName(n, A.ctx().name1) && (coreOf(n) || skRules(n)) && !out.some(x => A.sameName(x, n))) out.push(n); };
     add(m.name);
     for (const mm of String(m.mes || '').matchAll(/^[ \t]*(?:\*\*|__|\*|_)?\[\[([^[\]\n]{1,40})\]\]/gm)) add(mm[1]);
     let named = [];
@@ -106,11 +106,13 @@ function whoIn(i) {
     return out.slice(0, 3);
 }
 
+/** 1.2: надетые хэды Шкафа — жёсткие правила, их радар тоже сверяет. */
+const skRules = (n) => { try { return String(globalThis.Shkaf?.rulesFor?.(n) || ''); } catch { return ''; } };
 export function oocChron(i) {
     if (!A?.hasChat?.() || !oocOn() || !Number.isFinite(i)) return null;
     const who = whoIn(i);
     if (!who.length) return null;
-    return { key: '"ooc": []', rule: RULE, tokens: 160, input: `Ядро (для поля ooc):\n${who.map(n => `## ${n}\n${A.cut(coreOf(n), 1100)}`).join('\n')}` };
+    return { key: '"ooc": []', rule: RULE, tokens: 160, input: `Ядро (для поля ooc):\n${who.map(n => { const sk = skRules(n); return `## ${n}\n${A.cut(coreOf(n), 1100)}${sk ? `\nЖёсткие правила из Шкафа (против них — тоже «не он»):\n${sk}` : ''}`; }).join('\n')}` };
 }
 
 export function oocAfterPost(i, j) {
