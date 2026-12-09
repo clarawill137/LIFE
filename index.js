@@ -179,7 +179,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '1.2.0';
+const VERSION = '1.2.1';
 const PROMPT_KEY = 'life_move';
 // 0.90 (SunnyMemories «якорь глубины», «Берём»): «Последние дни» — на одном месте промпта, сдвигается раз в N ответов.
 // Начало промпта до этого места не меняется — кэш Opus (claude.cachingAtDepth в config.yaml таверны) не слетает.
@@ -4873,6 +4873,9 @@ jQuery(async () => {
     addRecs(rulesRecs);
     hubMods.push({ pre: 'rec-', click: recsClick, label: 'Что записал пост' });
     initFix({ ...extApi, openHub, closeHub, queueChron: (i) => queueChron(i), shootPost: (i, kind, at) => shootShot(i, { kind, at }), recsSheet: (i) => recsSheet(i), guideSheet: (k) => guideSheet(k), coreOf: (w) => coreOf(w),
+        // 1.2.1: кнопки соседей у абзаца (мост: line) — «🌹 В Будуар»
+        lineActs: () => bridgeMods.filter(m => m.line && typeof m.line.run === 'function').map(m => ({ id: m.id, ico: m.line.ico || '✦', label: m.line.label || m.id, sub: m.line.sub || '' })),
+        lineRun: (id, i, line, sent, who) => bridgeMods.find(m => m.id === id)?.line?.run?.(i, line, sent, who),
         genActive: () => genActive, markToggle: (i) => markToggle(i), markHas: (i) => !!markOnPost(chatArr(), Array.isArray(chatMeta().marks) ? chatMeta().marks : [], i), marksBar: () => paintMarksBar() });
     // 0.82: закладки, полоса над чатом, плавающая ✎ (marks.js)
     try {

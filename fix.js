@@ -6,6 +6,8 @@
 //    «плашки» (починить разметку, текст не трогая), «что записал пост», «вернуть» — как было до последней правки;
 //  • ↻ на каждой плашке GC (шапка, «В сцене», заметки, карточки, дневник, матрица…) — заново только она, с подсказкой;
 //  • «что где» — гайд по Life.
+//  • 1.2.1 соседи у абзаца: кнопки из моста (`register({ line: { ico, label, sub, run(i, line, sent, who) } })`) —
+//    «🌹 В Будуар»: абзац образцом к фетишу или жесту.
 //  • 0.82 «💬 по замечанию» (по мотивам inSTead): замечание ко всему посту — пост переписывается с ним новым свайпом,
 //    старый вариант остаётся; замечание подписью под этим свайпом и в обучение «Вкуса». Последний ответ — обычным свайпом
 //    основной моделью (весь промпт, плашки заново), старый пост — тихим запросом той же модели, плашки и картинки на месте.
@@ -615,6 +617,13 @@ ${mid.trim()}]`;
 
 const row = (act, id, title, sub, extra = '') => `<button class="lf-fix-a" data-act="${act}" data-mes="${id}"${extra}><b>${title}</b><small>${sub}</small></button>`;
 
+/** 1.2.1: кнопки соседей у выбранного абзаца (мост: `line: { ico, label, sub, run }`). */
+export function lineActsHtml(id) {
+    let list = [];
+    try { list = A.lineActs?.() || []; } catch { list = []; }
+    return list.map(x => row('fx-nb', id, `${esc(x.ico || '✦')} ${esc(x.label || x.id)}`, esc(x.sub || ''), ` data-nb="${esc(x.id)}"`)).join('');
+}
+
 export function paintFix(el, id) {
     const m = A.chatArr()[id];
     const old = el.querySelector(':scope .lf-fix');
@@ -638,6 +647,7 @@ export function paintFix(el, id) {
                 <div class="lf-fix-grid">
                     ${row('fx-rest', id, '⤵ Отсюда заново', sel.sent ? 'с этой фразы и до конца — переписать; подсказка — в поле' : 'с этого абзаца и до конца — переписать; подсказка — в поле')}
                     ${A.shootPost ? row('fx-shot', id, '🎞 Кадр здесь', 'картинка этого момента прямо в посте') : ''}
+                    ${lineActsHtml(id)}
                 </div>` : '<div class="lf-fix-hint">Тапни абзац в тексте — появятся правки абзаца, «отсюда заново» и кадр в этом месте. ↻ на плашке — заново только она.</div>'}
             </div>
             ${psel ? `<div class="lf-fix-sec">
@@ -824,6 +834,13 @@ export async function fixClick(act, el) {
             return true;
         }
         case 'fx-recs': A.recsSheet?.(i); return true;
+        case 'fx-nb': {
+            const sel = pick?.mes === i ? pick : null;
+            if (!sel) { A.toast('info', 'Сначала тапни абзац в тексте', '✎ Правка', { timeOut: 2000 }); return true; }
+            try { await A.lineRun?.(el.dataset.nb, i, plain(sel.line), plain(sel.sent || ''), A.canonName(sel.who || speakerOf(i))); }
+            catch (e) { A.toast('warning', esc(String(e?.message || e)), '✎ Правка', { timeOut: 4000 }); }
+            return true;
+        }
         case 'fx-bm': { const r = A.markToggle?.(i); if (r !== null && r !== undefined) A.toast('success', r ? 'Закладка поставлена' : 'Закладка снята', '🔖', { timeOut: 1400 }); A.paintSoon?.(); A.marksBar?.(); return true; }
         case 'fx-mine': await run(() => mine(i), `${A.shortName(user())} — снова твоя`); return true;
         case 'fx-beat': { const hint = box?.querySelector('.lf-fix-in.beat')?.value?.trim() || ''; await run(() => beat(i, hint), 'Дописала бит'); return true; }
