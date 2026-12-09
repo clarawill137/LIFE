@@ -7,6 +7,7 @@ import { crossSame } from './names.js';
 import { icon } from './icons.js';
 import { agendaPeopleHtml, agendaNpcHtml } from './agenda.js';
 import { eraId, inEra, addEra } from './scope.js';
+import { meetNpcHtml } from './meet.js';
 
 let A = null;
 export function initPeople(api) { A = api; }
@@ -419,6 +420,7 @@ function renderNpc(x) {
     ${x.secret ? `${A.sec('Секрет', 'тапни, чтобы прочитать')}<div class="lf-npc-p lf-blur" data-act="sim-peek">${esc(x.secret)}</div>` : ''}
     ${(() => { const r = relLines(x); return r ? `${A.sec('Связи')}<div class="lf-list">${r}</div>` : ''; })()}
     ${facts.length || ev.length ? `${A.sec('В истории', 'что о нём узнали')}<div class="lf-timeline">${facts.map(f => `<button class="lf-tl" data-act="jump" data-mes="${f.mes}"><span class="lf-tl-dot"></span><span class="lf-tl-txt"><b>${esc(f.t)}</b><small>#${f.mes}</small></span></button>`).join('')}${ev.map(e => `<button class="lf-tl" data-act="jump" data-mes="${e.messageIndex}"><span class="lf-tl-dot"></span><span class="lf-tl-txt">${esc(e.event?.summary || '')}<small>Horae · #${e.messageIndex}</small></span></button>`).join('')}</div>` : ''}
+    ${(() => { try { return meetNpcHtml(x.name); } catch (e) { console.warn('[Life] знакомства: карточка', e); return ''; } })()}
     ${(() => { try { return agendaNpcHtml(x); } catch (e) { console.warn('[Life] закулисье: карточка', e); return ''; } })()}
     ${A.sec('Справка для модели', x.inject !== false ? 'уходит, когда он рядом' : 'выключена')}
     <div class="lf-npc-p dim">${esc(x.brief || 'Пусто — модель возьмёт «Кто это».')}</div>

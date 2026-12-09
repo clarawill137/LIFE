@@ -170,6 +170,7 @@ import { initCity, cityPrompt, cityAfterPost, cityHtml, cityClick } from './city
 import { chronSystem, detailSystem, CLEAN_SYSTEM, chronInput, cleanInput, extractJson, normalizeResult, applyItemOps, restoreItems } from './chronicler.js';
 import { initAnnex, annexCfgHtml, annexPill, annexPillAct, tiesHas, tiesPairHtml, vaultPairHtml, sagaHtml } from './annex.js';
 import { initWing, wingCfgHtml } from './wing.js';
+import { initIw, iwWorld, iwCfgHtml } from './iw.js';
 import { initNav, navSync, navKey, navHomeHtml, navAfter, navClick, navCfgHtml, navToggle, navThemeHtml } from './nav.js';
 // 0.70: глухие стены, «пока тебя не было», «тем временем», «кто ответит?» (идеи Immersion Director, moonnsy)
 import { initWalls, wallsFilter, wallsReady, wallsPrompt, wallsChron, wallsAfterPost, wallsSceneHtml, wallsClick, paintWalls, wallsSees, wallsWho, wallsAway, wallsDrop } from './walls.js';
@@ -178,7 +179,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const PROMPT_KEY = 'life_move';
 // 0.90 (SunnyMemories «якорь глубины», «Берём»): «Последние дни» — на одном месте промпта, сдвигается раз в N ответов.
 // Начало промпта до этого места не меняется — кэш Opus (claude.cachingAtDepth в config.yaml таверны) не слетает.
@@ -2990,6 +2991,10 @@ function renderWorld() {
     if (tab === 'kodeks') {
         try { return kodeksHtml(); } catch (e) { console.warn('[Life] кодекс', e); return `<div class="lf-empty small">${esc(String(e?.message || e))}</div>`; }
     }
+    // 1.1: История → Витрина — ачивки и мемы, свои страницы
+    if (tab === 'ach' || tab === 'memes') {
+        try { return iwWorld(tab) || ''; } catch (e) { console.warn('[Life] витрина', e); return `<div class="lf-empty small">${esc(String(e?.message || e))}</div>`; }
+    }
     if (tab === 'pult') {
         let pb = '';
         try { pb = pultHtml(); } catch (e) { console.warn('[Life] пульт', e); pb = `<div class="lf-empty small">${esc(String(e?.message || e))}</div>`; }
@@ -3085,7 +3090,7 @@ function renderWorld() {
         <div class="lf-hint">Простой скачок — новая глава со строчкой для модели, без прокрутки. Время дальше ведёт Horae.</div>`;
     } else body = renderCfg();
     return `<div class="lf-pagehead"><h1>Память мира</h1><span class="lf-subtitle">${icon('sparkles')} Хроника событий, состояние и течение времени</span></div>
-    ${seg([['days', 'Дни'], ['cal', 'Календарь'], ['events', 'События'], ['rumors', 'СМИ'], ['heroes', 'Герои'], ['fac', 'Фракции'], ['city', 'Город'], ['kin', 'Семья'], ['codex', 'Свод'], ['taste', 'Вкус'], ['rules', 'Правила'], ['arch', 'Архив'], ['gallery', 'Кадры'], ['state', 'Летописец'], ['time', 'Время'], ['cfg', icon('settings')]], tab, 'world-tab').replace('lf-seg', 'lf-seg cfg many')}
+    ${seg([['days', 'Дни'], ['cal', 'Календарь'], ['events', 'События'], ['rumors', 'СМИ'], ['heroes', 'Герои'], ['fac', 'Фракции'], ['city', 'Город'], ['kin', 'Семья'], ['codex', 'Свод'], ['taste', 'Вкус'], ['rules', 'Правила'], ['arch', 'Архив'], ['gallery', 'Кадры'], ['ach', 'Ачивки'], ['memes', 'Мемы'], ['state', 'Летописец'], ['time', 'Время'], ['cfg', icon('settings')]], tab, 'world-tab').replace('lf-seg', 'lf-seg cfg many')}
     ${body}`;
 }
 
@@ -3194,6 +3199,7 @@ function renderCfg() {
         ${sw('on', 'Перепалки: терпение, поводы, вечные темы', s.bicker, 'bicker.on')}
         ${(() => { try { return annexCfgHtml(s, sw); } catch (e) { console.warn('[Life] 0.62: настройки', e); return ''; } })()}
         ${(() => { try { return wingCfgHtml(s, sw); } catch (e) { console.warn('[Life] 0.74: настройки', e); return ''; } })()}
+        ${(() => { try { return iwCfgHtml(s, sw); } catch (e) { console.warn('[Life] 1.1: настройки', e); return ''; } })()}
         ${sec('Прочее')}
         ${(() => { try { return navCfgHtml(); } catch (e) { console.warn('[Life] навигация: настройка', e); return ''; } })()}
         <label class="lf-switch"><input type="checkbox" data-set="risk.on" ${(s.risk || (s.risk = { on: true })).on !== false ? 'checked' : ''}><span></span>Шанс на попытку: рискованное в твоём посте (вскрыть, проскочить, соврать) — кубик бросает Life, модель получает исход; 🎲 под постом</label>
@@ -5278,6 +5284,11 @@ jQuery(async () => {
         initWing({ ...globalThis.LifeBridge.api, ...extApi, peopleList, invalidate, faceRef, refData, wardrobeWorn, wardrobeSets, wardrobeItem, setImg, painters, chatClicks, hubInputs },
             { hubMods, mindParts, addRecs, names: BRIDGE_NAMES, hudKeys: HUD_KEYS, tracker: (t) => addTracker(t), register: (m) => globalThis.LifeBridge.register(m) });
     } catch (e) { console.warn('[Life] 0.74', e); }
+    // 1.1: ачивки, мемы, мечта всей жизни (iw.js — по мотивам «Внутреннего мира»); первое впечатление — в meet.js
+    try {
+        initIw({ ...globalThis.LifeBridge.api, ...extApi, peopleList, invalidate, painters, chatClicks },
+            { hubMods, mindParts, addRecs, names: BRIDGE_NAMES, hudKeys: HUD_KEYS, tracker: (t) => addTracker(t), register: (m) => globalThis.LifeBridge.register(m) });
+    } catch (e) { console.warn('[Life] 1.1', e); }
     setTimeout(() => { try { artTidy(); } catch (e) { console.warn('[Life] карточки', e); } }, 4000);
     try { initErrors({ settings, chatMeta, esc, ctx }); } catch (e) { console.warn('[Life] разбор ошибок', e); }
     try { initControl(controlApi); } catch (e) { console.warn('[Life] пульт не поднялся', e); }

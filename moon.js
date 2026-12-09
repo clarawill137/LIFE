@@ -14,6 +14,7 @@ import { dayLabel } from './days.js';
 import { hurtList } from './hurt.js';
 import { innerThought } from './inner.js';
 import { heroesNow } from './heroes.js';
+import { dreamChip } from './dream.js';
 import { kodeksFind } from './kodeks.js';
 import { pultOrderSet } from './pult.js';
 import { qcolorName } from './qcolor.js';
@@ -300,6 +301,8 @@ export function profileOf(name) {
         }
     });
     tryDo(() => { const t = innerThought(who); if (t) p.chips.push(['brain', `«${A.cut(t, 60)}»`, 'mind']); });
+    // 1.1: мечта всей жизни — и сколько этапов пройдено
+    if (!p.me) tryDo(() => { const t = dreamChip(who); if (t) p.chips.push(['star', t, 'dream']); });
     tryDo(() => { const h = heroesNow().find(x => A.sameName(x.name, who)); if (h) p.hero = String(h.h?.alias || '').trim() || 'герой'; });
     return p;
 }
