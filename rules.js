@@ -8,7 +8,7 @@
 
 import { inEra, eraId, legacyOf, defaultEra, erasText } from './scope.js';
 import { loreFor, cardText } from './lore.js';
-import { userIndexFor } from './reply.js';
+import { userIndexFor, wholePost } from './reply.js';
 
 let A = null;
 export function initRules(api) { A = api; }
@@ -78,7 +78,7 @@ function postInput(u) {
     const text = A.plainText(chat[u]?.mes || '').trim();
     let prev = '';
     for (let j = u - 1; j >= 0 && !prev; j--) if (chat[j] && !chat[j].is_system && !chat[j].is_user) prev = tail(A.plainText(chat[j].mes).trim(), 700);
-    return [`Игрок пишет за: ${userName()}`, prev ? `Конец предыдущего поста:\n${prev}` : '', `Пост игрока:\n${A.cut(text, 4000)}`].filter(Boolean).join('\n\n');
+    return [`Игрок пишет за: ${userName()}`, prev ? `Конец предыдущего поста:\n${prev}` : '', `Пост игрока:\n${wholePost(text)}`].filter(Boolean).join('\n\n');
 }
 
 const waiting = new Map(); // ключ поста → { p, at, joined }: сверка идёт (joined — общим запросом с «Не пропусти»)

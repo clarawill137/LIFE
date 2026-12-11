@@ -60,6 +60,15 @@ const SYSTEM = `Ты помощник рассказчика в литерату
 
 const pending = new Map(); // key → Promise
 
+/** 1.3.1: её пост целиком. Раньше уходили первые 4000 знаков — у её постов (~10 000) разбор не видел конца хода,
+ *  а именно там она отдаёт ответу последние слова и жесты. Больше 20 000 — начало и длинный конец. */
+export function wholePost(t, max = 20000) {
+    t = String(t || '');
+    if (t.length <= max) return t;
+    const head = Math.floor(max * 0.3);
+    return `${t.slice(0, head).trimEnd()}\n[…]\n${t.slice(-(max - head)).trimStart()}`;
+}
+
 async function extract(u) {
     const chat = A.chatArr();
     const m = chat[u];
@@ -75,7 +84,7 @@ async function extract(u) {
     let ext = [];
     try { ext = (globalThis.LifeBridge?.joins || []).filter(f => typeof f === 'function'); } catch { /* */ }
     for (const f of [A.rulesJoin, A.johariJoin, A.riskJoin, A.luckJoin, A.cameraJoin, ...ext]) { try { const x = f?.(u); if (x) joins.push(x); } catch (e) { console.warn('[Life] не пропусти: присоединённое', e); } }
-    const input = [`Игрок пишет за: ${userName()}`, here.length ? `В сцене: ${here.join(', ')}` : '', prev ? `Конец предыдущего поста:\n${prev}` : '', `Пост игрока:\n${A.cut(text, 4000)}`, ...joins.map(x => x.input || '')].filter(Boolean).join('\n\n');
+    const input = [`Игрок пишет за: ${userName()}`, here.length ? `В сцене: ${here.join(', ')}` : '', prev ? `Конец предыдущего поста:\n${prev}` : '', `Пост игрока:\n${wholePost(text)}`, ...joins.map(x => x.input || '')].filter(Boolean).join('\n\n');
     let j = null;
     try {
         const out = await A.askModel([{ role: 'system', content: SYSTEM + joins.map(x => x.system || '').join('') }, { role: 'user', content: input }], 700 + joins.reduce((n, x) => n + (x.tokens || 0), 0));
