@@ -300,7 +300,10 @@ export function innerPrompt(type) {
             ? ` С ${U}${p.romance.rel ? ` (${p.romance.rel})` : ''} ${g(f, 'сам', 'сама')} проявляет инициативу и не ждёт первого шага: ${p.romance.style || 'ухаживает, флиртует, делает комплименты, касается и целует мимоходом'}. ${p.romance.level === 'lots' ? `Это ${his} норма — часто и без повода.` : 'Время от времени, к месту.'}`
             : '';
         out.push(`[${W} — живой человек со своей жизнью, а не только ответ на ${U}: свои мысли, желания, дела, тело.${hob ? ` Увлечения: ${hob}.` : ''}${turn ? ` Сексуально ${g(f, 'его', 'её')} заводит: ${turn} — если такое сейчас случилось или ${U} это делает, пусть желание прорвётся.` : ''}${rom}]`);
-        if (intim && p.bed.length) out.push(`[${W} в постели: ${p.bed.slice(0, 8).join('; ')}. Играй это телом, руками и голосом, в ${his} характере.]`);
+        // 1.3.2: «как он в постели» у него ведёт Будуар (основа, фетиши, границы) — вторую такую строку не шлём, иначе спорят
+        let bdBed = false;
+        try { bdBed = !!globalThis.Buduar?.owns?.('bed', who); } catch { /* */ }
+        if (intim && p.bed.length && !bdBed) out.push(`[${W} в постели: ${p.bed.slice(0, 8).join('; ')}. Играй это телом, руками и голосом, в ${his} характере.]`);
         const st = stateById(x.state?.id);
         // состояние поставил код-мозг и он на связи — играть его будет его заметка (кассета), вторую не шлём
         const byBrain = x.state?.src === 'brain' && !!globalThis.LifeBrain?.owns?.(who);
@@ -629,6 +632,7 @@ export function renderCharacter(who) {
     ${A.sec('Что заводит', 'сексуально')}
     ${chips('turnons', p.turnons)}${addRow('turnon', who, 'она в его рубашке, укус в шею, когда командует…')}
     ${A.sec('В постели', 'для интимных сцен')}
+    ${(() => { try { return globalThis.Buduar?.owns?.('bed', who) ? '<div class="lf-hint">🌹 Как он в постели, модели сейчас говорит Будуар (его основа и фетиши) — эти строки не уходят. Перенести их к нему: Будуар → ⇄ Перенести.</div>' : ''; } catch { return ''; } })()}
     ${chips('bed', p.bed)}${addRow('bed', who, 'медленно и внимательно, комментирует голосом…')}
     <button class="lf-btn ghost full" data-act="in-spice" data-name="${esc(who)}">${icon('flame')} Подсказать по карточке и лорбукам</button>
     ${A.sec('Кто это')}

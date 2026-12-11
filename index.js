@@ -13,7 +13,7 @@ import { peopleDedupe, peopleDropCards, peopleClaimEra, renderPeople, peopleClic
 import { agendaClick, agendaCfgHtml, agendaUpdate } from './agenda.js';
 import { initMood, MOOD_RULE, normalizeScene, moodPrompt, moodHtml, setMood, cycleIntim, moodNow, moodBrief, setTone, toggleIntimOpt, sceneLabel, cycleBond, setBondTone, bondOnlyHtml } from './mood.js';
 import { initModes, MODES_KEY, MODES, modesOn, modesBrief, modesPrompt, modesHtml, toggleMode, armOnce, disarmOnce, syncBody } from './modes.js';
-import { initPult, pultPrompt, pultOnce, pultChron, pultAfterPost, pultHtml, pultClick, pultInput, paintPult, pultChatClick, pultBrief, pultNowHtml, pultTag } from './pult.js';
+import { initPult, pultPrompt, pultOnce, pultChron, pultAfterPost, pultHtml, pultClick, pultInput, paintPult, pultChatClick, pultBrief, pultNowHtml, pultTag, pultBehOf, BEH as PULT_BEH } from './pult.js';
 import { initTwists, twistPrompt, twistsHtml, twistClick, twistChron, twistAfterPost, armTwist, clearTwist, twistByWord, TWISTS } from './twists.js';
 import { hurtLevel, initHurt, hurtPrompt, hurtChron, hurtAfterPost, hurtSceneHtml, hurtClick } from './hurt.js';
 import { initDays, daysPrompt, daysAfterPost, daysHtml, daysClick, daysBrief, paintDateGuard, shiftDates, holdsImport } from './days.js';
@@ -24,7 +24,7 @@ import { initSuitcase, bagClick } from './suitcase.js';
 import { initAlbum, albumHtml, albumClick, albumSetImg } from './album.js';
 import { initEmo, emoChron, emoAfterPost, emoSrc, emoStripHtml, emoClick, emoSetImg, EMOS } from './emo.js';
 import { initReply, replyReady, replyPrompt, replyChron, replyAfterPost, paintReply, replyClick, warm as replyWarm } from './reply.js';
-import { initRules, rulesJoin, rulesWarm, rulesReady, rulesPrompt, paintRules, rulesClick, rulesHtml, rulesRecs } from './rules.js';
+import { initRules, rulesJoin, rulesWarm, rulesReady, rulesPrompt, paintRules, rulesClick, rulesHtml, rulesRecs, rulesAdd, rulesOn } from './rules.js';
 import { initFresh, freshPrompt, freshAfterPost, freshHtml, freshClick } from './fresh.js';
 import { initFrames, framesChron, framesAfterPost, paintFrame, frameRowHtml, frameClick, FRAMES } from './frames.js';
 import { initWeather, updateWeather, cycleWx, wxLevel, wxLabel, moonGlyph, moonPrompt } from './weather.js';
@@ -144,7 +144,7 @@ import { initBicker, bickerPrompt, bickerChron, bickerAfterPost, bickerHtml, bic
 import { homeBroken, sleepDebtOf } from './home.js';
 // мост: органы чувств для соседних расширений (код-мозг)
 import { hurtCount } from './hurt.js';
-import { innerNeeds, innerStateOf, innerSetState, innerWants } from './inner.js';
+import { innerNeeds, innerStateOf, innerSetState, innerWants, STATES as INNER_STATES } from './inner.js';
 import { underOf } from './under.js';
 import { knowKept } from './know.js';
 import { powersFx } from './powers.js';
@@ -180,7 +180,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '1.3.1';
+const VERSION = '1.3.2';
 const PROMPT_KEY = 'life_move';
 // 0.90 (SunnyMemories «якорь глубины», «Берём»): «Последние дни» — на одном месте промпта, сдвигается раз в N ответов.
 // Начало промпта до этого места не меняется — кэш Opus (claude.cachingAtDepth в config.yaml таверны) не слетает.
@@ -4654,6 +4654,10 @@ globalThis.LifeBridge = {
             mood: () => moodNow(),
             state: (who) => innerStateOf(who),                                     // состояние из «Внутри»
             setState: (who, id, why, i, src) => innerSetState(who, id, why, i, src),
+            // 1.3.2 — для Будуара (вайбы): «Поведение на сцену» из Пульта мастера { id: 1–3, 4 — 🎲 ещё не бросали } и справочники
+            beh: (who) => pultBehOf(who),
+            stateList: () => INNER_STATES.map(s => ({ id: s[0], m: s[1], f: s[2], d: s[4] })),
+            behList: () => PULT_BEH.map(b => ({ id: b[0], label: b[1], d: b[2], g: b[3] })),
             // 0.58.2
             under: (who) => underOf(who),                                          // последний слой «под словами»: { th, sub, fear, mes }
             kept: (who, from) => knowKept(who, from),                              // тайны, которые он держит от from: { n, list }
@@ -4666,6 +4670,8 @@ globalThis.LifeBridge = {
             rel: (from, to) => relOf(from, to),                                    // чувства from → to: шкалы 0…100 (с «Любовью»), pin — что заперто
             ties: (who) => Object.values(relationsState()).filter(p => sameName(p.a, who) || sameName(p.b, who)).map(p => ({ to: sameName(p.a, who) ? p.b : p.a, ...relSide(p, who) })),
         },
+        // 1.3.2 — правила сцены для соседей: «🌐 Общее» Будуара и общие промпты Character Chemistry переезжают сюда
+        rules: { add: (r) => rulesAdd(r), on: () => rulesOn() },
         lore: { about: (who, o) => loreFor(who, o), card: (who, max) => cardText(who, max), core: (who) => coreOf(who), key: (who) => simLifeKey(who), coreAdd: (who, line) => coreAdd(who, line) },
         // полки: свой трекер в Сцене, свой блок в «Персонаж → Жизнь → Психика», свои строки в «Что записал пост»
         shelf: {

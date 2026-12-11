@@ -5,6 +5,9 @@
 // Модели уходит твой текст подсказки как есть и повод, в самом конце промпта. Свайп и реролл — без нового запроса.
 // Под твоим постом — чипы сработавших правил (тап — не в этот раз). «Собрать из лорбука» — стартовый набор.
 // Это не «Твои правила» из «Вкуса»: те про то, как писать всегда, эти — про ситуацию.
+// 1.3.2: у правила может быть 🎲 шанс (исход решает код: кубик бросается раз на твой пост, свайп — тот же) и режим
+// «всегда — без сверки» (уходит к каждому ответу, если выпал кубик). Сюда же переехали «🌐 Общее» Будуара и общие
+// промпты Character Chemistry — соседи добавляют правила через мост (rulesAdd).
 
 import { inEra, eraId, legacyOf, defaultEra, erasText } from './scope.js';
 import { loreFor, cardText } from './lore.js';
@@ -23,6 +26,10 @@ const userName = () => A.canonName(A.ctx().name1) || A.ctx().name1 || 'игро�
 const U = () => A.shortName(userName());
 const short = (n) => A.shortName(A.canonName(n) || n);
 const prioOf = (r) => ([1, 2, 3].includes(Number(r?.prio)) ? Number(r.prio) : 2);
+// 1.3.2 — 🎲 шанс правила (100 — без кубика) и «всегда — без сверки»
+const CHANCES = [100, 75, 50, 33, 25, 10];
+const chanceOf = (r) => { const n = Math.round(Number(r?.chance)); return Number.isFinite(n) && n >= 1 && n < 100 ? n : 100; };
+const SRC = { lore: 'из лорбука', buduar: 'из Будуара', ccm: 'из Character Chemistry' };
 
 function cfg() {
     const s = A.settings();
@@ -45,8 +52,41 @@ function M() {
 /** Условие правила: «когда срабатывает», а если пусто — сама подсказка. */
 const condOf = (r) => str(r?.when) || str(r?.hint);
 const nameOf = (r) => str(r?.name) || A.cut(condOf(r), 42);
-/** Что сейчас сверяется: включённые правила с подсказкой, видимые в эпохе этого чата. */
-function active() { return cfg().list.filter(r => r && !r.off && str(r.hint) && inEra(r)).slice(0, 60); }
+/** Что сейчас сверяется: включённые правила с подсказкой, видимые в эпохе этого чата (кроме «всегда» — их не сверяют). */
+function active() { return cfg().list.filter(r => r && !r.off && !r.always && str(r.hint) && inEra(r)).slice(0, 60); }
+/** 1.3.2: правила «всегда — без сверки», видимые в этой эпохе. */
+function alwaysList() { return cfg().list.filter(r => r && !r.off && r.always && str(r.hint) && inEra(r)).slice(0, 30); }
+
+/**
+ * 1.3.2 — кубик правила к её посту key: { n, ch, ok, force } или null (шанса нет — 100%, или ещё не бросали и make=false).
+ * Бросок один на пост: свайп и реролл получают тот же исход. Её тап под постом — force (всё-таки да) или off (не в этот раз).
+ */
+function diceOf(key, make) {
+    const m = M();
+    if (!m.dice || typeof m.dice !== 'object' || Array.isArray(m.dice)) m.dice = {};
+    let d = m.dice[key];
+    if (!d && make) {
+        d = m.dice[key] = { roll: {}, force: {}, off: {} };
+        const keys = Object.keys(m.dice).sort((a, b) => parseInt(a) - parseInt(b));
+        for (const k of keys.slice(0, Math.max(0, keys.length - 40))) delete m.dice[k];
+    }
+    if (d) for (const f of ['roll', 'force', 'off']) if (!d[f] || typeof d[f] !== 'object') d[f] = {};
+    return d || null;
+}
+function rollOf(key, r, make = false) {
+    const ch = chanceOf(r);
+    if (ch >= 100 || !key) return null;
+    const d = diceOf(key, make);
+    if (!d) return null;
+    if (d.roll[r.id] == null) {
+        if (!make) return null;
+        d.roll[r.id] = Math.floor(Math.random() * 100) + 1;
+        A.saveMeta();
+    }
+    const n = Number(d.roll[r.id]);
+    return { n, ch, ok: n <= ch || !!d.force[r.id], force: !!d.force[r.id] && n > ch };
+}
+const diceMark = (z) => (z ? `🎲 ${z.n}/${z.ch}${z.force ? ' — всё-таки да' : z.ok ? '' : ' — мимо'}` : '');
 const sigOf = (act) => A.hash(act.map(r => `${r.id}:${condOf(r)}`).join('|'));
 const keyOf = (i) => { const m = A.chatArr()[i]; return m ? `${i}:${A.hash(m.mes || '')}` : ''; };
 const tail = (t, n) => { t = String(t ?? ''); return t.length > n ? `…${t.slice(t.length - n + 1).trimStart()}` : t; };
@@ -206,42 +246,69 @@ function speaker() {
     return S && !NARR.test(S) ? (A.canonName(S) || S) : '';
 }
 
-/** Сработавшие правила для того, кто сейчас пишет: по приоритету, не больше max. */
-function pick(rec) {
+/**
+ * Что подходит к её посту key: сработавшие по сверке + «всегда»; у каждого — кубик (z), если есть шанс.
+ * make — бросить, кого ещё не бросали (перед ответом); без него — только показать.
+ */
+function candidates(key, make = false) {
+    const c = cfg();
+    const rec = M().hits[key] || null;
+    const d = M().dice?.[key] || null;
+    const out = [];
+    for (const h of rec?.list || []) {
+        const r = c.list.find(x => x.id === h.id);
+        if (!r || r.always || out.some(x => x.r === r)) continue;
+        out.push({ r, why: h.why, off: !!rec.off?.[r.id], z: rollOf(key, r, make && !rec.off?.[r.id] && !r.off) });
+    }
+    for (const r of alwaysList()) out.push({ r, why: '', always: true, off: !!d?.off?.[r.id], z: rollOf(key, r, make && !d?.off?.[r.id]) });
+    return out;
+}
+
+/** Сработавшие правила для того, кто сейчас пишет: по приоритету, не больше max; кубик против — мимо. */
+function pick(key, make = true) {
     const c = cfg();
     const S = speaker();
-    return (rec?.list || []).map(h => ({ r: c.list.find(x => x.id === h.id), why: h.why }))
-        .filter(({ r }) => r && !r.off && str(r.hint) && inEra(r) && !rec.off?.[r.id] && (!str(r.who) || !S || A.sameName(r.who, S)))
+    return candidates(key, make)
+        .filter(({ r, off, z }) => !off && !r.off && str(r.hint) && inEra(r) && (!str(r.who) || !S || A.sameName(r.who, S)) && (chanceOf(r) >= 100 || z?.ok))
         .sort((a, b) => prioOf(b.r) - prioOf(a.r) || c.list.indexOf(a.r) - c.list.indexOf(b.r))
         .slice(0, c.max);
 }
 
-/** Заметка в самый конец промпта: правила, для которых в посте игрока нашёлся повод. */
+/** Заметка в самый конец промпта: правила, для которых в посте игрока нашёлся повод, и «всегда», если выпал кубик. */
 export function rulesPrompt(type) {
     if (!rulesOn() || !A.hasChat() || SKIP.includes(type)) return '';
     const u = userIndexFor(type);
     if (u < 0) return '';
-    const rec = M().hits[keyOf(u)];
-    if (!rec?.list?.length) return '';
-    const got = pick(rec);
+    const key = keyOf(u);
+    if (!M().hits[key]?.list?.length && !alwaysList().length) return '';
+    const got = pick(key);
     if (!got.length) return '';
     const S = speaker();
     const macro = (t) => { try { return String(A.ctx().substituteParams?.(t) ?? t); } catch { return t; } };
     const rows = got.map(({ r, why }) => `• ${str(r.who) && !S ? `${short(r.who)}: ` : ''}${macro(str(r.hint))}${why ? ` (повод: ${why})` : ''}`);
-    return `[Правила сцены — сейчас к месту (в скобках — повод из поста ${U()}). Сыграй это в ответе по-своему и в характере, не списком; сами правила не цитируй и не упоминай:\n${rows.join('\n')}]`;
+    return `[Правила сцены — сейчас к месту${got.some(x => x.why) ? ` (в скобках — повод из поста ${U()})` : ''}. Сыграй это в ответе по-своему и в характере, не списком; сами правила не цитируй и не упоминай:\n${rows.join('\n')}]`;
 }
 
 // ───────────── чипы под постом игрока ─────────────
+
+/** Чип под постом: что сработало, что снято, что решил кубик. */
+function chipOf(key, x) {
+    const { r, why, off, z } = x;
+    const miss = !!z && !z.ok;
+    const dim = off || r.off || miss;
+    const title = off ? 'вернуть' : miss ? 'кубик против — тап: всё-таки да' : z?.force ? 'как решил кубик' : 'не в этот раз';
+    const note = [x.always ? 'всегда' : '', why ? A.cut(why, 70) : '', diceMark(z)].filter(Boolean).join(' · ');
+    return `<button class="lf-rules-i${dim ? ' off' : ''}${miss && !off ? ' miss' : ''}" data-act="rl-tog" data-key="${esc(key)}" data-id="${esc(r.id)}" title="${title}">${esc(nameOf(r))}${note ? ` <i>· ${esc(note)}</i>` : ''}</button>`;
+}
 
 export function paintRules(el, id) {
     const old = el.querySelector(':scope .lf-rules');
     const m = A.chatArr()[id];
     const key = keyOf(id);
-    const rec = rulesOn() && m?.is_user ? M().hits[key] : null;
-    const c = cfg();
-    const rows = (rec?.list || []).map(h => ({ h, r: c.list.find(x => x.id === h.id) })).filter(x => x.r);
+    // «всегда» без кубика под каждым постом не показываю — только то, что сверка нашла, бросок и её «не в этот раз»
+    const rows = rulesOn() && m?.is_user ? candidates(key).filter(x => !x.always || x.z || x.off) : [];
     if (!rows.length) { old?.remove(); return; }
-    const html = `<div class="lf-rules lf-own">${A.icon('target')}${rows.map(({ h, r }) => `<button class="lf-rules-i${rec.off?.[r.id] || r.off ? ' off' : ''}" data-act="rl-tog" data-key="${esc(key)}" data-id="${esc(r.id)}" title="${rec.off?.[r.id] ? 'вернуть' : 'не в этот раз'}">${esc(nameOf(r))}${h.why ? ` <i>· ${esc(A.cut(h.why, 70))}</i>` : ''}</button>`).join('')}</div>`;
+    const html = `<div class="lf-rules lf-own">${A.icon('target')}${rows.map(x => chipOf(key, x)).join('')}</div>`;
     const sig = A.hash(html);
     if (old && old.dataset.sig === sig) return;
     old?.remove();
@@ -254,15 +321,40 @@ export function paintRules(el, id) {
     if (anchor) anchor.after(node); else host.append(node);
 }
 
-/** Что записал твой пост i: какие правила сработали. */
+/** Что записал твой пост i: какие правила сработали (и что решил кубик). */
 export function rulesRecs(i) {
     if (!rulesOn()) return [];
-    const rec = M().hits[keyOf(i)];
-    const c = cfg();
-    return (rec?.list || []).filter(h => !rec.off?.[h.id]).map(h => ({ h, r: c.list.find(x => x.id === h.id) })).filter(x => x.r).map(({ h, r }) => ({
-        id: `rl:${r.id}`, g: 'Правила сцены', icon: 'target', t: `${nameOf(r)}${h.why ? ` — ${h.why}` : ''}`,
-        del: () => { rec.off[r.id] = true; },
+    const key = keyOf(i);
+    return candidates(key).filter(x => !x.off && (!x.always || x.z) && (!x.z || x.z.ok)).map(x => ({
+        id: `rl:${x.r.id}`, g: 'Правила сцены', icon: 'target', t: `${nameOf(x.r)}${x.why ? ` — ${x.why}` : ''}${x.z ? ` (${diceMark(x.z)})` : ''}`,
+        del: () => {
+            if (x.always) { const d = diceOf(key, true); d.off[x.r.id] = true; return; }
+            const rec = M().hits[key];
+            if (rec) { if (!rec.off || typeof rec.off !== 'object') rec.off = {}; rec.off[x.r.id] = true; }
+        },
     }));
+}
+
+/**
+ * 1.3.2 — для соседей (Будуар, перенос Character Chemistry): добавить правило.
+ * x: { name, when, hint, who, prio 1–3, chance 1–100, always, off, src }. → id нового или '' (пусто или такое уже есть).
+ */
+export function rulesAdd(x) {
+    if (!A) return '';
+    const c = cfg();
+    const hint = str(x?.hint).slice(0, 500);
+    if (hint.length < 4) return '';
+    const norm = (t) => A.norm(t).replace(/[^a-zа-я0-9 ]/gi, '');
+    if (c.list.some(r => norm(r.hint) === norm(hint))) return '';
+    const r = { id: `r${A.uid()}`, name: str(x?.name).slice(0, 60), when: str(x?.when).slice(0, 300), hint, prio: [1, 2, 3].includes(Number(x?.prio)) ? Number(x.prio) : 2, who: str(x?.who), src: str(x?.src).slice(0, 20) || 'ext', at: Date.now() };
+    if (x?.always) r.always = true;
+    const ch = chanceOf({ chance: x?.chance });
+    if (ch < 100) r.chance = ch;
+    if (x?.off) r.off = true;
+    c.list.push(r);
+    A.saveSettings();
+    try { A.updatePrompt(); } catch { /* */ }
+    return r.id;
 }
 
 // ───────────── из лорбука ─────────────
@@ -318,6 +410,10 @@ function editSheet(r) {
         <div class="lf-field"><label>Когда срабатывает</label><textarea data-in="rl-when" rows="3" placeholder="${esc(U())} отшучивается, когда речь заходит о её самочувствии">${esc(str(x.when))}</textarea></div>
         <div class="lf-field"><label>Что подсказать модели</label><textarea data-in="rl-hint" rows="4" placeholder="Он не подыгрывает шутке и не давит вопросами: делает что-то заботливое руками и оставляет ей место договорить самой">${esc(str(x.hint))}</textarea></div>
         <div class="lf-field two">
+            <div><label>Как срабатывает</label><select data-in="rl-mode"><option value="check" ${x.always ? '' : 'selected'}>по сверке</option><option value="always" ${x.always ? 'selected' : ''}>всегда</option></select></div>
+            <div><label>🎲 Шанс</label><select data-in="rl-chance">${CHANCES.map(v => `<option value="${v}" ${chanceOf(x) === v ? 'selected' : ''}>${v === 100 ? '100% — без кубика' : `${v}%`}</option>`).join('')}${CHANCES.includes(chanceOf(x)) ? '' : `<option value="${chanceOf(x)}" selected>${chanceOf(x)}%</option>`}</select></div>
+        </div>
+        <div class="lf-field two">
             <div><label>Кого касается</label><select data-in="rl-who"><option value="">любого, кто отвечает</option>${names.map(n => `<option value="${esc(n)}" ${A.sameName(n, x.who) ? 'selected' : ''}>${esc(short(n))}</option>`).join('')}</select></div>
             <div><label>Приоритет</label><select data-in="rl-prio">${PRIO.map(([v, l]) => `<option value="${v}" ${prioOf(x) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
         </div>
@@ -327,7 +423,7 @@ function editSheet(r) {
             ${other ? `<option value="keep" selected>как было: ${esc(erasText(x) || eras.join(', '))}</option>` : ''}
         </select></div>` : ''}
         <button class="lf-btn primary full" data-act="rl-save" data-id="${esc(x.id || '')}">${A.icon('check')} Записать</button>
-        <div class="lf-hint">«Когда» — ситуация своими словами, чем конкретнее, тем точнее отбор. Пусто — сверяться будет по самой подсказке. Подсказка уходит модели как есть.</div>`);
+        <div class="lf-hint">«Когда» — ситуация своими словами, чем конкретнее, тем точнее отбор. Пусто — сверяться будет по самой подсказке. Подсказка уходит модели как есть. «Всегда» — к каждому ответу без сверки, «когда» не нужно. 🎲 — кубик бросает код раз на твой пост (свайп — тот же исход); под постом видно, что выпало, тап — всё-таки да.</div>`);
 }
 
 function loreSheet() {
@@ -343,15 +439,16 @@ function ruleCard(r) {
     const meta = [
         str(r.who) ? short(r.who) : '',
         erasText(r) ? `эпоха: ${erasText(r)}` : '',
-        r.src === 'lore' ? 'из лорбука' : '',
+        SRC[r.src] || '',
         Number(r.n) ? `сработало ×${Number(r.n)}` : '',
         away ? 'не в этой эпохе' : '',
         !str(r.hint) ? 'нет подсказки — не работает' : '',
     ].filter(Boolean).join(' · ');
+    const ch = chanceOf(r);
     return `<div class="lf-rule${r.off ? ' off' : ''}${away ? ' away' : ''}">
         <button class="lf-rule-main" data-act="rl-edit" data-id="${esc(r.id)}">
-            <b>${esc(nameOf(r))}<i class="lf-rule-p">${'●'.repeat(prioOf(r))}</i></b>
-            ${str(r.when) ? `<span><em>когда</em>${esc(A.cut(str(r.when), 180))}</span>` : ''}
+            <b>${esc(nameOf(r))}<i class="lf-rule-p">${'●'.repeat(prioOf(r))}</i>${ch < 100 ? `<i class="lf-rule-ch">🎲 ${ch}%</i>` : ''}</b>
+            ${r.always ? '<span><em>всегда</em>к каждому ответу, без сверки</span>' : str(r.when) ? `<span><em>когда</em>${esc(A.cut(str(r.when), 180))}</span>` : ''}
             <span><em>→</em>${esc(A.cut(str(r.hint), 220))}</span>
             ${meta ? `<small>${esc(meta)}</small>` : ''}
         </button>
@@ -363,24 +460,28 @@ function ruleCard(r) {
 export function rulesHtml() {
     const c = cfg();
     const act = active();
+    const alw = alwaysList();
     const chat = A.hasChat();
     const u = chat ? lastUserIndex() : -1;
-    const rec = u >= 0 ? M().hits[keyOf(u)] : null;
-    const fired = (rec?.list || []).map(h => ({ h, r: c.list.find(x => x.id === h.id) })).filter(x => x.r);
+    const key = u >= 0 ? keyOf(u) : '';
+    const rec = key ? M().hits[key] : null;
+    const fired = key ? candidates(key).filter(x => !x.always || x.z || x.off) : [];
+    const row = (x) => `<div class="lf-row${x.off || (x.z && !x.z.ok) ? ' off' : ''}">${A.icon('target')}<span><b>${esc(nameOf(x.r))}</b>${x.why ? ` — ${esc(x.why)}` : x.always ? ' — всегда' : ''}${x.z ? ` <i>${esc(diceMark(x.z))}</i>` : ''}${x.off ? ' <i>(снято)</i>' : ''}</span></div>`;
     const last = !chat || u < 0 ? ''
-        : !rec ? '<div class="lf-hint">Твой последний пост ещё не сверялся.</div>'
-            : fired.length ? `<div class="lf-list">${fired.map(({ h, r }) => `<div class="lf-row${rec.off?.[r.id] ? ' off' : ''}">${A.icon('target')}<span><b>${esc(nameOf(r))}</b>${h.why ? ` — ${esc(h.why)}` : ''}${rec.off?.[r.id] ? ' <i>(снято)</i>' : ''}</span></div>`).join('')}</div>`
+        : !rec && !fired.length ? `<div class="lf-hint">${act.length ? 'Твой последний пост ещё не сверялся.' : 'Сверять нечего: правил по ситуации нет.'}</div>`
+            : fired.length ? `<div class="lf-list">${fired.map(row).join('')}</div>`
                 : '<div class="lf-hint">К твоему последнему посту ни одно правило не подошло.</div>';
+    const state = c.list.length ? [`сверяется сейчас: ${act.length} из ${c.list.length}`, alw.length ? `всегда: ${alw.length}` : ''].filter(Boolean).join(' · ') : 'пока ни одного';
     return `<div class="lf-rules-page">
-        <div class="lf-hint">Свои правила «когда в сцене вот такое → играй вот так». Перед ответом Летописец сверяет их с твоим постом (тем же запросом, что «Не пропусти») и подошедшие отдаёт модели вместе с поводом — в самом конце промпта. Правила общие на все чаты. «Твои правила» во «Вкусе» — про то, как писать всегда; эти — про ситуацию.</div>
-        <button class="lf-row${c.on !== false ? ' on' : ''}" data-act="rl-on"><span><b>${c.on !== false ? '◉' : '○'} Правила сцены</b><small>${c.list.length ? `сверяется сейчас: ${act.length} из ${c.list.length}` : 'пока ни одного'}</small></span></button>
+        <div class="lf-hint">Свои правила «когда в сцене вот такое → играй вот так». Перед ответом Летописец сверяет их с твоим постом (тем же запросом, что «Не пропусти») и подошедшие отдаёт модели вместе с поводом — в самом конце промпта. Правило может быть «всегда — без сверки» и с 🎲 шансом: кубик бросает код. Правила общие на все чаты. «Твои правила» во «Вкусе» — про то, как писать всегда; эти — про ситуацию.</div>
+        <button class="lf-row${c.on !== false ? ' on' : ''}" data-act="rl-on"><span><b>${c.on !== false ? '◉' : '○'} Правила сцены</b><small>${state}</small></span></button>
         <div class="lf-field"><label>Сколько правил за один ответ</label><div class="lf-chips wrap">${[1, 2, 3, 4].map(n => `<button class="lf-chip${c.max === n ? ' on' : ''}" data-act="rl-max" data-v="${n}">${n}</button>`).join('')}</div></div>
         ${A.sec('Правила', c.list.length ? String(c.list.length) : '')}
         ${c.list.length ? c.list.map(ruleCard).join('') : '<div class="lf-hint">Собери стартовый набор из психо-лорбука или впиши своё: «когда она врёт, что всё в порядке → он не разоблачает вслух, а…».</div>'}
         <div class="lf-actions"><button class="lf-btn" data-act="rl-new">${A.icon('plus')} Правило</button><button class="lf-btn" data-act="rl-lore">${A.icon('book')} Собрать из лорбука</button></div>
-        ${chat && u >= 0 ? `${A.sec('Последняя сверка', rec ? 'твой последний пост' : '')}${last}
+        ${chat && u >= 0 ? `${A.sec('Последняя сверка', rec || fired.length ? 'твой последний пост' : '')}${last}
         ${lastErr ? `<div class="lf-hint">Летописец не ответил: ${esc(lastErr)}</div>` : ''}
-        <button class="lf-btn ghost full" data-act="rl-test">${A.icon('refresh')} Сверить последний пост сейчас</button>` : ''}
+        ${act.length ? `<button class="lf-btn ghost full" data-act="rl-test">${A.icon('refresh')} Сверить последний пост сейчас</button>` : ''}` : ''}
     </div>`;
 }
 
@@ -392,10 +493,23 @@ export async function rulesClick(act, el) {
     switch (act) {
         // чип под постом: не в этот раз / вернуть
         case 'rl-tog': {
-            const rec = M().hits[el.dataset.key];
-            if (!rec || !el.dataset.id) return true;
-            if (!rec.off || typeof rec.off !== 'object') rec.off = {};
-            if (rec.off[el.dataset.id]) delete rec.off[el.dataset.id]; else rec.off[el.dataset.id] = true;
+            // 1.3.2: кубик против — тап «всё-таки да», ещё тап — как решил кубик; иначе — не в этот раз / вернуть
+            const key = el.dataset.key;
+            const id = el.dataset.id;
+            if (!key || !id) return true;
+            const z = r ? rollOf(key, r, false) : null;
+            const d = M().dice?.[key];
+            if (z && d && (!z.ok || z.force) && !(r.always ? d.off?.[id] : M().hits[key]?.off?.[id])) {
+                if (d.force[id]) delete d.force[id]; else d.force[id] = true;
+            } else if (r?.always) {
+                const dd = diceOf(key, true);
+                if (dd.off[id]) delete dd.off[id]; else dd.off[id] = true;
+            } else {
+                const rec = M().hits[key];
+                if (!rec) return true;
+                if (!rec.off || typeof rec.off !== 'object') rec.off = {};
+                if (rec.off[id]) delete rec.off[id]; else rec.off[id] = true;
+            }
             A.saveMeta();
             A.updatePrompt();
             A.paintSoon?.();
@@ -423,6 +537,9 @@ export async function rulesClick(act, el) {
             x.hint = hint;
             x.who = val('rl-who');
             x.prio = [1, 2, 3].includes(Number(val('rl-prio'))) ? Number(val('rl-prio')) : 2;
+            if (val('rl-mode') === 'always') x.always = true; else delete x.always;
+            const ch = chanceOf({ chance: val('rl-chance') });
+            if (ch < 100) x.chance = ch; else delete x.chance;
             const era = val('rl-era');
             if (era === 'all') x.eras = ['*'];
             else if (era === 'here' && eraId()) x.eras = [eraId()];

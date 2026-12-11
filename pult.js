@@ -440,6 +440,29 @@ export function pultOrderSet(title, text) {
 }
 
 /** Для соседей (Реплики, язычок): что держит пульт. */
+/**
+ * 1.3.2 — для соседей (Будуар): «Поведение на сцену» одного персонажа — { id: уровень 1–3 }.
+ * 🎲 — уровень, который выпал к этому ответу, а пока не бросали — 4. Ничего не создаёт и не пишет.
+ */
+export function pultBehOf(who) {
+    try {
+        if (!A?.hasChat?.() || !pultOn()) return {};
+        const p = A.chatMeta()?.pult;
+        const beh = p?.beh && typeof p.beh === 'object' && !Array.isArray(p.beh) ? p.beh : {};
+        const k = Object.keys(beh).find(n => A.sameName(n, who));
+        const map = k ? beh[k] : null;
+        if (!map || typeof map !== 'object') return {};
+        const R = p.behR?.m && typeof p.behR.m === 'object' ? p.behR.m : {};
+        const out = {};
+        for (const [id, l] of Object.entries(map)) {
+            const v = Number(l);
+            if (!(v > 0) || v > 4 || !BEH.some(b => b[0] === id)) continue;
+            out[id] = v === 4 ? (Number(R[`${k}|${id}`]) || 4) : v;
+        }
+        return out;
+    } catch { return {}; }
+}
+
 export function pultBrief() {
     if (!A?.hasChat?.()) return null;
     const p = M();
