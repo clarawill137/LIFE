@@ -517,7 +517,9 @@ function noteCap(m, id) {
     const n = noteOf(m);
     if (!n) return '';
     const full = on.has(`cap${id}`);
-    return `<div class="lf-fix-cap${full ? ' open' : ''}"><button class="lf-fix-cap-t" data-act="fx-cap" data-mes="${id}" title="замечание, по которому переписан этот вариант">💬 <b>по замечанию:</b> «${esc(full ? n.t : A.cut(n.t, 70))}»</button>${full ? `<button data-act="fx-cap-copy" data-mes="${id}" title="скопировать">⧉</button>` : ''}</div>`;
+    const cam = n.src === 'cam';
+    const t = cam ? String(n.t).replace(/^Проверка кодом[^\n]*\n/, '').replace(/\nПерепиши этот ответ[\s\S]*$/, '') : n.t;
+    return `<div class="lf-fix-cap${full ? ' open' : ''}"><button class="lf-fix-cap-t" data-act="fx-cap" data-mes="${id}" title="замечание, по которому переписан этот вариант">${cam ? '🎥 <b>по замечанию камеры:</b>' : '💬 <b>по замечанию:</b>'} «${esc(full ? t : A.cut(t, 70))}»</button>${full ? `<button data-act="fx-cap-copy" data-mes="${id}" title="скопировать">⧉</button>` : ''}</div>`;
 }
 
 /** Проза поста без плашек и картинок — «прошлый вариант» для модели. */
@@ -528,10 +530,19 @@ function proseOf(mes) {
 }
 
 /** Последний ответ: замечание ждёт свайпа (index.js вклеит noteOnce в конец промпта). */
-function noteArm(i, t) {
+function noteArm(i, t, o = {}) {
     const m = A.chatArr()[i];
-    M().note = { i, t: String(t).slice(0, 600), old: A.cut(proseOf(m.mes), 12000), len: (m.swipes || [m.mes]).length, at: Date.now(), who: speakerOf(i) };
+    const src = o.src === 'cam' ? 'cam' : '';
+    M().note = { i, t: String(t).slice(0, src ? 1500 : 600), old: A.cut(proseOf(m.mes), 12000), len: (m.swipes || [m.mes]).length, at: Date.now(), who: speakerOf(i), src };
     A.saveMeta();
+}
+
+/** 1.3: «🎥 Камера» — последний ответ не прошёл проверку кодом: переписать его по замечанию (тот же ответ, исправленный)
+ *  свайпом основной модели. Не последний или модель ещё пишет — false. */
+export function noteRewrite(i, t, o = {}) {
+    if (!isLastPost(i) || A.genActive?.()) return false;
+    noteArm(i, t, o);
+    return reroll();
 }
 
 /** Разовое в конец промпта: свайп последнего ответа после «💬 по замечанию». */
@@ -541,6 +552,12 @@ export function noteOnce(type) {
     if (Date.now() - (n.at || 0) > NOTE_TTL) { delete M().note; A.saveMeta(); return ''; }
     if (n.i !== A.chatArr().length - 1) return '';
     n.used = true;
+    if (n.src === 'cam') return `[Правка по замечанию «🎥 Камеры» (проверка кодом) — это тот же ответ, переписанный, а не новый ход.
+Замечание:
+${n.t}
+Ниже — прошлый вариант этого ответа. Напиши его заново: всё, чего замечание не касается, сохрани (ход сцены, события, удачные реплики и детали можно оставить почти дословно); то, о чём замечание, — исправь по-настоящему. Стиль и оформление — как обычно, плашки — как всегда; объём — как сказано в замечании и в «Камере». Само замечание в тексте не упоминай.
+Прошлый вариант:
+«${n.old}»]`;
     return `[Правка по замечанию игрока — это тот же ответ, переписанный, а не новый ход.
 Замечание: «${n.t}»
 Ниже — прошлый вариант этого ответа. Напиши его заново с учётом замечания: всё, чего замечание не касается, сохрани (ход сцены, события, удачные реплики и детали можно оставить почти дословно); то, о чём замечание, — исправь по-настоящему, а не косметически. Длина, стиль и оформление — как обычно; плашки — как всегда. Само замечание в тексте не упоминай.
@@ -557,11 +574,12 @@ export function noteGenEnd() {
     const m = chat[n.i];
     delete M().note;
     if (!m || n.i !== chat.length - 1 || (m.swipes || [m.mes]).length <= (n.len || 1)) { A.saveMeta(); return; }   // свайп не случился (ошибка, стоп)
-    const note = { t: n.t, sw: m.swipe_id ?? 0, h: A.hash(String(m.mes || '')), at: Date.now() };
+    const note = { t: n.t, sw: m.swipe_id ?? 0, h: A.hash(String(m.mes || '')), at: Date.now(), ...(n.src ? { src: n.src } : {}) };
     m.extra = m.extra || {};
     m.extra.life_note = note;
     try { if (Array.isArray(m.swipe_info) && m.swipe_info[m.swipe_id]) m.swipe_info[m.swipe_id].extra = { ...(m.swipe_info[m.swipe_id].extra || {}), life_note: note }; } catch { /* */ }
-    try { whyLearn(n.who || speakerOf(n.i), n.t); } catch (e) { console.warn('[Life] по замечанию: вкус', e); }
+    // замечание камеры — про этот пост (деталь, вода, объём), а не привычка игрока: «Вкусу» не в обучение
+    if (n.src !== 'cam') { try { whyLearn(n.who || speakerOf(n.i), n.t); } catch (e) { console.warn('[Life] по замечанию: вкус', e); } }
     A.saveMeta();
     try { A.ctx().saveChat?.(); } catch { /* */ }
     A.paintSoon?.();

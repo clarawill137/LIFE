@@ -51,7 +51,8 @@ import { initHabits, habitsPrompt, habitsHtml, habitsClick } from './habits.js';
 import { initCrowd, crowdPrompt, crowdSceneHtml, crowdClick } from './crowd.js';
 import { initStones, stonesNow, stonesPrompt, stonesChron, stonesAfterPost, stonesHtml, stonesClick, stonesOwns, stonesHere } from './stones.js';
 import { initEra, applyEra, eraHtml, eraClick } from './era.js';
-import { initFix, paintFix, fixTap, fixClick, rewriteFor, rewriteQuote, noteOnce, noteGenEnd, fixOpen } from './fix.js';
+import { initFix, paintFix, fixTap, fixClick, rewriteFor, rewriteQuote, noteOnce, noteGenEnd, fixOpen, noteRewrite } from './fix.js';
+import { initCamera, cameraJoin, cameraPrompt, paintCam, camClick } from './camera.js';
 import { initMarks, paintMarks, paintMarksBar, marksClick, marksHtml, markToggle, markOn as markOnPost } from './marks.js';
 import { initTrap, syncTrap, trapHtml, trapClick } from './trap.js';
 import { initMapx, mapxChron, mapxAfterPost, mapxPrompt, mapxCardHtml, mapxClick, mapxInput, threatDot, placeHits, placePop } from './mapx.js';
@@ -179,7 +180,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '1.2.1';
+const VERSION = '1.3.0';
 const PROMPT_KEY = 'life_move';
 // 0.90 (SunnyMemories «якорь глубины», «Берём»): «Последние дни» — на одном месте промпта, сдвигается раз в N ответов.
 // Начало промпта до этого места не меняется — кэш Opus (claude.cachingAtDepth в config.yaml таверны) не слетает.
@@ -1090,6 +1091,8 @@ function updateMovePrompt(type, consume = false) {
     try { const dp = settings().enabled && hasChat() ? duoPrompt(type, consume) : ''; if (dp) modes = [modes, dp].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] вдвоём', e); }
     try { const lp = settings().enabled && hasChat() ? rulesPrompt(type) : ''; if (lp) modes = [modes, lp].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] правила сцены', e); }
     try { const rp = settings().enabled && hasChat() ? replyPrompt(type) : ''; if (rp) modes = [modes, rp].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] не пропусти', e); }
+    // 1.3: «🎥 Камера» — крупный план её поста, фон штрихом, глубина; consume — запомнить, по чему потом проверять
+    try { const cp = settings().enabled && hasChat() ? cameraPrompt(type, consume) : ''; if (cp) modes = [modes, cp].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] камера', e); }
     try { const kp = settings().enabled && hasChat() ? riskPrompt(type) : ''; if (kp) modes = [modes, kp].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] шанс', e); }
     try { const lk = settings().enabled && hasChat() ? luckPrompt(type, consume) : ''; if (lk) modes = [modes, lk].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] кубики', e); }
     // твои команды (пульты боя, спора, близости, перепалок) — тоже в самый конец, как нежнятинка
@@ -4735,7 +4738,14 @@ jQuery(async () => {
     hubInputs.push((el) => { if (el?.dataset?.in === 'care-file') { careInput(el); return true; } return unloadInput(el); });
     // копия настроек Life на сервер — раз в день, тихо
     setTimeout(() => { backupAuto().then(ok => { if (ok) console.info('[Life] копия настроек — на сервере'); }).catch(e => console.warn('[Life] копия настроек', e)); }, 30000);
-    initReply({ ...extApi, onChoice: (u, c) => echoAdd(u, c), rulesJoin: (u) => rulesJoin(u), johariJoin: (u) => johariJoin(u), riskJoin: (u) => riskJoin(u), luckJoin: (u) => luckJoin(u) });
+    // 1.3: «🎥 Камера» — крупный план, глубина, контроль кодом; уточняется тем же разбором её поста, что «Не пропусти»
+    try {
+        initCamera({ ...extApi, genActive: () => genActive, camRewrite: (i, t) => noteRewrite(i, t, { src: 'cam' }) });
+        painters.push((el, id) => paintCam(el, id));
+        chatClicks.push((act, el) => camClick(act, el));
+        hubMods.push({ pre: 'cam-', click: camClick, label: 'Камера' });
+    } catch (e) { console.warn('[Life] камера', e); }
+    initReply({ ...extApi, onChoice: (u, c) => echoAdd(u, c), rulesJoin: (u) => rulesJoin(u), johariJoin: (u) => johariJoin(u), riskJoin: (u) => riskJoin(u), luckJoin: (u) => luckJoin(u), cameraJoin: (u) => cameraJoin(u) });
     // 0.88: шанс на попытку — кубик кодом, разбор тем же запросом «Не пропусти»
     try {
         initRisk(extApi);
@@ -5162,7 +5172,7 @@ jQuery(async () => {
     initArt({ ...simApi, icon, faceRef, namesInText, artImage: (info) => bridgeEach(m => m.artImage?.(info), 'картинка в карточке')[0] || null });
     // «Вкус» — после ляп-фикса и «не он»: их находки он применяет сам
     try {
-        initTaste({ ...extApi, genActive: () => genActive, modesOn, pultTag, modeList: () => MODES.map(m => [m[0], `${m[1]} ${m[2]}`]), setMesText, locate, slipAuto, oocAuto, luckFor: (u) => luckFor(u) });
+        initTaste({ ...extApi, genActive: () => genActive, modesOn, pultTag, modeList: () => MODES.map(m => [m[0], `${m[1]} ${m[2]}`]), setMesText, locate, slipAuto, oocAuto, luckFor: (u) => luckFor(u), camRewrite: (i, t) => noteRewrite(i, t, { src: 'cam' }) });
         painters.push((el, id) => paintTaste(el, id));
         chatClicks.push((act, el) => tasteClick(act, el));
         hubMods.push({ pre: 'ts-', click: tasteClick, label: 'Вкус' });

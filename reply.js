@@ -74,7 +74,7 @@ async function extract(u) {
     // 0.93: и соседние расширения (Сила) — через LifeBridge.joins
     let ext = [];
     try { ext = (globalThis.LifeBridge?.joins || []).filter(f => typeof f === 'function'); } catch { /* */ }
-    for (const f of [A.rulesJoin, A.johariJoin, A.riskJoin, A.luckJoin, ...ext]) { try { const x = f?.(u); if (x) joins.push(x); } catch (e) { console.warn('[Life] не пропусти: присоединённое', e); } }
+    for (const f of [A.rulesJoin, A.johariJoin, A.riskJoin, A.luckJoin, A.cameraJoin, ...ext]) { try { const x = f?.(u); if (x) joins.push(x); } catch (e) { console.warn('[Life] не пропусти: присоединённое', e); } }
     const input = [`Игрок пишет за: ${userName()}`, here.length ? `В сцене: ${here.join(', ')}` : '', prev ? `Конец предыдущего поста:\n${prev}` : '', `Пост игрока:\n${A.cut(text, 4000)}`, ...joins.map(x => x.input || '')].filter(Boolean).join('\n\n');
     let j = null;
     try {

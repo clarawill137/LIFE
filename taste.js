@@ -1,11 +1,13 @@
 // Life — «Вкус»: чтобы первый ответ был хорошим и не приходилось рероллить.
 //  · учится на игроке: причина реролла (и прицельный реролл), её правки постов → редакторские правила, ⭐ золотые посты — образцы;
 //  · чинит сам, до неё: редактор после ответа (за игрока, штампы, правила) и контролёр (грубый провал → один прицельный реролл);
-//  · перед ответом: чего каждый хочет сейчас, нити сцены, темп и стоп-точка, строчка OOC-пожелания над полем ввода.
+//  · перед ответом: чего каждый хочет сейчас, нити сцены, темп и стоп-точка, строчка OOC-пожелания над полем ввода;
+//  · 1.3 «🎥 Камера» (camera.js): крупный план и глубина — проверка кодом сразу после брака, до редактора.
 // Ничего не режет «на всякий случай»: штампов — короткий список с переключателем на каждый, правки редактора — с ↩.
 
 import { eraId } from './scope.js';
 import { junkCheck, JUNK, JUNK_HINT, junkProse, median } from './junk.js';
+import { camVerdict, camOn, camAutoOn, camOwnsLength, camMarkAuto, camHtml, paintCamBar } from './camera.js';
 
 let A = null;
 export function initTaste(api) {
@@ -420,6 +422,8 @@ function tempoLine() {
     if (mode === 'slow') return `Темп: медленно. Один момент сцены, подробно — жест, взгляд, реплика; время не перескакивает. ${stop}`;
     if (mode === 'fast') return `Темп: живее. Можно сдвинуть сцену вперёд на шаг, без долгих описаний. ${stop}`;
     if (mode === 'norm' || !L) return `Темп: один-два момента сцены, без перескока времени. ${stop}`;
+    // 1.3: объём ведёт «🎥 Камера» (Хлёстко / Подробно / Максимум) — свой ориентир длины не ставим, чтобы не спорить
+    if (camOwnsLength()) return `Темп: ${L < 350 ? 'один момент сцены' : 'один-два момента сцены'}, время не перескакивает. ${stop}`;
     const n = Math.round(Math.max(500, Math.min(2400, L * 1.4)) / 100) * 100;
     return `Темп: пост игрока — около ${Math.round(L / 50) * 50 || 50} знаков; ответ — соразмерный, ориентир ~${n} знаков текста (плашки не в счёт), ${L < 350 ? 'один момент сцены' : 'один-два момента сцены'}, время не перескакивает. ${stop}`;
 }
@@ -454,7 +458,7 @@ export function paintOocBar(typing = false) {
     let form = null;
     try { form = document.getElementById('form_sheld'); } catch { return; }
     let bar = document.getElementById('lf-ooc');
-    if (!form || !tasteOn() || !T().bar || !A.hasChat?.()) { bar?.remove(); return; }
+    if (!form || !tasteOn() || !T().bar || !A.hasChat?.()) { bar?.remove(); try { paintCamBar(); } catch { /* */ } return; }
     const o = oocGet();
     if (!bar || !bar.querySelector('#lf-ooc-in')) {
         bar?.remove();
@@ -500,6 +504,7 @@ export function paintOocBar(typing = false) {
     bar.querySelectorAll('[data-oc="q"]').forEach(b => b.classList.toggle('on', on.has(String(b.dataset.v).toLowerCase())));
     const inp = bar.querySelector('#lf-ooc-in');
     if (inp && !typing && inp.value !== o.text) inp.value = o.text;
+    try { paintCamBar(); } catch { /* */ }   // 1.3: «🎥» — в той же строке
 }
 
 /** Генерация кончилась: разовое (пожелание без 📌, причина реролла) — снять. */
@@ -616,7 +621,9 @@ async function polishRun(i, type = 'normal') {
     const res = { fixed: 0, grave: '', why: '', rerolled: false };
     if (!tasteOn() || !A.hasChat() || type === 'impersonate' || type === 'quiet') return res;
     const t = T();
-    if (!t.auto.fix && !t.auto.reroll) return res;
+    const tasteAuto = !!(t.auto.fix || t.auto.reroll);
+    const cam = camOn();
+    if (!tasteAuto && !cam) return res;
     const chat = A.chatArr();
     const m = chat[i];
     if (!m || m.is_user || m.is_system || i !== chat.length - 1) return res;
@@ -625,7 +632,10 @@ async function polishRun(i, type = 'normal') {
     if (busy.has(key) || cm.polish[key]) return res;
     // 0.88: брак кодом — раньше длины и редактора: мусор править нечего, а вызов платный
     const junk = junkOf(i);
-    if (junk) return junkHandle(i, key, junk, res);
+    if (junk) return tasteAuto ? junkHandle(i, key, junk, res) : res;
+    // 1.3: «🎥 Камера» — деталь, вода, объём кодом; не прошёл — переписать по замечанию (один раз на её пост)
+    if (cam) { const r = await camGate(i, key, res, type); if (r) return r; }
+    if (!tasteAuto) return res;
     const body = bodyOf(m.mes);
     if (body.length < 120) return res;
     busy.add(key);
@@ -712,6 +722,38 @@ async function polishUndo(i) {
     return true;
 }
 
+// ───────────── 1.3: «🎥 Камера» ─────────────
+
+/** Проверка камеры. Не прошёл и Контролёр на этот пост ещё не рероллил — переписать по замечанию (тот же ответ,
+ *  исправленный), под дымкой. Вернёт res (переписываю) или null (дальше — как обычно; чип покажет камера). */
+async function camGate(i, key, res, type) {
+    let v = null;
+    try { v = camVerdict(i, type); } catch (e) { console.warn('[Life] камера', e); return null; }
+    if (!v || v.ok || !camAutoOn()) return null;
+    const cm = CM();
+    const turn = turnBefore(i);
+    const u = turn.mine.length ? turn.mine[turn.mine.length - 1] : -1;
+    if (u < 0 || cm.autoRe === u) return null;
+    const m = A.chatArr()[i];
+    cm.autoRe = u;
+    cm.polish[key] = { list: [], grave: 'cam', why: v.short, rerolled: true };
+    A.saveMeta();
+    // таверна ещё не закончила генерацию (события конца не было) — подождать, не дольше 15 с
+    const t0 = Date.now();
+    while (A.genActive?.() && Date.now() - t0 < 15000) await new Promise(r => setTimeout(r, 300));
+    const still = A.chatArr()[i] === m && pkey(i) === key && A.chatArr().length - 1 === i && !A.genActive?.();
+    if (still && A.camRewrite?.(i, v.remark)) {
+        res.rerolled = true; res.grave = 'cam'; res.why = v.short;
+        try { camMarkAuto(i); } catch { /* */ }
+        A.toast('info', `Переписываю по замечанию: ${esc(v.short)}`, '🎥 Камера', { timeOut: 5000 });
+        return res;
+    }
+    delete cm.polish[key];
+    cm.autoRe = still ? cm.autoRe : undefined;
+    A.saveMeta();
+    return null;
+}
+
 // ───────────── 0.88: брак кодом ─────────────
 
 /** Брак ли этот ответ — { id, t, q } или null. Обычная длина — медиана прозы прошлых ответов того же персонажа. */
@@ -766,7 +808,7 @@ function junkHandle(i, key, junk, res) {
 let holdTimer = null;
 let holdSeen = false;
 let holdAfterGen = false;
-const holdWanted = () => { try { const t = T(); return tasteOn() && t.hold !== false && (t.auto.fix || t.auto.reroll); } catch { return false; } };
+const holdWanted = () => { try { const t = T(); return tasteOn() && t.hold !== false && (t.auto.fix || t.auto.reroll || camAutoOn()); } catch { return false; } };
 function holdSet(on, phase = '') {
     try {
         document.body.classList.toggle('lf-hold', !!on);
@@ -948,7 +990,8 @@ export function tasteHtml() {
         ${A.sec('Перед ответом')}
         ${sw('ts-set', 'pulse', t.pulse, 'Чего хотят и нити сцены', 'Летописец ведёт цель и инициативу каждого и висящие мелочи сцены')}
         ${sw('ts-set', 'bar', t.bar, 'Строчка «пожелание к ответу»', 'над полем ввода: медленнее, нежнее, больше шуток — вместо [OOC] в посте; 📌 — держать')}
-        <div class="lf-field"><label>Темп и стоп-точка</label><div class="lf-chips wrap">${Object.entries(TEMPO).map(([k, l]) => `<button class="lf-chip${t.tempo === k ? ' on' : ''}" data-act="ts-tempo" data-v="${k}">${l}</button>`).join('')}</div></div>
+        <div class="lf-field"><label>Темп и стоп-точка</label><div class="lf-chips wrap">${Object.entries(TEMPO).map(([k, l]) => `<button class="lf-chip${t.tempo === k ? ' on' : ''}" data-act="ts-tempo" data-v="${k}">${l}</button>`).join('')}</div>${camOwnsLength() ? '<div class="lf-hint">Объём сейчас ведёт «🎥 Камера» — «Темп» держит только шаг сцены и стоп-точку.</div>' : ''}</div>
+        ${(() => { try { return camHtml(); } catch (e) { console.warn('[Life] камера: страница', e); return ''; } })()}
         ${A.sec('Твои правила', t.pairs.length ? `правок ждёт разбора: ${t.pairs.length}` : 'из твоих правок постов')}
         ${t.rules.length ? t.rules.map(r => `<div class="lf-taste-card${r.off ? ' off' : ''}"><span>${esc(r.t)}${r.src === 'edit' ? ' <i>из правок</i>' : ''}</span><button data-act="ts-rule-off" data-id="${r.id}">${r.off ? 'вкл' : 'выкл'}</button><button data-act="ts-rule-del" data-id="${r.id}">✕</button></div>`).join('') : '<div class="lf-hint">Поправь пост модели руками три раза — выведу правила сама. Или впиши своё.</div>'}
         <div class="lf-field"><div class="lf-inline"><input type="text" data-in="ts-rule" placeholder="своё правило: «не описывать погоду»"><button class="lf-btn" data-act="ts-rule-add">${A.icon('plus')}</button></div></div>

@@ -5900,3 +5900,36 @@ dialog.lf-achdlg .lf-ach-card { padding: 6px 14px calc(18px + env(safe-area-inse
 .e-hydra.f-poster .band { background: #c8232c; }
 .e-now.f-poster .lf-mm { background: #ffd23f; }
 .e-now.f-poster .band { height: 54px; background: #e0353b; }
+
+/* ───────────── 1.3: 🎥 Камера — строка над полем ввода и строка под ответом ───────────── */
+.lf-cam-top { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+.lf-cam-top > .lf-ooc-pill { flex: 0 1 auto; min-width: 0; max-width: 46%; }
+#lf-cam-solo { display: flex; flex-direction: column; gap: 4px; padding: 2px 8px 4px; font-size: 12.5px; }
+#lf-cam-pill { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid rgba(255, 255, 255, .14); background: rgba(0, 0, 0, .2); color: inherit; opacity: .6; border-radius: 999px; padding: 2px 10px; font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+#lf-cam-pill.on { opacity: 1; border-color: rgba(126, 200, 214, .55); color: #b4e2ea; }
+#lf-cam-body { display: none; flex-direction: column; gap: 6px; padding: 6px 0 2px; }
+#lf-cam-body.open { display: flex; }
+#lf-cam-body button { border: 1px solid rgba(255, 255, 255, .14); background: transparent; color: inherit; border-radius: 999px; padding: 3px 10px; font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+#lf-cam-body button.on { border-color: rgba(126, 200, 214, .6); background: rgba(126, 200, 214, .14); color: #c2e8ee; }
+.lf-cam-depths { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+#lf-cam-body .lf-cam-depths button { padding: 4px 2px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
+.lf-cam-hint { font-size: 12px; opacity: .72; line-height: 1.3; }
+.lf-cam-beats { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.lf-cam-beats > b { font-weight: 500; opacity: .7; }
+.lf-cam-beats > i { opacity: .6; font-size: 12px; }
+.lf-cam-chip { border: 1px dashed rgba(126, 200, 214, .45); border-radius: 999px; padding: 2px 9px; color: #b4e2ea; }
+.lf-cam-chip.own { border-style: solid; }
+#lf-cam-body .lf-cam-beats button.off { opacity: .45; text-decoration: line-through; }
+.lf-cam-add { display: flex; gap: 5px; }
+.lf-cam-add input { flex: 1; min-width: 0; background: rgba(0, 0, 0, .3); border: 1px solid rgba(255, 255, 255, .16); border-radius: 10px; color: inherit; padding: 5px 10px; font: inherit; }
+.lf-cam-foot { display: flex; flex-wrap: wrap; gap: 5px; }
+.lf-cam-foot button { opacity: .85; }
+.mes .lf-cam { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 2px; font-size: 12px; line-height: 1.35; }
+.mes .lf-cam-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; align-self: flex-start; max-width: 100%; text-align: left; }
+.mes button.lf-cam-line, .mes .lf-cam-line button { border: 1px solid rgba(255, 255, 255, .12); background: transparent; color: inherit; border-radius: 999px; padding: 2px 9px; font: inherit; cursor: pointer; }
+.mes .lf-cam-line.ok { color: #8fbcc4; opacity: .85; }
+.mes .lf-cam-line.dim { color: var(--lf-dim, #a99); opacity: .7; }
+.mes .lf-cam-line.warn { color: #e9c48a; }
+.mes .lf-cam-line.warn button.main { border-color: rgba(233, 196, 138, .5); color: #ecd6a6; }
+.mes .lf-cam-det { display: flex; flex-direction: column; gap: 3px; padding: 6px 10px; border-left: 2px solid rgba(126, 200, 214, .35); color: var(--lf-text2, #cbbfcf); }
+.mes .lf-cam-det q { display: block; white-space: pre-line; font-style: italic; opacity: .85; quotes: none; }
