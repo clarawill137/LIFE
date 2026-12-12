@@ -121,6 +121,7 @@ import { initUnder, underPrompt, underChron, underAfterPost, paintUnder, underCl
 import { initHeat, heatPrompt, heatChron, heatAfterPost, heatSceneHtml, heatHtml, heatClick, heatEndedAt, heatRecs } from './heat.js';
 import { initScars, scarsPrompt, scarsChron, scarsAfterPost, scarsHtml, scarsClick, scarsRecs } from './scars.js';
 import { initDiary, diaryPrompt, diaryAfterPost, diaryHtml, diaryClick } from './diary.js';
+import { initVfx, vfxBegin, vfxEnd, vfxSwiped, vfxResync, vfxGenStart, vfxChat, vfxFold } from './vfx.js';
 import { initBrew, brewPrompt, brewAfterPost, brewSceneHtml, brewClick } from './brew.js';
 import { initFactions, facPrompt, facChron, facAfterPost, facHtml, facClick, facRecs } from './factions.js';
 import { initArchive, archiveHtml, archiveClick, archiveInput } from './archive.js';
@@ -221,6 +222,8 @@ const DEFAULTS = {
     pairs: {},
     autoMaps: 'ask',
     chron: { on: true, profile: '', backup: '', effort: 'low', tokens: 4000, timeoutSec: 120, titles: true, relations: true, secrets: true, delaySec: 20, waitSec: 25 },
+    // 1.4: записанное из ответа живёт у своего варианта (свайпа) — vfx.js
+    vfx: { on: true },
     money: { autopay: true },
     music: { tracks: [], auto: true, vol: 0.6 },
     sceneBg: true,
@@ -1406,6 +1409,7 @@ async function runChron(i, { force = false } = {}) {
     if (store[key] && !force) { if (ensureFix(i)) await ctx().saveChat(); return; }
     chronBusy.add(i);
     paintChips();
+    let vx = null;   // 1.4: окно «что записал этот вариант» (vfx.js)
     try {
         await waitHorae(i);
         if (chatArr()[i] !== m) return; // чат сменился
@@ -1440,6 +1444,8 @@ async function runChron(i, { force = false } = {}) {
             if ((m.swipe_id ?? 0) !== sw0 || !sameButSrc(mes0, m.mes)) return; // свайпнули или поправили текст
             key = `${i}:${msgKey(m)}`;
         }
+        // 1.4: всё ниже — записанное этим вариантом; у поста стоит записанное другим (или этим же — перечитываю) — убрать
+        vx = vfxBegin(i);
         m.horae_meta = m.horae_meta || emptyMeta();
         const { undo, kinds } = applyItemOps(m.horae_meta, worldState().items, res.items);
         reapplyManual(i);
@@ -1466,11 +1472,14 @@ async function runChron(i, { force = false } = {}) {
         try { simAfterPost(i, res, m); updateMovePrompt(); } catch (e) { console.warn('[Life] Жизнь после поста', e); }
         bridgeEach(x => x.afterPost?.(i, j, m), 'после поста');
         try { claimEra(); } catch { /* */ }
+        vfxEnd(vx);
         updateMovePrompt();
     } catch (e) {
         console.warn('[Life] Летописец:', e);
         toast('warning', `${esc(String(e?.message || e))}<br><small>Тапни сюда — перечитает пост #${i}</small>`, '✦ Летописец', { timeOut: 12000, escapeHtml: false, onclick: () => { queueChron(i, { force: true }); toast('info', `Летописец перечитывает #${i}…`); } });
     } finally {
+        // упало посреди записи — что успело записаться, всё равно этого варианта (повторный конец — пустой)
+        try { vfxEnd(vx); } catch { /* */ }
         chronBusy.delete(i);
         paintChips();
         decorateSoon(100);
@@ -3124,6 +3133,7 @@ function renderCfg() {
             <select data-set="chapterBy"><option value="top" ${s.chapterBy !== 'full' ? 'selected' : ''}>место целиком (квартира → бар)</option><option value="full" ${s.chapterBy === 'full' ? 'selected' : ''}>даже комната (кухня → спальня)</option></select></div>
         ${sec('Летописец')}
         ${sw('on', 'Летописец после каждого поста', s.chron, 'chron.on')}
+        ${sw('on', 'Свайп забирает своё: всё, что Life и соседи записали из ответа (мысли, дневник, кошка, календарь, Клиника, Дом, Арт…), живёт у своего варианта — свайпнула, убралось и не идёт модели; вернулась — вернулось', s.vfx || (s.vfx = { on: true }), 'vfx.on')}
         <div class="lf-field"><label>Модель (профиль подключения)</label><select data-set="chron.profile">${profOpts(s.chron.profile)}</select></div>
         <details class="lf-more"><summary><b>Умная модель</b> — для больших разовых заполнений${s.chron.deepModel || s.chron.deepProfile ? `: ${esc(s.chron.deepModel || s.chron.deepProfile)}` : ' (не выбрана)'}</summary>
             <div class="lf-hint">Свод истории, ядро характера, привычки, «Своё», семья, фракции, ритуалы, темперамент в «Мозге» — то, что пишется один раз и должно опираться на всю историю. Лучше один раз дорого, чем много раз дёшево и мимо.</div>
@@ -4494,6 +4504,9 @@ window.addEventListener('error', (e) => {
 
 function onChatChanged() {
     cancelChronAll();
+    // 1.4: память вариантов — то, что в памяти страницы, от прошлого чата; у нового — сверить с показанными свайпами
+    try { vfxChat(); } catch { /* */ }
+    setTimeout(() => { try { if (hasChat()) vfxResync(); } catch (e) { console.warn('[Life] варианты: чат', e); } }, 1500);
     try { radioChatChanged(); } catch { /* */ }
     polishing.clear();
     setTimeout(() => { try { paintOocBar(); } catch { /* */ } }, 800);
@@ -4818,6 +4831,12 @@ jQuery(async () => {
     hubMods.push({ pre: 'vo-', click: voiceClick, label: 'Голос' }, { pre: 'sl-', click: slipClick, label: 'Ляп-фикс' });
     hubInputs.push(slipInput);
     initCal({ ...extApi, horaeAgenda, bridgeEvents });
+    // 1.4: память вариантов — записанное из ответа у своего свайпа
+    initVfx({
+        chatArr, chatMeta, saveMeta, root: () => ctx().chatMetadata,
+        on: () => { const s = settings(); return s.enabled !== false && s.vfx?.on !== false; },
+        changed: () => { invalidate(); try { updateMovePrompt(); } catch (e) { console.warn('[Life] варианты: заметка', e); } paintChips(); if (ui.open) renderSoon(); },
+    });
     initSkip({ ...extApi, insertMarker, daysBrief, afterSkip: () => { ui.focus = 'last'; closeHub(); decorate(); scrollChatBottom(); } });
     hubMods.push({ pre: 'cal-', click: calClick, label: 'Календарь' }, { pre: 'sk-', click: skipClick, label: 'Перемотка' });
     hubInputs.push(skipInput);
@@ -5336,6 +5355,10 @@ jQuery(async () => {
     eventSource.on(E.CHAT_CHANGED, onChatChanged);
     // ядро таймлайна сменило эпоху, дату или состав — облик и правки персоны заново
     try { window.addEventListener?.('sacred-timeline:changed', () => { coreRefresh(true).catch(() => { }); }); } catch { /* */ }
+    // 1.4: свайп — записанное у своего варианта (первым: заметки модели дальше считаются уже без чужого варианта)
+    if (E.MESSAGE_SWIPED) eventSource.on(E.MESSAGE_SWIPED, (id) => { try { vfxSwiped(id); } catch (e) { console.warn('[Life] варианты: свайп', e); } });
+    if (E.MESSAGE_SWIPE_DELETED) eventSource.on(E.MESSAGE_SWIPE_DELETED, () => { setTimeout(() => { try { vfxResync(); } catch (e) { console.warn('[Life] варианты: удалили свайп', e); } }, 0); });
+    try { document.addEventListener?.('visibilitychange', () => { if (document.hidden) { try { vfxFold(); } catch { /* */ } } }); } catch { /* */ }
     const later = () => { invalidate(); decorateSoon(450); setTimeout(() => { invalidate(); decorateSoon(); }, 1600); };
     for (const ev of [E.MESSAGE_SWIPED, E.MESSAGE_EDITED, E.MESSAGE_DELETED, E.MESSAGE_UPDATED, E.MORE_MESSAGES_LOADED, E.USER_MESSAGE_RENDERED]) if (ev) eventSource.on(ev, later);
     // свайпнула — отложенное чтение того варианта не нужно; удалили пост — номера съехали, таймеры по старым номерам снять
@@ -5344,7 +5367,7 @@ jQuery(async () => {
     for (const [ev, ms] of [[E.MESSAGE_SWIPED, 700], [E.MESSAGE_DELETED, 700], [E.MESSAGE_EDITED, 900], [E.MESSAGE_RECEIVED, 1500], [E.GENERATION_ENDED, 1600], [E.GENERATION_STOPPED, 1600]]) if (ev) eventSource.on(ev, () => { try { walletSoon(ms); } catch { /* */ } });
     // поправила пост модели руками — «Вкус» учится на правке
     if (E.MESSAGE_EDITED) eventSource.on(E.MESSAGE_EDITED, (id) => { try { tasteEdited(Number(id)); } catch (e) { console.warn('[Life] вкус: правка', e); } });
-    if (E.MESSAGE_DELETED) eventSource.on(E.MESSAGE_DELETED, () => { cancelChronAll(); chronForget(); setTimeout(() => { try { if (shotsHeal()) paintChips(); } catch (e) { console.warn('[Life] кадры после удаления', e); } }, 600); });
+    if (E.MESSAGE_DELETED) eventSource.on(E.MESSAGE_DELETED, () => { cancelChronAll(); chronForget(); try { vfxResync(); } catch (e) { console.warn('[Life] варианты: удалили пост', e); } setTimeout(() => { try { if (shotsHeal()) paintChips(); } catch (e) { console.warn('[Life] кадры после удаления', e); } }, 600); });
     const onAi = (id, type) => {
         later();
         const i = Number(id);
@@ -5388,6 +5411,7 @@ jQuery(async () => {
         setTimeout(() => { try { paintDraft(); } catch { /* */ } }, 120);
     });
     if (E.GENERATION_STARTED) eventSource.on(E.GENERATION_STARTED, (type, _o, dry) => {
+        if (!dry) { try { vfxGenStart(type); } catch (e) { console.warn('[Life] варианты: генерация', e); } }
         if (!dry && type !== 'quiet') genActive = true;
         if (!dry && (type === 'swipe' || type === 'regenerate')) { try { cancelChron(lastAiIndex()); } catch { /* */ } }
     });
