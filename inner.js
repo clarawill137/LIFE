@@ -296,8 +296,11 @@ export function innerPrompt(type) {
         // кто он сам по себе
         const hob = p.hobbies.slice(0, 6).join(', ');
         const turn = p.turnons.slice(0, 8).join(', ');
+        // 1.5: как он ухаживает, говорит романтика Будуара (основа, карточки) — тут только то, что инициатива его; иначе спорят
+        let bdCourt = false;
+        try { bdCourt = !!globalThis.Buduar?.owns?.('court', who); } catch { /* */ }
         const rom = p.romance.level !== 'off' && userHere() && !intim && !heavy
-            ? ` С ${U}${p.romance.rel ? ` (${p.romance.rel})` : ''} ${g(f, 'сам', 'сама')} проявляет инициативу и не ждёт первого шага: ${p.romance.style || 'ухаживает, флиртует, делает комплименты, касается и целует мимоходом'}. ${p.romance.level === 'lots' ? `Это ${his} норма — часто и без повода.` : 'Время от времени, к месту.'}`
+            ? ` С ${U}${p.romance.rel ? ` (${p.romance.rel})` : ''} ${g(f, 'сам', 'сама')} проявляет инициативу и не ждёт первого шага${bdCourt ? '' : `: ${p.romance.style || 'ухаживает, флиртует, делает комплименты, касается и целует мимоходом'}`}. ${p.romance.level === 'lots' ? `Это ${his} норма — часто и без повода.` : 'Время от времени, к месту.'}`
             : '';
         out.push(`[${W} — живой человек со своей жизнью, а не только ответ на ${U}: свои мысли, желания, дела, тело.${hob ? ` Увлечения: ${hob}.` : ''}${turn ? ` Сексуально ${g(f, 'его', 'её')} заводит: ${turn} — если такое сейчас случилось или ${U} это делает, пусть желание прорвётся.` : ''}${rom}]`);
         // 1.3.2: «как он в постели» у него ведёт Будуар (основа, фетиши, границы) — вторую такую строку не шлём, иначе спорят
@@ -640,6 +643,7 @@ export function renderCharacter(who) {
     ${A.sec(`Ухаживания за ${esc(short(userName()))}`, 'не ждёт первого шага')}
     <div class="lf-seg">${Object.entries(ROM).map(([k, v]) => `<button class="${p.romance.level === k ? 'on' : ''}" data-act="in-rom" data-name="${esc(who)}" data-v="${k}">${v}</button>`).join('')}</div>
     ${p.romance.level !== 'off' ? `<div class="lf-field"><label>Кто ты ${g(p.fem, 'ему', 'ей')}</label><div class="lf-inline"><input type="text" data-in="in-rel" value="${esc(p.romance.rel || '')}" placeholder="жена"><button class="lf-btn" data-act="in-rel" data-name="${esc(who)}">OK</button></div></div>
+    ${(() => { try { return globalThis.Buduar?.owns?.('court', who) ? '<div class="lf-hint">💌 Как он ухаживает, модели сейчас говорит романтика Будуара (основа и карточки) — текст ниже не уходит, уходит только «инициатива его». Перенести: 💌 Романтика → «↪ В основу».</div>' : ''; } catch { return ''; } })()}
     <div class="lf-field"><label>Как ухаживает</label><textarea data-in="in-style" rows="7" placeholder="по-старомодному: цветы утром, подарки без повода, комплименты; целует и трогает мимоходом; иногда выдаёт пошлость — научился у неё">${esc(p.romance.style || '')}</textarea>
         <button class="lf-btn full" data-act="in-style" data-name="${esc(who)}">${icon('check')} Сохранить</button></div>` : ''}
     ${A.sec('Метаболизм', 'как быстро голодает и заживает')}

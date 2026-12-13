@@ -612,7 +612,8 @@ export function simChronOpts() {
         input: {
             user: userName(),
             prefs: c.prefs || inits.length ? prefsLine(people) : '',
-            init: needIdeas.length ? needIdeas.map(n => { const br = innerBrief(n); return `${n} (${FREQ[whoCfg(n).freq][2].toLowerCase()}; можно: ${whoCfg(n).kinds.map(k => IDEA_KINDS[k]).join(', ')}${br ? `; ${A.cut(br, 300)}` : ''})`; }).join('; ') : (inits.length ? 'новых идей не нужно, только отметь сбывшиеся' : ''),
+            // 1.5: его ухаживания из романтики Будуара (жесты, языки любви, «никогда») — идеи court/gift/touch/care будут его, а не общие
+            init: needIdeas.length ? needIdeas.map(n => { const br = innerBrief(n); let bd = ''; try { bd = globalThis.Buduar?.courtBrief?.(n) || ''; } catch { /* */ } return `${n} (${FREQ[whoCfg(n).freq][2].toLowerCase()}; можно: ${whoCfg(n).kinds.map(k => IDEA_KINDS[k]).join(', ')}${br ? `; ${A.cut(br, 300)}` : ''}${bd ? `; романтика: ${A.cut(bd, 300)}` : ''})`; }).join('; ') : (inits.length ? 'новых идей не нужно, только отметь сбывшиеся' : ''),
             inner: inn?.line || '',
             people: ppl ? ppl.line : null, peopleOn: !!ppl,
             sched: inits.map(n => { const sl = nowSlot(n); return sl ? `${short(n)} — ${sl.what}${sl.where ? ` (${sl.where})` : ''}` : ''; }).filter(Boolean).join('; '),

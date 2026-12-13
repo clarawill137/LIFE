@@ -470,7 +470,7 @@ function renderCC() {
         return `<div class="cc-label">Близость и соседи</div>
     <div class="cc-grid small cc-near">
         <button class="cc-tile" data-cc="trk" data-v="heat"><span class="cc-emo">🔥</span><span>Пульт близости</span></button>
-        <button class="cc-tile" data-cc="trk" data-v="bond"><span class="cc-emo">💗</span><span>Эмоциональная</span></button>
+        <button class="cc-tile" data-cc="trk" data-v="bond"><span class="cc-emo">💗</span><span>Пульт романтики</span></button>
         ${tiles.map(t => `<button class="cc-tile" data-cc="nb" data-v="${esc(t.id)}"><span class="cc-emo">${esc(t.ico)}</span><span>${esc(t.label)}</span></button>`).join('')}
     </div>`;
     })()}

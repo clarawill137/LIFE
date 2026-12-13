@@ -5936,3 +5936,8 @@ dialog.lf-achdlg .lf-ach-card { padding: 6px 14px calc(18px + env(safe-area-inse
 .mes .lf-cam-line.warn button.main { border-color: rgba(233, 196, 138, .5); color: #ecd6a6; }
 .mes .lf-cam-det { display: flex; flex-direction: column; gap: 3px; padding: 6px 10px; border-left: 2px solid rgba(126, 200, 214, .35); color: var(--lf-text2, #cbbfcf); }
 .mes .lf-cam-det q { display: block; white-space: pre-line; font-style: italic; opacity: .85; quotes: none; }
+
+/* 1.5 — 💗 романтика: «Сердца в сцене» — как «Тела в сцене», только баклажан и румянец вместо вина */
+.lf-lu.lf-hrt { border-color: rgba(227, 143, 174, .34); background: linear-gradient(180deg, rgba(87, 41, 74, .24), rgba(255, 255, 255, .02)); }
+.lf-hrt .lf-lu-edge i u { background: linear-gradient(90deg, #55264a, #e38fae 60%, #f6cfdc); }
+.lf-hrt .lf-lu-body { font-style: italic; }

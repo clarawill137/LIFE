@@ -167,6 +167,7 @@ import { cueSet } from './cue.js';
 import { initLust, lustPrompt, lustChron, lustAfterPost, lustSceneHtml, lustPultHtml, lustHtml, lustClick, lustRecs } from './lust.js';
 import { initTrace, paintTrace, traceClick } from './trace.js';
 import { initDice, dicePrompt, diceAfterPost, diceSceneHtml, diceClick } from './dice.js';
+import { initRomance, romanceChron, romanceAfterPost, romancePrompt, heartsNow, heartsSceneHtml, romDiceSceneHtml, romancePultHtml, romanceClick, romanceRecs } from './romance.js';
 import { initAide, aideSceneHtml, aideClick } from './aide.js';
 import { initCity, cityPrompt, cityAfterPost, cityHtml, cityClick } from './city.js';
 import { chronSystem, detailSystem, CLEAN_SYSTEM, chronInput, cleanInput, extractJson, normalizeResult, applyItemOps, restoreItems } from './chronicler.js';
@@ -181,7 +182,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '1.3.2';
+const VERSION = '1.5.0';
 const PROMPT_KEY = 'life_move';
 // 0.90 (SunnyMemories «якорь глубины», «Берём»): «Последние дни» — на одном месте промпта, сдвигается раз в N ответов.
 // Начало промпта до этого места не меняется — кэш Opus (claude.cachingAtDepth в config.yaml таверны) не слетает.
@@ -1032,7 +1033,7 @@ function moveNote(mark) {
 }
 
 let promptParts = [];
-const BRIDGE_NAMES = { brain: 'код-мозг', 'life-cowriter': 'соавтор', 'life-heroes': 'герои', 'life-arm': 'рука', 'life-arc': 'сюжетка', 'life-stones': 'Камни', 'life-habits': 'привычки', 'life-crowd': 'массовка', 'life-trig': 'триггеры', 'life-shards': 'осколки памяти', 'life-johari': 'узнавание', 'life-stage': 'мизансцена', 'life-cal': 'календарь', 'life-steps': 'прожитое', 'life-ritual': 'своё', 'life-stance': 'позиции и споры', 'life-voice': 'голос', 'life-echo': 'эхо решений', 'life-canon': 'канон', 'life-lang': 'языки', 'life-ooc': 'ядро характера', 'life-hurt': 'травмы', 'life-call': 'звонок', 'life-see': 'покажи им', 'life-route': 'дорога', 'life-season': 'сезон', 'life-who': 'кто где', 'life-hand': 'почерк', 'life-belly': 'срок', 'life-taste': 'вкус: правила, образцы, темп, нити', 'life-smell': 'запахи', 'life-fight': 'бой', 'life-duel': 'словесная дуэль', 'life-bets': 'пари', 'life-under': 'под словами', 'life-heat': 'близость и следы', 'life-scars': 'шрамы доверия', 'life-diary': 'дневник и сны', 'life-brew': 'назревает', 'life-fac': 'репутация', 'life-know': 'кто что знает', 'life-dice': 'кубик близости', 'life-city': 'город сегодня', ht: 'праздники', 'life-pair': 'тропы и хедканоны', 'life-home': 'быт', 'life-powers': 'способности и эффекты', 'life-stats': 'свои статы', 'life-cue': 'твои команды', 'life-lust': 'близость: тела и вкусы', 'life-inv': 'приглашения', 'life-house': 'дом', 'life-bills': 'счета', 'life-wallet': 'деньги: у каждого свои счета', 'life-bicker': 'перепалки', 'life-pm': 'картинки: под какую рисовалку писать промт', 'life-dp': 'оператор: плёнка, свет сцены, какие кадры уже были', 'life-walls': 'глухие стены: пока тебя не было', buduar: 'Будуар: основа, фетиши, нежность', shkaf: 'Шкаф: жёсткие правила (хэды)' };
+const BRIDGE_NAMES = { brain: 'код-мозг', 'life-cowriter': 'соавтор', 'life-heroes': 'герои', 'life-arm': 'рука', 'life-arc': 'сюжетка', 'life-stones': 'Камни', 'life-habits': 'привычки', 'life-crowd': 'массовка', 'life-trig': 'триггеры', 'life-shards': 'осколки памяти', 'life-johari': 'узнавание', 'life-stage': 'мизансцена', 'life-cal': 'календарь', 'life-steps': 'прожитое', 'life-ritual': 'своё', 'life-stance': 'позиции и споры', 'life-voice': 'голос', 'life-echo': 'эхо решений', 'life-canon': 'канон', 'life-lang': 'языки', 'life-ooc': 'ядро характера', 'life-hurt': 'травмы', 'life-call': 'звонок', 'life-see': 'покажи им', 'life-route': 'дорога', 'life-season': 'сезон', 'life-who': 'кто где', 'life-hand': 'почерк', 'life-belly': 'срок', 'life-taste': 'вкус: правила, образцы, темп, нити', 'life-smell': 'запахи', 'life-fight': 'бой', 'life-duel': 'словесная дуэль', 'life-bets': 'пари', 'life-under': 'под словами', 'life-heat': 'близость и следы', 'life-scars': 'шрамы доверия', 'life-diary': 'дневник и сны', 'life-brew': 'назревает', 'life-fac': 'репутация', 'life-know': 'кто что знает', 'life-dice': 'кубик близости', 'life-city': 'город сегодня', ht: 'праздники', 'life-pair': 'тропы и хедканоны', 'life-home': 'быт', 'life-powers': 'способности и эффекты', 'life-stats': 'свои статы', 'life-cue': 'твои команды', 'life-lust': 'близость: тела и вкусы', 'life-romance': 'романтика: сердца в сцене, кубик', 'life-inv': 'приглашения', 'life-house': 'дом', 'life-bills': 'счета', 'life-wallet': 'деньги: у каждого свои счета', 'life-bicker': 'перепалки', 'life-pm': 'картинки: под какую рисовалку писать промт', 'life-dp': 'оператор: плёнка, свет сцены, какие кадры уже были', 'life-walls': 'глухие стены: пока тебя не было', buduar: 'Будуар: основа, фетиши, романтика', shkaf: 'Шкаф: жёсткие правила (хэды)' };
 function updateMovePrompt(type, consume = false) {
     const c = ctx();
     const p = settings().enabled ? pendingMarker() : null;
@@ -4665,6 +4666,8 @@ globalThis.LifeBridge = {
             preg: (who) => { try { const p = pregOf(who); return p ? { ow: p.ow } : null; } catch { return null; } },
             arm: (who) => { try { return armInfo(who) ? armAt(who) : null; } catch { return null; } },
             mood: () => moodNow(),
+            // 1.5 — для Будуара: свидание ли сейчас и что в «Сердцах в сцене» (романтика)
+            hearts: () => { try { return heartsNow(); } catch { return null; } },
             state: (who) => innerStateOf(who),                                     // состояние из «Внутри»
             setState: (who, id, why, i, src) => innerSetState(who, id, why, i, src),
             // 1.3.2 — для Будуара (вайбы): «Поведение на сцену» из Пульта мастера { id: 1–3, 4 — 🎲 ещё не бросали } и справочники
@@ -5284,6 +5287,11 @@ jQuery(async () => {
         addRecs(lustRecs);
         B3.register({ id: 'life-cue', afterPost: (i) => cueAfterPost(i) });
         B3.register({ id: 'life-lust', prompt: (type) => lustPrompt(type), chron: (i) => lustChron(i), afterPost: (i, j) => lustAfterPost(i, j), sceneHtml: () => lustSceneHtml() });
+        // 1.5: 💗 романтика — как близость: Пульт романтики, кубик, «Сердца в сцене» (её «такое же для романтики», 12.12.2026)
+        initRomance({ ...extApi, moodNow, cueChip, cueOwnHtml, cueStripHtml, cueClear });
+        hubMods.push({ pre: 'rmc-', click: romanceClick, label: 'Романтика' });
+        addRecs(romanceRecs);
+        B3.register({ id: 'life-romance', prompt: (type) => romancePrompt(type), chron: (i) => romanceChron(i), afterPost: (i, j) => romanceAfterPost(i, j), sceneHtml: () => heartsSceneHtml() });
         initFlags(extApi);
         initInvites({ ...extApi, cueSet: (o) => cueSet(o) });
         hubMods.push({ pre: 'inv-', click: invClick, label: 'Приглашения' });
@@ -5316,8 +5324,9 @@ jQuery(async () => {
             { id: 'duel', ico: '🗣', name: 'Дуэль', on: sOn('duel'), hint: 'Оживает сама во время спора, ссоры, допроса: кто ведёт и кто что уступил.', idle: 'Сейчас никто не спорит.', state: () => (cmx().duel?.cur ? 'идёт' : ''), html: () => duelSceneHtml(), extra: () => duelPultHtml() },
             { id: 'bets', ico: '🎲', name: 'Пари', on: sOn('bets'), hint: 'Летописец сам замечает пари: кто с кем, на что, что на кону. Проигравший должен, пока не тапнешь «отдал».', idle: 'Открытых пари нет.', state: () => cnt((cmx().bets?.list || []).filter(x => x.st === 'open' || (!x.paid && x.stake)).length), html: () => betsSceneHtml() },
             { id: 'heat', ico: '🔥', name: 'Близость', on: sOn('heat'), hint: '18+. Ход сцены, тела, следы — сами; ниже пульт: твой тап уходит в промпт.', idle: 'Сцена не идёт, следов нет — но пульт работает и заранее.', state: () => (cmx().heat?.cur ? 'идёт' : cnt((cmx().heat?.marks || []).length)), html: () => `${heatSceneHtml()}${lustSceneHtml()}${diceSceneHtml()}`, extra: () => `${cmx().dice?.cur ? '' : '<button class="lf-btn full" data-act="dc-roll">🎲 Бросить кубик близости</button>'}${lustPultHtml()}` },
-            // 1.2: эмоциональная близость — своим листом (кнопка «💗» в основном Пульте); ниже — жесты Будуара
-            { id: 'bond', ico: '💗', name: 'Эмоц. близость', on: () => settings().enabled !== false, hint: 'Сцена на чувствах, а не на сексе: по душам, признание, утешение, забота… Авто — Летописец угадывает сам, тап — твой оттенок до конца главы.', idle: '', state: () => { try { return moodNow().bondOn ? 'идёт' : ''; } catch { return ''; } }, html: () => { let h = ''; try { h = bondOnlyHtml(); } catch (e) { console.warn('[Life] близость', e); } let b = ''; try { b = globalThis.Buduar?.bondHtml?.() || ''; } catch { /* */ } return `${h}${b}`; } },
+            // 1.2: эмоциональная близость — своим листом (кнопка «💗» в основном Пульте)
+            // 1.5: это «💗 Романтика», устроенная как «🔥 Близость»: оттенок, «Сердца в сцене», кубик, Пульт романтики и чипы Будуара
+            { id: 'bond', ico: '💗', name: 'Романтика', on: () => settings().enabled !== false, hint: 'Сцена на чувствах, а не на сексе: оттенок (по душам, признание, утешение…) — Летописец сам или твой до конца главы; «Сердца в сцене» — кто насколько раскрылся и что не сказано; ниже пульт: твой тап уходит в промпт.', idle: '', state: () => { try { return moodNow().bondOn ? 'идёт' : (heartsNow() ? 'сердца' : ''); } catch { return ''; } }, html: () => { let h = ''; try { h = `${bondOnlyHtml()}${heartsSceneHtml()}${romDiceSceneHtml()}`; } catch (e) { console.warn('[Life] романтика', e); } return h; }, extra: () => `${chatMeta().romance?.dice?.cur ? '' : '<button class="lf-btn full" data-act="rmc-roll">🎲 Бросить кубик романтики</button>'}${romancePultHtml()}` },
             { id: 'bicker', ico: '🙄', name: 'Перепалки', on: sOn('bicker'), hint: 'Он с тобой ссориться не любит и уходит от конфликта — пока ты не доведёшь. Терпение, поводы, вечные темы; Life сама иногда подкидывает мелочь.', state: () => bickerState(), html: () => bickerHtml() },
             { id: 'bills', ico: '📨', name: 'Счета', on: sOn('bills'), hint: 'Почта раз в неделю истории, коммуналка в начале месяца, чеки быта за день. В срок — списывается сам; не хватило денег — просрочка, пеня, а там и отключат.', state: () => { const b = billsState(); return b.cut || walletState().neg ? '!' : cnt(b.open); }, html: () => `${walletHomeHtml()}${billsHtml()}` },
             { id: 'home', ico: '🔧', name: 'Быт', on: sOn('home'), hint: 'Дом сам пылится и пустеет по времени истории; что сломано, кто кому должен, недосып, кто одет не по погоде; действующие эффекты.', idle: 'Ничего не сломано, долгов нет.', state: () => cnt(houseState().filter(x => x.lvl >= 2).length + (cmx().home?.broken || []).filter(x => !x.fixed).length + (cmx().home?.debts || []).filter(x => !x.paid).length), html: () => `${houseHtml()}${homeSceneHtml()}${powersSceneHtml()}` },
