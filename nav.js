@@ -330,6 +330,7 @@ export function navThemeHtml() {
         <span class="lf-nv-pal-l">${esc(t)}</span></button>`;
     return `${A.sec('Оформление')}
     <div class="lf-nv-pals">${pals.map(([k, t, sw]) => tile(k, t, sw, c.theme !== false && c.palette === k)).join('')}${tile('off', 'Без темы', OFF_SW, c.theme === false)}</div>
+    <div class="lf-actions tight"><button class="lf-btn ghost" data-act="lo-open">🎨 Ещё: свой цвет, своя тема, иконки, декор, аватарки</button></div>
     <div class="lf-hint">Баклажан, Слива и Монтажная красят и это окно, и всю Таверну; Графит, Бумага и Луна — только Таверну. Фон, аватарки и чтение — в Пульте.</div>`;
 }
 

@@ -214,6 +214,22 @@ function mealStamp(x) {
     return st?.key ? { key: st.key, min: st.min } : { key: x.key || '', min: Number.isFinite(x.min) ? x.min : null };
 }
 
+/** 1.6 — для Клиники (калории): всё съеденное и выпитое за последние days дней истории: [{ who, key, min, what, kind, i }]. */
+export function mealsAll(days = 7) {
+    const now = nowStamp();
+    if (!now?.key) return [];
+    const len = A.chatArr().length;
+    const out = [];
+    for (const x of M().meals) {
+        if (x.i >= len) continue;
+        const s = mealStamp(x);
+        const dd = dayDiff(s.key, now.key);
+        if (dd === null || dd < 0 || dd >= days) continue;
+        out.push({ who: A.canonName(x.who) || x.who, key: s.key, min: s.min, what: x.what, kind: DRINK.test(x.kind) ? 'drink' : 'food', i: x.i });
+    }
+    return out;
+}
+
 /** Журнал за сегодня и последнее до сегодня — по людям: [{ who, today: [{min, what, kind}], last }]. */
 export function mealsBook(opt = {}) {
     const now = nowStamp();

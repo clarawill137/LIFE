@@ -528,11 +528,54 @@ function applyPets(list, i) {
         if (e.played) setNeed(p, 'play', 100, now);
         if (e.petted) setNeed(p, 'love', needOf(p, 'love', now) + 45, now);
         if (e.cleaned && pk(p).needs.some(n => n[0] === 'tray')) setNeed(p, 'tray', 100, now);
-        if (e.hurt) { setNeed(p, 'health', needOf(p, 'health', now) - 35, now); p.hurt = e.hurt; p.moments.push({ t: e.hurt, mes: i, bad: true }); }
+        if (e.hurt) {
+            setNeed(p, 'health', needOf(p, 'health', now) - 35, now); p.hurt = e.hurt; p.moments.push({ t: e.hurt, mes: i, bad: true });
+            // 1.6 (по мотивам HUD): у раны своё время заживания
+            if (!Array.isArray(p.wounds)) p.wounds = [];
+            if (!p.wounds.some(w => w.mes === i && A.norm(w.t) === A.norm(e.hurt))) p.wounds.push({ t: e.hurt, mes: i, at: now.t, days: e.heal || healGuess(e.hurt) });
+            if (p.wounds.length > 12) p.wounds.splice(0, p.wounds.length - 12);
+        }
+        if (e.want) p.want = { t: e.want, mes: i };
+        if (e.treat && !p.treat) p.treat = e.treat;
         if (e.with) { const w = A.canonName(e.with); if (w) p.fav[w] = (p.fav[w] || 0) + 1; }
         if (e.moment) p.moments.push({ t: e.moment, mes: i, with: e.with ? A.canonName(e.with) : '' });
         if (p.moments.length > 200) p.moments.splice(0, p.moments.length - 200);   // 0.80.1: было 40
     }
+}
+
+const HEAL = [[/перелом|сломал|трещин/, 35], [/ожог|обжёг|обжег/, 14], [/укус|прокус|порван|разодран|рван/, 9], [/хромает|растяж|вывих|ушиб|удар/, 7], [/порез|рассеч/, 5], [/царапин|ссадин|оцарап/, 3]];
+function healGuess(t) { const x = String(t || '').toLowerCase(); for (const [re, d] of HEAL) if (re.test(x)) return d; return 7; }
+/** 1.6: раны питомца, что ещё заживают: [{ t, left (дней), days, mes }]. */
+export function petWounds(p, now = rpNow()) {
+    return (p.wounds || []).map(w => {
+        const gone = w.at != null && now.t != null ? (now.t - w.at) / 864e5 : (now.mes - (w.mes ?? now.mes)) * 0.25 / 24;
+        return { ...w, left: Math.max(0, Math.ceil((w.days || 7) - gone)) };
+    }).filter(w => w.left > 0 && !w.off);
+}
+/** 1.6: возраст — по дате рождения на дату истории («2 года», «7 мес.»), иначе как вписано. */
+export function petAge(p) {
+    const b = String(p.bday || '').trim();
+    const m = b.match(/^(?:(\d{1,2})[.\/])?(?:(\d{1,2})[.\/])?(\d{4})$/);
+    if (!m) return p.age || '';
+    const d = A.parseDate(A.worldState()?.timestamp?.story_date);
+    if (!d || isNaN(d)) return p.age || '';
+    const by = +m[3], bm = m[2] ? +m[2] : m[1] ? +m[1] : 6, bd = m[2] ? +m[1] : 1;
+    let mon = (d.getFullYear() - by) * 12 + (d.getMonth() + 1 - bm) - (d.getDate() < bd ? 1 : 0);
+    if (mon < 0) return p.age || '';
+    if (mon < 12) return `${Math.max(1, mon)} мес.`;
+    const y = Math.floor(mon / 12);
+    return `${y} ${A.plural ? A.plural(y, 'год', 'года', 'лет') : 'лет'}`;
+}
+/** 1.6: чего хочет сейчас — что видно в посте (свежее), иначе по самой низкой потребности. */
+export function petWant(p, s = petState(p)) {
+    if (p.want?.t && A.lastAiIndex() - (p.want.mes ?? -99) <= 6) return p.want.t;
+    const low = s.needs.filter(n => n.v < 45 && n.k !== 'health').sort((a, b) => a.v - b.v)[0];
+    const dog = p.kind === 'dog';
+    if (low) return { food: p.treat ? `есть — а лучше ${p.treat}` : 'есть', play: dog ? 'гулять и играть' : 'играть', love: 'на руки, чтобы погладили', tray: 'чистый лоток' }[low.k] || '';
+    if (s.sleepy) return 'спать в тёплом месте';
+    const fav = favOf(p);
+    if (fav && !(A.worldState().scene?.characters_present || []).some(n => A.sameName(n, fav))) return `к ${short(fav)}`;
+    return '';
 }
 
 export function petState(p, now = rpNow()) {
@@ -689,7 +732,10 @@ export function simPrompt(type) {
             const traits = (p.traits || []).slice(0, 4).join(', ');
             const fam = petFamily(p);
             const who = `${kindWord(p)} ${p.name}${traits ? ` (${traits})` : ''}${fam ? `. ${A.cap(fam)}` : ''}`;
-            if (s.urgent.length) out.push(`[Питомец: ${who} — ${s.urgent.join('; ')}. Если ${pg(p, 'он', 'она')} рядом в сцене — покажи это, пусть требует своего.]`);
+            const wd = petWounds(p, now);
+            const extra = [wd.length ? `заживает: ${wd.map(w => `${w.t} (ещё ~${w.left} дн.)`).join(', ')}` : '', p.treat ? `любимое лакомство — ${p.treat}` : ''].filter(Boolean).join('; ');
+            if (s.urgent.length) out.push(`[Питомец: ${who} — ${s.urgent.join('; ')}${extra ? `; ${extra}` : ''}. Если ${pg(p, 'он', 'она')} рядом в сцене — покажи это, пусть требует своего.]`);
+            else if (wd.length && L % 3 === 0) out.push(`[Питомец: ${who} — ${extra}. Рана ещё даёт о себе знать: бережёт лапу, не даёт трогать, спит больше.]`);
             else if (L % 6 === 0) {
                 const bits = [...(p.habits || []), ...(p.likes || []).map(x => `любит ${x}`)];
                 const pick = bits.length ? bits[Math.floor(L / 6) % bits.length] : '';
@@ -926,11 +972,14 @@ export function renderPet(id) {
     const f = isF(p);
     return `<section class="lf-pethero${p.img ? ' lf-fit' : ''}"${A.fitAttr(p.img)}>${p.img ? '<i class="lf-fit-i"></i>' : `<span class="lf-pethero-ic">${icon('paw')}</span>`}
         <button class="lf-glass" data-act="sim-pet-pic" data-id="${esc(p.id)}">${icon('camera')} ${p.img ? 'Фото' : 'Нарисовать'}</button>
-        <div class="lf-pethero-t"><h2>${esc(p.name)}</h2><span>${esc([kindLabel(p), p.age, where].filter(Boolean).join(' · '))}</span></div>
+        <div class="lf-pethero-t"><h2>${esc(p.name)}</h2><span>${esc([kindLabel(p), petAge(p), where].filter(Boolean).join(' · '))}</span></div>
     </section>
     ${(p.traits || []).length ? `<div class="lf-chips wrap lf-pet-traits">${p.traits.map(x => `<span class="lf-chip static">${icon('paw')} ${esc(x)}</span>`).join('')}</div>` : ''}
     <div class="lf-petwords">${words.slice(0, 3).map(([ic, w]) => `<span>${icon(ic)}<b>${esc(w)}</b></span>`).join('')}</div>
     ${s.urgent.length ? `<div class="lf-note">${icon('activity')} ${esc(A.cap(s.urgent[0]))}. Модель это увидит, когда сцена дома.</div>` : ''}
+    ${(() => { const w = petWant(p, s); return w ? `<div class="lf-pet-want">💭 <b>Хочет:</b> ${esc(w)}</div>` : ''; })()}
+    ${p.treat ? `<div class="lf-pet-want">🍖 <b>Любимое лакомство:</b> ${esc(p.treat)}</div>` : ''}
+    ${(() => { const wd = petWounds(p, now); return wd.length ? `${A.sec('Раны', 'заживают сами')}<div class="lf-pet-wd">${wd.map(w => `<div class="lf-pet-wd-r"><span>🩹 ${esc(w.t)}</span><small>ещё ~${w.left} ${A.plural ? A.plural(w.left, 'день', 'дня', 'дней') : 'дн.'}</small><i class="lf-meter"><b style="width:${Math.round(100 - (w.left / (w.days || 7)) * 100)}%"></b></i></div>`).join('')}</div>` : ''; })()}
     ${ppl.length || p.owner ? `${A.sec('Семья', 'кто для неё кто'.replace('неё', pg(p, 'него', 'неё')))}
     <div class="lf-pet-fam">${(ppl.length ? ppl : [{ name: p.owner, role: '', love: 80 }]).map(x => `<div class="lf-pet-p">${A.ava(x.name, 'sm')}
         <span class="lf-pet-p-t"><b>${esc(short(x.name))}${A.sameName(x.name, p.owner) ? ` <i class="lf-pet-own">${icon('crown')} хозяин</i>` : ''}</b>${x.role ? `<small>«${esc(x.role)}»</small>` : ''}</span>
@@ -962,6 +1011,8 @@ function petEditSheet(p) {
         <div class="lf-field"><label>Кто</label><div class="lf-chips" data-kind>${[['cat', 'Кошка / кот'], ['dog', 'Собака'], ['other', 'Другое']].map(([k, v]) => `<button class="lf-chip${p.kind === k ? ' on' : ''}" data-act="kind" data-v="${k}">${v}</button>`).join('')}</div></div>
         <div class="lf-field"><label>Пол</label><div class="lf-chips" data-sex>${[['f', 'Девочка'], ['m', 'Мальчик']].map(([k, v]) => `<button class="lf-chip${(p.sex || (f ? 'f' : 'm')) === k ? ' on' : ''}" data-act="kind" data-v="${k}">${v}</button>`).join('')}</div></div>
         <div class="lf-field"><label>Возраст</label><input type="text" data-in="page" value="${esc(p.age || '')}" placeholder="около года"></div>
+        <div class="lf-field"><label>Дата рождения <small>(ГГГГ, ММ.ГГГГ или ДД.ММ.ГГГГ — тогда возраст считается по дате истории)</small></label><input type="text" data-in="pbday" value="${esc(p.bday || '')}" placeholder="03.2023"></div>
+        <div class="lf-field"><label>Любимое лакомство</label><input type="text" data-in="ptreat" value="${esc(p.treat || '')}" placeholder="сырая курица, сыр, печёнка"></div>
         <div class="lf-field"><label>Как выглядит</label><input type="text" data-in="plook" value="${esc(p.look || '')}" placeholder="белая пушистая, голубые глаза"></div>
         <div class="lf-field"><label>Характер <small>(через запятую)</small></label><input type="text" data-in="ptraits" value="${esc((p.traits || []).join(', '))}" placeholder="любопытная, наглая, ревнивая"></div>
         <div class="lf-field"><label>Темперамент</label>${TEMPER.map(([k, l, r]) => `<div class="lf-temper-in"><span>${f ? l[1] : l[0]}</span><input type="range" min="0" max="100" data-in="tmp-${k}" value="${t[k] ?? 50}"><span>${f ? r[1] : r[0]}</span></div>`).join('')}</div>
@@ -1312,6 +1363,8 @@ export async function simClick(act, el, ev) {
             p.kind = chipVals(box, '[data-kind]')[0] || p.kind;
             p.sex = chipVals(box, '[data-sex]')[0] || p.sex || '';
             p.age = val('[data-in="page"]');
+            p.bday = val('[data-in="pbday"]');
+            p.treat = val('[data-in="ptreat"]');
             p.look = val('[data-in="plook"]');
             p.traits = uniq(petList(val('[data-in="ptraits"]')));
             const lines = (sel) => uniq(petLines(box?.querySelector(sel)?.value || ''));

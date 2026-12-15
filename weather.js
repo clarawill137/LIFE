@@ -19,8 +19,8 @@ export const wxLevel = () => cfg().level;
 export function setWxLevel(v) { cfg().level = ['live', 'calm', 'off'].includes(v) ? v : 'live'; A.saveSettings(); updateWeather(true); }
 export function cycleWx() { setWxLevel({ live: 'calm', calm: 'off', off: 'live' }[cfg().level]); return cfg().level; }
 
-const OUTSIDE = /лес|парк|сад(?![а-яёa-z0-9])|поле|луг|пляж|берег|улиц|двор|крыш|балкон|мост|набережн|площад|трасс|дорог|озер|река|кладбищ|стоянк|парковк|причал|пирс/i;
-const INDOOR = /квартир|дом(?![а-яёa-z0-9])|дома(?![а-яёa-z0-9])|комнат|кухн|спальн|гостин|ванн|душев|офис|кабинет|лаборат|(?<![а-яёa-z0-9])баз[аеуы](?![а-яёa-z0-9])|штаб|бар(?![а-яёa-z0-9])|кафе|ресторан|отел|номер|машин|салон|самол[её]т|джет|госпитал|больниц|палат|подвал|бункер|склад|ангар|лифт|коридор|магазин|церк|зал(?![а-яёa-z0-9])|клуб|квинджет|кабин/i;
+export const OUTSIDE = /лес|парк|сад(?![а-яёa-z0-9])|поле|луг|пляж|берег|улиц|двор|крыш|балкон|мост|набережн|площад|трасс|дорог|озер|река|кладбищ|стоянк|парковк|причал|пирс/i;
+export const INDOOR = /квартир|дом(?![а-яёa-z0-9])|дома(?![а-яёa-z0-9])|комнат|кухн|спальн|гостин|ванн|душев|офис|кабинет|лаборат|(?<![а-яёa-z0-9])баз[аеуы](?![а-яёa-z0-9])|штаб|бар(?![а-яёa-z0-9])|кафе|ресторан|отел|номер|машин|салон|самол[её]т|джет|госпитал|больниц|палат|подвал|бункер|склад|ангар|лифт|коридор|магазин|церк|зал(?![а-яёa-z0-9])|клуб|квинджет|кабин/i;
 
 /** Погода из текста Horae: snow | blizzard | rain | storm | fog | hail | ash | embers | haze | '' */
 export function wxKind(atm) {
@@ -83,7 +83,7 @@ function storyDate(st) {
 export function moonNow(st = A?.worldState?.()) {
     const p = moonPhase(storyDate(st));
     if (!p) return null;
-    const tint = tintOf(st?.timestamp?.story_time);
+    const tint = tintOf(st?.timestamp?.story_time, monthOf(st));
     const night = tint === 'night' || tint === 'dusk';
     return { ...p, night, seen: night && !OVERCAST.has(wxKind(st?.scene?.atmosphere)) };
 }
@@ -106,14 +106,45 @@ export function moonPrompt(type) {
 export function moonGlyph() { try { const p = cfg().moon === false ? null : moonNow(); return p?.seen ? p.glyph : ''; } catch { return ''; } }
 
 function hourOf(time) { const m = String(time || '').match(/(\d{1,2})[:.](\d{2})/); return m ? Number(m[1]) : null; }
-function tintOf(time) {
+function minOf(time) { const m = String(time || '').match(/(\d{1,2})[:.](\d{2})/); return m ? Number(m[1]) * 60 + Number(m[2]) : null; }
+// 1.6: свет по сезону — восход и закат по месяцу (широта Нью-Йорка, местное время с летним), зимой темнеет рано.
+// Идея — фаза суток «с поправкой на месяц» TavernOS HUD (alewwi), см. NOTICE-HUD.md.
+export const SUN = [[440, 1010], [415, 1045], [430, 1140], [390, 1175], [345, 1205], [325, 1230], [335, 1225], [365, 1195], [395, 1145], [425, 1095], [400, 1005], [430, 990]];
+export function sunOf(month) { return Number.isInteger(month) && month >= 0 && month < 12 ? SUN[month] : null; }
+function tintOf(time, month = null) {
     const h = hourOf(time);
     if (h == null) return '';
-    if (h >= 22 || h < 5) return 'night';
-    if (h < 8) return 'dawn';
-    if (h < 17) return '';
-    if (h < 20) return 'evening';
+    const sun = sunOf(month);
+    if (!sun) {
+        if (h >= 22 || h < 5) return 'night';
+        if (h < 8) return 'dawn';
+        if (h < 17) return '';
+        if (h < 20) return 'evening';
+        return 'dusk';
+    }
+    const t = minOf(time) ?? h * 60;
+    const [rise, set] = sun;
+    if (t < rise - 60 || t >= set + 75) return 'night';
+    if (t < rise + 60) return 'dawn';
+    if (t < set - 90) return '';
+    if (t < set + 20) return 'evening';
     return 'dusk';
+}
+const monthOf = (st) => { const d = storyDate(st); return d ? d.getMonth() : null; };
+const hm = (m) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
+/** Заметка модели: в сумерки по сезону — уже темно или ещё светло (зимой в 17:00 темно, летом в 20:00 светло). */
+export function lightPrompt(type) {
+    try {
+        if (!A?.hasChat?.() || A.settings().enabled === false || cfg().season === false || ['quiet', 'impersonate'].includes(type)) return '';
+        const st = A.worldState();
+        const sun = sunOf(monthOf(st));
+        const t = minOf(st?.timestamp?.story_time);
+        if (!sun || t == null) return '';
+        const [rise, set] = sun;
+        if (Math.abs(t - set) <= 150) return `[Свет по сезону: закат около ${hm(set)} — ${t < set - 20 ? 'ещё светло' : t <= set + 20 ? 'солнце садится' : t <= set + 60 ? 'сумерки' : 'уже темно, горят фонари и окна'}.]`;
+        if (Math.abs(t - rise) <= 120) return `[Свет по сезону: рассвет около ${hm(rise)} — ${t < rise - 30 ? 'ещё темно' : t <= rise + 20 ? 'светает' : 'уже светло'}.]`;
+        return '';
+    } catch { return ''; }
 }
 
 function host() { return document.getElementById('lf-wx'); }
@@ -194,7 +225,7 @@ export function updateWeather(force = false) {
     if (!A?.hasChat?.() || A.settings().enabled === false || cfg().level === 'off') { host()?.remove(); last = ''; return; }
     const st = A.worldState();
     const kind = wxKind(st.scene?.atmosphere);
-    const tint = tintOf(st.timestamp?.story_time);
+    const tint = cfg().season === false ? tintOf(st.timestamp?.story_time) : tintOf(st.timestamp?.story_time, monthOf(st));
     const loc = String(st.scene?.location || '');
     const leaf = loc.split(/\s*[·・›>]\s*/).filter(Boolean).slice(-1)[0] || loc;
     const inside = OUTSIDE.test(leaf) ? false : INDOOR.test(loc);

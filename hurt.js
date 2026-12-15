@@ -647,12 +647,12 @@ async function findOld(who) {
 
 // ───────────── вид ─────────────
 
-const ZONES = {
+export const ZONES = {
     head: [30, 11], neck: [30, 23], shoulderL: [41, 29], shoulderR: [19, 29], chest: [30, 36], ribsL: [37, 42], ribsR: [23, 42],
     abdomen: [30, 52], sideL: [38, 52], sideR: [22, 52], back: [30, 44], armL: [46, 46], armR: [14, 46], handL: [50, 66], handR: [10, 66],
     hip: [30, 64], thighL: [36, 80], thighR: [24, 80], kneeL: [36, 94], kneeR: [24, 94], shinL: [36, 106], shinR: [24, 106], footL: [37, 121], footR: [23, 121],
 };
-function zoneOf(w) {
+export function zoneOf(w) {
     const t = `${w.part || ''} ${w.t || ''}`.toLowerCase();
     // левое у персонажа — справа на картинке (смотрим ему в лицо)
     const side = /лев/.test(t) ? 'L' : /прав/.test(t) ? 'R' : 'L';

@@ -4,6 +4,7 @@
 
 import { icon } from './icons.js';
 import { rpNow, hoursSince, nowSlot, simCfg, lifeKey } from './sim.js';
+import { bodyxExtra, bodyxPace } from './bodyx.js';
 import { moodNow, BOND_HEAVY } from './mood.js';
 import { agendaCardHtml } from './agenda.js';
 import { hurtSection, hurtCap, hurtCount } from './hurt.js';
@@ -314,7 +315,10 @@ export function innerPrompt(type) {
         const sl = !intim && !mn.bondOn ? nowSlot(who) : null;
         if (sl && !SLEEP_RE.test(sl.what)) out.push(`[По распорядку у ${W} сейчас: ${sl.what}${sl.from ? ` (${sl.from}–${sl.to})` : ''}. ${g(f, 'Он', 'Она')} живёт своим днём: может заняться этим, позвать ${U} с собой или отложить ради того, что происходит, — но помнит.]`);
         const b = bodyState(who);
-        if (b.urgent.length) out.push(`[Тело ${W}: ${b.urgent.join('; ')}. Пусть это проявится само — полезет в холодильник, зевнёт, пойдёт в душ, поморщится; без цифр и без нытья.]`);
+        // 1.6: жажда, хмель, холод и жара — и частота с паузами (bodyx.js): самое сильное первым, не каждый ответ
+        let body = b.urgent;
+        try { body = bodyxPace(who, [...b.urgent, ...bodyxExtra(who, f)], type, heavy); } catch (e) { console.warn('[Life] живые детали', e); }
+        if (body.length) out.push(`[Тело ${W}: ${body.join('; ')}. Пусть это проявится само, мелкой приметой в ${his} манере — полезет в холодильник, зевнёт, потянется к воде, поёжится, засмеётся громче обычного; без цифр, без нытья и не называя.]`);
         const sp = x.spark && (!x.spark.used || redo(x.spark.used)) ? x.spark : null;
         if (sp && !intim && !heavy) out.push(`[${W} только что зацепило: ${sp.t}. Пусть желание прорвётся в поведении — задержанный взгляд, комплимент, касание, поцелуй мимоходом или провокационная фраза; первого шага от ${U} не ждёт.]`);
         const arm = x.armed || (swipe && x.last && redo(x.last.mes) ? x.last : null);

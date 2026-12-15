@@ -69,13 +69,13 @@ async function writeDay(who, day, mes) {
         try { core = A.coreOf?.(who) || ''; } catch { /* */ }
         const last = pagesOf(who, 'day').slice(-1)[0];
         const sys = `Ты пишешь личный дневник персонажа ролевой истории — его рукой, от первого лица, по-русски. Ответ — строго один JSON:
-{"text":"запись за день: 6-10 предложений в 2-3 коротких абзацах (абзацы — через \\n). Что было сегодня своими словами, с конкретикой (место, чья-то фраза, жест, который он прокручивает в голове); что чувствовал и почему; в чём сомневается, о чём жалеет, на что надеется, чего стыдится. Его голос и привычки речи; может обращаться к дневнику, противоречить себе, зачеркнуть фразу ~~вот так~~, оборвать мысль. Это личное письмо о своей жизни: он субъективен, может ошибаться и врать самому себе. Не пересказ сцены и не голос рассказчика.","about":"отдельно — только о ${user}: 2-4 предложения, что он к ней чувствует, чего хочет и боится, что заметил и запомнил сегодня; то, чего вслух не скажет","next":"что он решил сделать дальше — один конкретный шаг, 4-14 слов (сам, по своей воле; не «поговорить», а что именно)","mood":"sadness|stress|anger|panic|calm|relief|guilt|longing|joy"${c.dreams ? ',"dream":"что ему снилось этой ночью: яркий сон или кошмар образами и намёками, 3-5 предложений; связан с прожитым, страхами, прошлым — не пересказ дня","mean":"что за сном стоит: какой страх, желание или память, 1-2 предложения"' : ''}}
+{"text":"запись за день: 6-10 предложений в 2-3 коротких абзацах (абзацы — через \\n). Что было сегодня своими словами, с конкретикой (место, чья-то фраза, жест, который он прокручивает в голове); что чувствовал и почему; в чём сомневается, о чём жалеет, на что надеется, чего стыдится. Его голос и привычки речи; может обращаться к дневнику, противоречить себе, зачеркнуть фразу ~~вот так~~, оборвать мысль. Это личное письмо о своей жизни: он субъективен, может ошибаться и врать самому себе. Не пересказ сцены и не голос рассказчика.","about":"отдельно — только о ${user}: 2-4 предложения, что он к ней чувствует, чего хочет и боится, что заметил и запомнил сегодня; то, чего вслух не скажет","next":"что он решил сделать дальше — один конкретный шаг, 4-14 слов (сам, по своей воле; не «поговорить», а что именно)","mood":"sadness|stress|anger|panic|calm|relief|guilt|longing|joy"${c.dreams ? ',"dream":"что ему снилось этой ночью: яркий сон или кошмар образами и намёками, 3-5 предложений; связан с прожитым, страхами, прошлым — не пересказ дня","dreamKind":"' + (A.settings().heat?.on !== false ? 'обычный | кошмар | эротический' : 'обычный | кошмар') + '","mean":"что за сном стоит: какой страх, желание или память, 1-2 предложения"' : ''}}
 Мысли и чувства ${user} не выдумывай — только как он её видит.`;
         const usr = `Персонаж: ${who}.${core ? `\nЯдро характера и речи: ${A.cut(core, 1200)}` : ''}${last ? `\nПрошлая запись (не повторяй её): ${A.cut(last.text, 400)}` : ''}\nДень: ${day || 'сегодня'}.\nЧто было за день:\n${text}`;
         const j = await A.askJson([{ role: 'system', content: sys }, { role: 'user', content: usr }], 1400, { check: (x) => !!str(x?.text, 9000), what: `Дневник — ${A.shortName(who)}` });
         const s = M();
         s.pages = s.pages.filter(p => !(p.kind === 'day' && A.sameName(p.who, who) && p.day === day));
-        const page = { id: `d${++s.seq}`, who, kind: 'day', day, text: str(j.text, 3000), about: str(j.about, 900), next: str(j.next, 160), mood: MOODS[str(j.mood)] ? str(j.mood) : 'calm', dream: c.dreams ? str(j.dream, 900) : '', mean: c.dreams ? str(j.mean, 400) : '', mes, at: Date.now(), fog: 3 };
+        const page = { id: `d${++s.seq}`, who, kind: 'day', day, text: str(j.text, 3000), about: str(j.about, 900), next: str(j.next, 160), mood: MOODS[str(j.mood)] ? str(j.mood) : 'calm', dream: c.dreams ? str(j.dream, 900) : '', dk: c.dreams ? dreamKind(str(j.dreamKind, 20), str(j.dream, 900)) : '', mean: c.dreams ? str(j.mean, 400) : '', mes, at: Date.now(), fog: 3 };
         s.pages.push(page);
         if (page.dream && c.feed) s.dreamHint = { who, id: page.id, mes };
         if (s.pages.length > 240) s.pages.splice(0, s.pages.length - 240);
@@ -147,6 +147,15 @@ export function diaryPrompt(type) {
 
 const md = (t) => esc(t).replace(/~~(.+?)~~/g, '<s>$1</s>').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\n+/g, '</p><p>');
 
+// 1.6 (по мотивам HUD): у эротического сна своя подпись и цвет; у кошмара — своя
+function dreamKind(k, text) {
+    const t = String(k || '').toLowerCase();
+    if (/эрот|erot|sex|страст/.test(t)) return 'ero';
+    if (/кошмар|night/.test(t)) return 'night';
+    if (!t && /обнаж|страст|возбужд|стон|прикосновен[^.]*кож|желани[ея] [^.]*тел/i.test(String(text || ''))) return 'ero';
+    return '';
+}
+
 /** Персонаж → Жизнь → Психика. */
 export function diaryHtml(who) {
     if (!on()) return '';
@@ -162,7 +171,7 @@ export function diaryHtml(who) {
         ${p.about ? `<details class="lf-dy-about"><summary>о тебе</summary><p>${md(p.about)}</p></details>` : ''}
         ${p.next ? `<footer class="${p.done ? 'done' : ''}"><small>решил</small>${esc(p.next)}${p.done ? '' : `<button class="lf-link" data-act="cue-set" data-once="1" data-src="Инициатива" data-key="dy:${p.id}" data-text="${esc(`${A.shortName(p.who)} сам, по своей воле делает то, что решил: ${p.next}`)}">⚡ пусть сделает сейчас</button>`}<button class="lf-link" data-act="dy-done" data-id="${p.id}">${p.done ? 'вернуть' : 'уже неважно'}</button></footer>` : ''}
     </article>`;
-    const dream = (p) => `<div class="lf-dy-dream f${Math.max(0, p.fog ?? 0)}" data-act="dy-fog" data-id="${p.id}"><small>сон · ночь на ${esc(p.day || '')}</small><p>${esc(p.dream)}</p>${(p.fog ?? 0) <= 0 && p.mean ? `<details><summary>что за этим стоит</summary><p>${esc(p.mean)}</p></details>` : `<i>${(p.fog ?? 0) > 0 ? 'тапни — вспомнить' : ''}</i>`}</div>`;
+    const dream = (p) => `<div class="lf-dy-dream f${Math.max(0, p.fog ?? 0)}${p.dk ? ` k-${p.dk}` : ''}" data-act="dy-fog" data-id="${p.id}"><small>${p.dk === 'ero' ? '🔥 эротический сон' : p.dk === 'night' ? '🌑 кошмар' : 'сон'} · ночь на ${esc(p.day || '')}</small><p>${esc(p.dream)}</p>${(p.fog ?? 0) <= 0 && p.mean ? `<details><summary>что за этим стоит</summary><p>${esc(p.mean)}</p></details>` : `<i>${(p.fog ?? 0) > 0 ? 'тапни — вспомнить' : ''}</i>`}</div>`;
     const dreams = cfg().dreams ? days.filter(p => p.dream) : [];
     return `${A.sec('Дневник', days.length ? `${pagesOf(name, 'day').length} стр.` : '')}
     ${days.length ? `<div class="lf-dy">${days.map(page).join('')}</div>` : '<div class="lf-hint">Страница появится сама, когда в истории наступит новый день, — или напиши сейчас.</div>'}

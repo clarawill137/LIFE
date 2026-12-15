@@ -6,8 +6,10 @@
 // доверие ползёт вниз, давно не пересекались) · Места (кто бывает, кто живёт, кто работает) · Поиск · Отрезок
 // (та же сводка по постам с № по №) · Другой чат (летопись старой ветки — только чтение) · выгрузка в JSON.
 
+import { initArchive2, playHtml, repHtml } from './archive2.js';
+
 let A = null;
-export function initArchive(api) { A = api; }
+export function initArchive(api) { A = api; initArchive2(api); }
 const esc = (v) => A.esc(v);
 
 const EMO = { calm: ['спокоен', '#8fa3a8'], tender: ['нежно', '#e8a0b4'], laugh: ['смеётся', '#f0c96a'], flirt: ['дерзко', '#e07a5f'], angry: ['зол', '#c8324a'], sad: ['грусть', '#6f86c9'], tense: ['на взводе', '#d9a441'], tired: ['устал', '#7d7388'] };
@@ -169,7 +171,10 @@ export function archiveHtml() {
     if (!A?.hasChat?.()) return '<div class="lf-empty small">Открой чат.</div>';
     const d = build();
     if (!d.posts) return '<div class="lf-empty small">В чате пока нет постов.</div>';
-    const tabs = [['sum', 'Обзор'], ['rel', 'Отношения'], ['places', 'Места'], ['find', 'Поиск'], ['range', 'Отрезок'], ['other', 'Другой чат']];
+    // 1.6: «Игра» и «Репутация» (archive2.js) и вкладки соседей (мост: archive { label, html })
+    let extra = [];
+    try { extra = (A.archiveTabs?.() || []).filter(x => x?.k && typeof x.html === 'function'); } catch { /* */ }
+    const tabs = [['sum', 'Обзор'], ['rel', 'Отношения'], ['rep', 'Репутация'], ['play', 'Игра'], ['places', 'Места'], ['find', 'Поиск'], ['range', 'Отрезок'], ['other', 'Другой чат'], ...extra.map(x => [x.k, x.label || x.k])];
     const head = `${A.sec('Архив', 'вся история чата')}
     <div class="lf-chips">${tabs.map(([k, l]) => `<button class="lf-chip${ui.tab === k ? ' on' : ''}" data-act="arc-tab" data-v="${k}">${l}</button>`).join('')}</div>`;
     let body = '';
@@ -179,6 +184,9 @@ export function archiveHtml() {
         else if (ui.tab === 'find') body = findHtml();
         else if (ui.tab === 'range') body = rangeHtml();
         else if (ui.tab === 'other') body = otherHtml();
+        else if (ui.tab === 'play') body = playHtml();
+        else if (ui.tab === 'rep') body = repHtml();
+        else if (extra.some(x => x.k === ui.tab)) body = extra.find(x => x.k === ui.tab).html();
         else body = sumHtml(d, true);
     } catch (e) { console.warn('[Life] архив', e); body = `<div class="lf-empty small">${esc(String(e?.message || e))}</div>`; }
     return `${head}${body}

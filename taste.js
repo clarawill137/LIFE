@@ -14,7 +14,11 @@ export function initTaste(api) {
     A = api;
     try { holdInit(); } catch (e) { console.warn('[Life] вкус: придержать', e); }
     try {
-        document.addEventListener('input', (ev) => { if (ev.target?.id === 'lf-ooc-in') { oocSet(ev.target.value); paintOocBar(true); } }, true);
+        // 1.6: два поля OOC — «📌 Всегда» и «✎ Сейчас» (textarea, списком по строке)
+        document.addEventListener('input', (ev) => {
+            const id = ev.target?.id;
+            if (id === 'lf-ooc-fixed' || id === 'lf-ooc-now') { oocPut(id === 'lf-ooc-fixed' ? 'fixed' : 'now', ev.target.value); oocGrow(ev.target); paintOocBar(true); }
+        }, true);
         document.addEventListener('focusin', (ev) => { if (ev.target?.id === 'send_textarea') paintOocBar(); }, true);
     } catch { /* без документа (тесты) */ }
 }
@@ -428,97 +432,165 @@ function tempoLine() {
     return `Темп: пост игрока — около ${Math.round(L / 50) * 50 || 50} знаков; ответ — соразмерный, ориентир ~${n} знаков текста (плашки не в счёт), ${L < 350 ? 'один момент сцены' : 'один-два момента сцены'}, время не перескакивает. ${stop}`;
 }
 
-export function oocGet() { return CM().ooc || { text: '', sticky: false }; }
+// ───────────── OOC: два поля (1.6) ─────────────
+// Её слова 15.12: «два поля ввода: стабильное, закреплённое ООС и то, что меняешь по ходу ролки. Ну и плюс поля побольше,
+// чтоб можно было прям списком хуярить. И чтоб это отходило модели ближе к концу». Выбирать «держать или нет» больше
+// не надо: «📌 Всегда» живёт, пока не сотрёшь; «✎ Сейчас» — тоже живёт, его просто меняешь по ходу. Каждая строка — пункт.
+// Модели — отдельным блоком в самом конце промпта (после пультов и команд), см. oocPrompt и index.js.
 
-/** 0.68.5 — пожелание, с которым писался ответ i (для Реплик): ещё не снятое (📌 или разовое), если задано до этого ответа, или запомненное при снятии. */
-export function oocFor(i) {
-    if (!A?.hasChat?.() || !Number.isInteger(i) || i < 0) return '';
+const OOC_MAX = 2400;
+
+/** Данные OOC этого чата: { fixed, now, after }. Старая строчка (text + 📌) переезжает сама: с 📌 — в «Всегда», без — в «Сейчас». */
+function oocData() {
     const cm = CM();
-    const o = cm.ooc;
-    if (o?.text && i > (o.after ?? -1)) return o.text;
-    const l = cm.oocLast;
-    return l?.text && l.i === i && (l.sw ?? 0) === (A.chatArr()[i]?.swipe_id ?? 0) ? l.text : '';
+    let o = cm.ooc;
+    if (!o || typeof o !== 'object') o = cm.ooc = { fixed: '', now: '' };
+    if ('text' in o || 'sticky' in o) {
+        const t = String(o.text || '').trim();
+        const was = { fixed: String(o.fixed || ''), now: String(o.now || '') };
+        if (t) { if (o.sticky) was.fixed = [was.fixed, t].filter(Boolean).join('\n'); else was.now = [was.now, t].filter(Boolean).join('\n'); }
+        cm.ooc = o = { fixed: was.fixed, now: was.now, after: o.after };
+    }
+    if (typeof o.fixed !== 'string') o.fixed = '';
+    if (typeof o.now !== 'string') o.now = '';
+    return o;
 }
-export function oocSet(text, sticky) {
-    const cm = CM();
-    const cur = cm.ooc || { text: '', sticky: false };
-    cm.ooc = { text: String(text ?? cur.text).slice(0, 300), sticky: sticky ?? cur.sticky, after: A.lastAiIndex() };
+
+/** Пункты поля: по строке (и «• », «- », «1.» в начале строки — не часть пункта). Пустые строки — мимо. */
+export function oocItems(t) {
+    return String(t || '').split(/\r?\n/).map(x => x.replace(/^\s*(?:[-–—•*·]+|\d+[.)])\s*/, '').trim()).filter(Boolean);
+}
+const oocJoin = (o) => [...oocItems(o.fixed), ...oocItems(o.now)].join('; ');
+
+/** Для старых мест (и Реплик): { fixed, now, text } — text — оба поля одной строкой. */
+export function oocGet() {
+    if (!A?.hasChat?.()) return { fixed: '', now: '', text: '' };
+    const o = oocData();
+    return { fixed: o.fixed, now: o.now, text: oocJoin(o) };
+}
+
+/** Записать одно поле. part: 'fixed' | 'now'. */
+export function oocPut(part, text) {
+    if (part !== 'fixed' && part !== 'now') return;
+    const o = oocData();
+    o[part] = String(text ?? '').slice(0, OOC_MAX);
+    o.after = A.lastAiIndex();
     A.saveMeta();
     A.updatePrompt?.();
 }
+
+/** Совместимость: oocSet(текст, true) — в «Всегда», без 📌 — в «Сейчас». */
+export function oocSet(text, sticky) { oocPut(sticky ? 'fixed' : 'now', text); }
+
+/** 0.68.5 — пожелание, с которым писался ответ i (для Реплик): оба поля, какие стояли к этому ответу. */
+export function oocFor(i) {
+    if (!A?.hasChat?.() || !Number.isInteger(i) || i < 0) return '';
+    const cm = CM();
+    const l = cm.oocLast;
+    if (l?.text && l.i === i && (l.sw ?? 0) === (A.chatArr()[i]?.swipe_id ?? 0)) return l.text;
+    return oocGet().text;
+}
+
 const OOC_QUICK = ['медленнее', 'нежнее', 'жёстче', 'больше шуток', 'больше диалога', 'короче', 'подробнее', 'больше инициативы от него'];
 
-const oocParts = (t) => String(t || '').split(/\s*,\s*/).map(s => s.trim()).filter(Boolean);
+/** Поле растёт под текст: от 3 строк до ~40% экрана, дальше — своя прокрутка. */
+export function oocGrow(ta) {
+    if (!ta?.style) return;
+    try {
+        ta.style.height = 'auto';
+        const max = Math.max(120, Math.round((window.innerHeight || 700) * 0.4));
+        ta.style.height = `${Math.min(max, Math.max(ta.scrollHeight + 2, 64))}px`;
+    } catch { /* */ }
+}
 
-/** Строчка над полем ввода: пожелание к следующему ответу — вместо [OOC: …] в конце поста.
- *  Разметка строится один раз, дальше меняются только кусочки — иначе, пока в строке стоит курсор
- *  (а ✎ сама его туда ставит), тапы по чипам писали пожелание, но на экране ничего не менялось.
- *  typing — зовёт ввод в самой строке: её значение не трогаем. */
+/** Блок модели — в самый конец промпта (index.js ставит его последним). */
+export function oocPrompt(type) {
+    if (!tasteOn() || !A?.hasChat?.() || type === 'quiet' || type === 'impersonate') return '';
+    const o = oocData();
+    const fixed = oocItems(o.fixed), now = oocItems(o.now);
+    if (!fixed.length && !now.length) return '';
+    const out = ['[OOC — пожелания игрока к ответу. Это вне истории: выполняй, но в тексте не упоминай, не цитируй и не объясняй.'];
+    if (fixed.length) out.push(`Всегда держи:\n${fixed.map(x => `- ${x}`).join('\n')}`);
+    if (now.length) out.push(`Сейчас, в этой части сцены:\n${now.map(x => `- ${x}`).join('\n')}`);
+    if (fixed.length && now.length) out.push('Если «сейчас» спорит с «всегда» — сейчас важнее.');
+    return `${out.join('\n')}]`;
+}
+
+/** Строка над полем ввода: пилюля «✎ OOC», под ней два поля — «📌 Всегда» и «✎ Сейчас».
+ *  Разметка строится один раз, дальше меняются только кусочки — иначе, пока в поле стоит курсор, текст бы сбивался.
+ *  typing — зовёт ввод в самом поле: его значение не трогаем. */
 export function paintOocBar(typing = false) {
     let form = null;
     try { form = document.getElementById('form_sheld'); } catch { return; }
     let bar = document.getElementById('lf-ooc');
     if (!form || !tasteOn() || !T().bar || !A.hasChat?.()) { bar?.remove(); try { paintCamBar(); } catch { /* */ } return; }
-    const o = oocGet();
-    if (!bar || !bar.querySelector('#lf-ooc-in')) {
+    const o = oocData();
+    if (!bar || !bar.querySelector('#lf-ooc-fixed')) {
         bar?.remove();
         bar = document.createElement('div');
         bar.id = 'lf-ooc';
-        bar.innerHTML = `<button type="button" class="lf-ooc-pill" data-oc="open" title="Пожелание к следующему ответу (OOC)"></button>
-        <div class="lf-ooc-body"><div class="lf-ooc-row"><input id="lf-ooc-in" type="text" placeholder="медленнее, нежнее, больше шуток…" autocomplete="off" enterkeyhint="done">
-        <button type="button" data-oc="pin" title="держать, пока не сниму">📌</button><button type="button" data-oc="x" title="стереть">✕</button></div>
-        <div class="lf-ooc-quick">${OOC_QUICK.map(q => `<button type="button" data-oc="q" data-v="${esc(q)}">${esc(q)}</button>`).join('')}</div></div>`;
+        bar.innerHTML = `<button type="button" class="lf-ooc-pill" data-oc="open" title="OOC: что держать всегда и что сейчас — модели в самый конец"></button>
+        <div class="lf-ooc-body">
+            <div class="lf-ooc-f fixed"><div class="lf-ooc-lab"><b>📌 Всегда</b><small>стабильное, держится, пока не сотрёшь · по строке на пункт</small><button type="button" data-oc="x" data-part="fixed" title="стереть «Всегда»">✕</button></div>
+                <textarea id="lf-ooc-fixed" rows="3" placeholder="не пиши за Хеди&#10;живой разговорный язык&#10;без резких скачков времени" autocomplete="off" spellcheck="true"></textarea></div>
+            <div class="lf-ooc-f now"><div class="lf-ooc-lab"><b>✎ Сейчас</b><small>по ходу ролки — меняешь, когда сцена другая</small><button type="button" data-oc="x" data-part="now" title="стереть «Сейчас»">✕</button></div>
+                <textarea id="lf-ooc-now" rows="3" placeholder="медленнее&#10;пусть он ревнует, но молчит&#10;больше шуток" autocomplete="off" spellcheck="true"></textarea></div>
+            <div class="lf-ooc-quick">${OOC_QUICK.map(q => `<button type="button" data-oc="q" data-v="${esc(q)}">${esc(q)}</button>`).join('')}</div>
+        </div>`;
         bar.addEventListener('pointerdown', (ev) => { if (ev.target.closest('button')) ev.preventDefault(); });   // клавиатура не прячется
         bar.addEventListener('click', (ev) => {
             const b = ev.target.closest('[data-oc]');
             if (!b) return;
             ev.preventDefault(); ev.stopPropagation();
-            const cur = oocGet();
+            const cur = oocData();
             if (b.dataset.oc === 'open') {
                 bar.classList.toggle('open');
-                // на телефоне сама клавиатура не нужна — открыла ради чипов; в строку — тапом, если писать своё
-                if (bar.classList.contains('open') && matchMedia('(pointer: fine)').matches) bar.querySelector('input')?.focus();
+                if (bar.classList.contains('open')) {
+                    bar.querySelectorAll('textarea').forEach(oocGrow);
+                    // на телефоне клавиатура сама не нужна — открыла ради чипов; в поле — тапом
+                    if (matchMedia('(pointer: fine)').matches) bar.querySelector('#lf-ooc-now')?.focus();
+                }
                 return;
             }
-            if (b.dataset.oc === 'pin') oocSet(cur.text, !cur.sticky);
-            else if (b.dataset.oc === 'x') oocSet('', false);
-            else if (b.dataset.oc === 'q') {   // чип — переключатель: нет в пожелании — добавить, есть — убрать
+            if (b.dataset.oc === 'x') {
+                const part = b.dataset.part === 'fixed' ? 'fixed' : 'now';
+                if (part === 'fixed' && cur.fixed.trim() && !confirm('Стереть «📌 Всегда»?')) return;
+                oocPut(part, '');
+            } else if (b.dataset.oc === 'q') {   // чип — переключатель строки в «Сейчас»
                 const v = b.dataset.v;
-                const parts = oocParts(cur.text);
-                const has = parts.some(p => p.toLowerCase() === v.toLowerCase());
-                oocSet((has ? parts.filter(p => p.toLowerCase() !== v.toLowerCase()) : [...parts, v]).join(', '));
+                const lines = String(cur.now || '').split(/\r?\n/);
+                const has = oocItems(cur.now).some(p => p.toLowerCase() === v.toLowerCase());
+                const next = has ? lines.filter(l => oocItems(l)[0]?.toLowerCase() !== v.toLowerCase()) : [...lines.filter(l => l.trim()), v];
+                oocPut('now', next.join('\n'));
             }
             paintOocBar();
-            const inp = bar.querySelector('#lf-ooc-in');
-            if (inp && document.activeElement === inp) { try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch { /* */ } }
         });
-        bar.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.id === 'lf-ooc-in') { ev.preventDefault(); ev.target.blur(); } });
         form.prepend(bar);
     } else if (bar.parentElement !== form) form.prepend(bar);
-    bar.classList.toggle('has', !!o.text);
+    const nf = oocItems(o.fixed).length, nn = oocItems(o.now).length;
+    bar.classList.toggle('has', !!(nf || nn));
     const pill = bar.querySelector('.lf-ooc-pill');
-    const label = `✎ ${o.text ? A.cut(o.text, 40) : 'пожелание к ответу'}${o.sticky ? ' 📌' : ''}`;
+    const label = `✎ OOC${nf ? ` · 📌${nf}` : ''}${nn ? ` · ${A.cut(oocItems(o.now).join(', '), 34)}` : ''}`;
     if (pill && pill.textContent !== label) pill.textContent = label;
-    bar.querySelector('[data-oc="pin"]')?.classList.toggle('on', !!o.sticky);
-    const on = new Set(oocParts(o.text).map(p => p.toLowerCase()));
+    const on = new Set(oocItems(o.now).map(p => p.toLowerCase()));
     bar.querySelectorAll('[data-oc="q"]').forEach(b => b.classList.toggle('on', on.has(String(b.dataset.v).toLowerCase())));
-    const inp = bar.querySelector('#lf-ooc-in');
-    if (inp && !typing && inp.value !== o.text) inp.value = o.text;
+    for (const [id, part] of [['lf-ooc-fixed', 'fixed'], ['lf-ooc-now', 'now']]) {
+        const ta = bar.querySelector(`#${id}`);
+        if (!ta) continue;
+        if (!(typing && document.activeElement === ta) && ta.value !== o[part]) { ta.value = o[part]; oocGrow(ta); }
+    }
     try { paintCamBar(); } catch { /* */ }   // 1.3: «🎥» — в той же строке
 }
 
-/** Генерация кончилась: разовое (пожелание без 📌, причина реролла) — снять. */
+/** Генерация кончилась: OOC теперь не снимается сам (оба поля живут, пока не сотрёшь); помним, с чем писался ответ, — для Реплик.
+ *  Разовое — только причина реролла. */
 export function tasteGenEnd() {
     if (!A?.hasChat?.()) return;
     const cm = CM();
     let ch = false;
-    if (cm.ooc?.text && !cm.ooc.sticky && A.lastAiIndex() > (cm.ooc.after ?? -1)) {
-        // 0.68.5 — помним, с каким пожеланием писался этот ответ: Реплики делают варианты уже после снятия
-        const li = A.lastAiIndex();
-        cm.oocLast = { text: cm.ooc.text, i: li, sw: A.chatArr()[li]?.swipe_id ?? 0 };
-        cm.ooc = { text: '', sticky: false };
-        ch = true;
-    }
+    const li = A.lastAiIndex();
+    const t = oocGet().text;
+    if (t && li > (oocData().after ?? -1)) { cm.oocLast = { text: t, i: li, sw: A.chatArr()[li]?.swipe_id ?? 0 }; ch = true; }
     if (cm.why?.used) { delete cm.why; ch = true; }
     if (ch) { A.saveMeta(); try { paintOocBar(); } catch { /* */ } }
 }
@@ -551,14 +623,12 @@ export function tastePrompt(type) {
     return out.join('\n');
 }
 
-/** Разовое, в самый конец промпта: причина реролла и пожелание игрока. */
+/** Разовое, в конец промпта: причина реролла. OOC — отдельно, последним (oocPrompt). */
 export function tasteOnce(type) {
     if (!tasteOn() || !A.hasChat() || type === 'quiet' || type === 'impersonate') return '';
     const out = [];
     const w = whyOnce(type);
     if (w) out.push(w);
-    const o = oocGet();
-    if (o.text) out.push(`[Пожелание игрока к этому ответу (OOC, вне истории — выполни, но в тексте не упоминай): ${o.text}]`);
     return out.join('\n');
 }
 
@@ -989,7 +1059,7 @@ export function tasteHtml() {
         ${sw('ts-auto', 'ooc', t.auto.ooc, '«Не он» — сам', 'реплики не в характере переписываются его голосом без тапа')}
         ${A.sec('Перед ответом')}
         ${sw('ts-set', 'pulse', t.pulse, 'Чего хотят и нити сцены', 'Летописец ведёт цель и инициативу каждого и висящие мелочи сцены')}
-        ${sw('ts-set', 'bar', t.bar, 'Строчка «пожелание к ответу»', 'над полем ввода: медленнее, нежнее, больше шуток — вместо [OOC] в посте; 📌 — держать')}
+        ${sw('ts-set', 'bar', t.bar, '✎ OOC над полем ввода', 'два поля списком: 📌 Всегда (стабильное) и ✎ Сейчас (по ходу ролки) — модели в самый конец промпта, вместо [OOC] в посте')}
         <div class="lf-field"><label>Темп и стоп-точка</label><div class="lf-chips wrap">${Object.entries(TEMPO).map(([k, l]) => `<button class="lf-chip${t.tempo === k ? ' on' : ''}" data-act="ts-tempo" data-v="${k}">${l}</button>`).join('')}</div>${camOwnsLength() ? '<div class="lf-hint">Объём сейчас ведёт «🎥 Камера» — «Темп» держит только шаг сцены и стоп-точку.</div>' : ''}</div>
         ${(() => { try { return camHtml(); } catch (e) { console.warn('[Life] камера: страница', e); return ''; } })()}
         ${A.sec('Твои правила', t.pairs.length ? `правок ждёт разбора: ${t.pairs.length}` : 'из твоих правок постов')}

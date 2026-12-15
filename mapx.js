@@ -16,7 +16,7 @@ const str = (v, n = 200) => (typeof v === 'string' || typeof v === 'number' ? St
 const arr = (v) => (Array.isArray(v) ? v : []);
 
 export const LVL = { green: ['🟢', 'спокойно'], yellow: ['🟡', 'настороже'], red: ['🔴', 'опасно'] };
-export const FIELDS = [['atmo', 'Атмосфера'], ['who', 'Кто бывает'], ['items', 'Вещи здесь'], ['mood', 'Настроение'], ['rel', 'Кто как относится'], ['thoughts', 'Мысли о месте']];
+export const FIELDS = [['atmo', 'Атмосфера'], ['who', 'Кто бывает'], ['items', 'Вещи здесь'], ['mood', 'Настроение'], ['rel', 'Кто как относится'], ['thoughts', 'Мысли о месте'], ['power', 'Кто здесь главный'], ['law', 'Правила места']];
 const WAY_ICON = { 'дверь': '🚪', 'лестница': '🪜', 'пожарная лестница': '🪜', 'коридор': '↔', 'переулок': '🌃', 'улица': '🛣', 'окно': '🪟', 'люк': '⭕', 'тайный ход': '🕳', 'лифт': '🛗', 'дорога': '🛣', 'двор': '🏘', 'мост': '🌉', 'тоннель': '🚇', 'крыша': '🏙' };
 const wayIcon = (k) => WAY_ICON[String(k || '').toLowerCase()] || '➜';
 const NOPE = /^(null|none|нет|неизвестно|не знаю|неясно|—|-|\?|n\/a)$/i;
@@ -70,7 +70,8 @@ export function threatOf(loc) {
 export function fieldsOf(loc) {
     const key = A.placeKey(loc);
     const out = {};
-    for (const r of arr(M().f[key])) for (const [k] of FIELDS) if (r[k]) out[k] = r[k];
+    for (const r of arr(M().f[key])) for (const [k] of FIELDS) if (r[k]) out[k] = String(r[k]).trim();
+    for (const k of Object.keys(out)) if (!out[k]) delete out[k];   // ' ' — снято руками
     return out;
 }
 export function waysOf(loc) {
@@ -85,7 +86,7 @@ map — карта по этому посту (только то, что ест�
 place — где идёт сцена (имя места как в истории; неясно — null).
 ways — проходы, которые в посте видны или ими пользуются: [{"from":"место","to":"место","kind":"дверь|лестница|коридор|переулок|улица|окно|люк|тайный ход|лифт|дорога|двор|мост|тоннель","note":"2–6 слов"}]. Нет — [].
 threat — угроза в месте сцены, если пост её показал: {"lvl":"green|yellow|red","why":"3–8 слов"}; не показал — null.
-f — что пост говорит о самом месте (только эти поля и только если сказано): {"atmo":"атмосфера","who":"кто обычно бывает","items":"заметные вещи","mood":"настроение места","rel":"кто как относится к месту","thoughts":"мысли героев о месте"} — по 3–10 слов; не сказано — поле не пиши.`;
+f — что пост говорит о самом месте (только эти поля и только если сказано): {"atmo":"атмосфера","who":"кто обычно бывает","items":"заметные вещи","mood":"настроение места","rel":"кто как относится к месту","thoughts":"мысли героев о месте","power":"кто здесь главный — хозяин, банда, ведомство, чья территория","law":"правила места — что здесь можно и нельзя (оружие сдают, не шумят, после полуночи не наливают)"} — по 3–10 слов (law — до 16); не сказано — поле не пиши.`;
 
 export function mapxChron(i) {
     if (!A?.hasChat?.() || !on()) return null;
@@ -173,6 +174,9 @@ export function mapxPrompt(type) {
     const out = [];
     const th = threatOf(here);
     if (th && th.lvl !== 'green') out.push(`[Место «${A.placeName(here)}»: ${LVL[th.lvl][1]}${th.why ? ` — ${th.why}` : ''}. Держи это в сцене, пока в тексте не станет иначе.]`);
+    // 1.6 (по мотивам HUD): правила и власть места — модель держит их, пока сцена здесь
+    const f = fieldsOf(here);
+    if (f.power || f.law) out.push(`[Место «${A.placeName(here)}»:${f.power ? ` здесь главный — ${f.power}.` : ''}${f.law ? ` Правила места: ${f.law}.` : ''} Местные их соблюдают и следят за чужими; нарушить можно, но у этого будут последствия.]`);
     const ways = waysOf(here).slice(0, 5);
     if (ways.length) out.push(`[Отсюда: ${ways.map(w => `${w.kind}${w.note ? ` (${w.note})` : ''} → ${A.placeName(w.to)}`).join('; ')}.]`);
     return out.join('\n');
@@ -212,7 +216,7 @@ export function mapxCardHtml(loc, { inline = false } = {}) {
         ${inline ? '' : rows || '<div class="lf-mx-none">О самом месте пока ничего не сказано — Летописец допишет, когда в тексте появится.</div>'}
         ${ways.length ? `<div class="lf-mx-ways">${ways.map(w => `<button class="lf-chip" data-act="place-menu" data-loc="${esc(A.settings().places[w.to]?.raw || A.settings().places[w.to]?.name || w.to)}" title="${esc(w.note || '')}">${wayIcon(w.kind)} ${esc(w.kind)} → ${esc(A.locLeaf(A.placeName(w.to)))}</button>`).join('')}</div>` : ''}
         ${al.length && !inline ? `<div class="lf-mx-al">Ещё зовут: ${al.map(a => `«${esc(a)}»`).join(', ')}</div>` : ''}
-        ${inline ? '' : `<div class="lf-chips wrap"><button class="lf-chip" data-act="mx-upd" data-loc="${esc(loc)}">↻ обновить по тексту</button><button class="lf-chip" data-act="mx-ren" data-loc="${esc(loc)}">✎ название</button><button class="lf-chip" data-act="mx-al" data-loc="${esc(loc)}">+ другое имя</button><button class="lf-chip" data-act="mx-way" data-loc="${esc(loc)}">+ проход</button></div>`}
+        ${inline ? '' : `<div class="lf-chips wrap"><button class="lf-chip" data-act="mx-upd" data-loc="${esc(loc)}">↻ обновить по тексту</button><button class="lf-chip" data-act="mx-law" data-loc="${esc(loc)}">⚖ правила и власть</button><button class="lf-chip" data-act="mx-ren" data-loc="${esc(loc)}">✎ название</button><button class="lf-chip" data-act="mx-al" data-loc="${esc(loc)}">+ другое имя</button><button class="lf-chip" data-act="mx-way" data-loc="${esc(loc)}">+ проход</button></div>`}
     </div>`;
 }
 
@@ -288,6 +292,23 @@ export async function mapxClick(act, el) {
             if (!v || !p) return true;
             if (p.name && p.name !== v) p.aliases = [...new Set([...arr(p.aliases), A.locLeaf(p.name)])];   // старое имя — в другие имена: упоминания не теряются
             p.name = v.trim().slice(0, 80);
+            return done();
+        }
+        case 'mx-law': {
+            const f = fieldsOf(loc);
+            A.openSheet(`⚖ ${esc(A.placeName(loc))}`, `<div class="lf-field"><label>Кто здесь главный <small>(хозяин, банда, ведомство, чья территория)</small></label><input type="text" data-in="mx-power" value="${esc(f.power || '')}" placeholder="бар держит Кобик, его люди у двери"></div>
+                <div class="lf-field"><label>Правила места <small>(что здесь можно и нельзя)</small></label><textarea rows="3" data-in="mx-lawt" placeholder="оружие сдают на входе; копов не зовут; долги отдают до пятницы">${esc(f.law || '')}</textarea></div>
+                <div class="lf-hint">Модель держит это, пока сцена здесь. Пусто — снять. Летописец тоже дописывает, когда пост говорит о правилах.</div>
+                <button class="lf-btn primary full" data-act="mx-law-save" data-loc="${esc(loc)}">${A.icon('check')} Сохранить</button>`);
+            return true;
+        }
+        case 'mx-law-save': {
+            // руками: mes -1 — свайп поста такую запись не снимет; ' ' — снято
+            const box = el.closest('.lf-sheet') || document;
+            const pw = box.querySelector('[data-in="mx-power"]')?.value?.trim() || '';
+            const lw = box.querySelector('[data-in="mx-lawt"]')?.value?.trim() || '';
+            s.f[A.placeKey(loc)] = [...arr(s.f[A.placeKey(loc)]), { power: pw.slice(0, 120) || ' ', law: lw.slice(0, 240) || ' ', mes: -1 }];
+            A.closeSheet?.();
             return done();
         }
         case 'mx-al': {

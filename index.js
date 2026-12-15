@@ -4,7 +4,8 @@
 // Life режет общий чат на главы-комнаты только на экране, рисует карты районов и даёт кнопки.
 
 import { icon, CANDLE, guessPlaceIcon, PLACE_ICON_NAMES, iconName } from './icons.js';
-import { initControl, applyTheme, openCC, refreshAvatars, PALETTE_NAMES, PALETTES } from './control.js';
+import { initControl, applyTheme, openCC, refreshAvatars, PALETTE_NAMES, PALETTES, setPalette } from './control.js';
+import { initLook, lookClick, lookAfter, lookAva, avaStyle, chatPalette } from './look.js';
 import { bank, bankNow, bankState, moneyView, autopay, payBill, payLoan, addBill, delBill } from './money.js';
 import { chatImages, imageNear, imagesBetween, imagesWith, lightbox, playCut, periodOf, PERIODS, setSceneBg, Music, uploadTrack, resetImages } from './media.js';
 import { initSim, simCfg, simChronOpts, simAfterPost, simPrompt, simClick, simSetPetImg, renderLife, renderPet, petsRowHtml, renderRoom, roomButton, renderRumors, simSceneHtml, itemHistoryHtml, initChipFor , lifeKey as simLifeKey } from './sim.js';
@@ -17,7 +18,7 @@ import { initPult, pultPrompt, pultOnce, pultChron, pultAfterPost, pultHtml, pul
 import { initTwists, twistPrompt, twistsHtml, twistClick, twistChron, twistAfterPost, armTwist, clearTwist, twistByWord, TWISTS } from './twists.js';
 import { hurtLevel, initHurt, hurtPrompt, hurtChron, hurtAfterPost, hurtSceneHtml, hurtClick } from './hurt.js';
 import { initDays, daysPrompt, daysAfterPost, daysHtml, daysClick, daysBrief, paintDateGuard, shiftDates, holdsImport } from './days.js';
-import { initChrono, chronoChron, chronoAfterPost, paintClock, chronoClick } from './chrono.js';
+import { initChrono, chronoChron, chronoAfterPost, paintClock, chronoClick, mealsAll, nowStamp as chronoNow } from './chrono.js';
 import { initArcs, arcPrompt, arcOnce, arcChron, arcAfterPost, arcSceneHtml, arcClick, arcLooseAdd } from './arcs.js';
 import { initThreads, threadsClick } from './threads.js';
 import { initSuitcase, bagClick } from './suitcase.js';
@@ -108,7 +109,7 @@ import { initCast, castPrompt } from './cast.js';
 import { initKnock, knockClick, paintKnock, knockSceneHtml } from './knock.js';
 import { initTidy, tidyMessage, tidyEnt } from './tidy.js';
 import { initMend, mendWanted, mendPost, mendLast, setMesText } from './mend.js';
-import { initTaste, tastePrompt, tasteOnce, tasteChron, tasteAfterPost, paintTaste, tasteClick, tasteHtml, polish, tasteSnap, tasteEdited, tasteGenEnd, paintOocBar, oocFor, junkOf } from './taste.js';
+import { initTaste, tastePrompt, tasteOnce, tasteChron, tasteAfterPost, paintTaste, tasteClick, tasteHtml, polish, tasteSnap, tasteEdited, tasteGenEnd, paintOocBar, oocFor, oocPrompt, junkOf } from './taste.js';
 import { initArt, onArtClick, artOnReceived, artTidy, paintArt, onArtPick } from './art.js';
 import { initShots, paintShots, onShotClick, shoot as shootShot, styleChips, chatStyle, styleText, styleName, shotAct, SHOT_STYLES, shotsHeal } from './shots.js';
 import { initPrompts, paintPrompts, onPromptClick, pmPrompt, openPromptManager, pmCommand } from './prompts.js';
@@ -168,12 +169,14 @@ import { initLust, lustPrompt, lustChron, lustAfterPost, lustSceneHtml, lustPult
 import { initTrace, paintTrace, traceClick } from './trace.js';
 import { initDice, dicePrompt, diceAfterPost, diceSceneHtml, diceClick } from './dice.js';
 import { initRomance, romanceChron, romanceAfterPost, romancePrompt, heartsNow, heartsSceneHtml, romDiceSceneHtml, romancePultHtml, romanceClick, romanceRecs } from './romance.js';
-import { initAide, aideSceneHtml, aideClick } from './aide.js';
+import { initAide, aideSceneHtml, aideClick, aideAsk } from './aide.js';
+import { initSetui, setuiTopHtml, setuiAfter, setuiClick, newsOnce } from './setui.js';
 import { initCity, cityPrompt, cityAfterPost, cityHtml, cityClick } from './city.js';
 import { chronSystem, detailSystem, CLEAN_SYSTEM, chronInput, cleanInput, extractJson, normalizeResult, applyItemOps, restoreItems } from './chronicler.js';
 import { initAnnex, annexCfgHtml, annexPill, annexPillAct, tiesHas, tiesPairHtml, vaultPairHtml, sagaHtml } from './annex.js';
 import { initWing, wingCfgHtml } from './wing.js';
 import { initIw, iwWorld, iwCfgHtml } from './iw.js';
+import { initHud2, hud2CfgHtml } from './hud2.js';
 import { initNav, navSync, navKey, navHomeHtml, navAfter, navClick, navCfgHtml, navToggle, navThemeHtml } from './nav.js';
 // 0.70: глухие стены, «пока тебя не было», «тем временем», «кто ответит?» (идеи Immersion Director, moonnsy)
 import { initWalls, wallsFilter, wallsReady, wallsPrompt, wallsChron, wallsAfterPost, wallsSceneHtml, wallsClick, paintWalls, wallsSees, wallsWho, wallsAway, wallsDrop } from './walls.js';
@@ -182,7 +185,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '1.5.0';
+const VERSION = '1.6.0';
 const PROMPT_KEY = 'life_move';
 // 0.90 (SunnyMemories «якорь глубины», «Берём»): «Последние дни» — на одном месте промпта, сдвигается раз в N ответов.
 // Начало промпта до этого места не меняется — кэш Opus (claude.cachingAtDepth в config.yaml таверны) не слетает.
@@ -788,6 +791,10 @@ function avatarUrl(name, full = false) {
 function shortName(n) { const f = String(n || '').split(/\s+/)[0]; return f.length > 11 ? f.slice(0, 10) + '…' : f; }
 
 function ava(name, cls = '') {
+    // 1.6: своя аватарка (Оформление → Свои аватарки): обрезка и масштаб, несколько имён
+    let own = null;
+    try { own = lookAva(name); } catch { /* */ }
+    if (own?.src) return `<span class="lf-ava ${cls}" title="${esc(name)}"><img src="${esc(own.src)}" alt="" loading="lazy" style="${avaStyle(own)}" onerror="this.remove()"><i>${esc(String(name || '?').trim().charAt(0).toUpperCase())}</i></span>`;
     const url = avatarUrl(name);
     const letter = esc(String(name || '?').trim().charAt(0).toUpperCase());
     return `<span class="lf-ava ${cls}" title="${esc(name)}">${url ? `<img src="${esc(url)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<i>${letter}</i></span>`;
@@ -1101,6 +1108,8 @@ function updateMovePrompt(type, consume = false) {
     try { const lk = settings().enabled && hasChat() ? luckPrompt(type, consume) : ''; if (lk) modes = [modes, lk].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] кубики', e); }
     // твои команды (пульты боя, спора, близости, перепалок) — тоже в самый конец, как нежнятинка
     try { const qp = settings().enabled && hasChat() ? cuePrompt(type) : ''; if (qp) modes = [modes, qp].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] команды', e); }
+    // 1.6: ✎ OOC — «📌 Всегда» и «✎ Сейчас» — последним блоком, ближе всего к ответу (её просьба 15.12)
+    try { const op = settings().enabled && hasChat() ? oocPrompt(type) : ''; if (op) modes = [modes, op].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] OOC', e); }
     try { paintKnock(); } catch (e) { console.warn('[Life] стук', e); }
     try { applySeason(); } catch (e) { console.warn('[Life] сезон', e); }
     try { applyEra(); } catch (e) { console.warn('[Life] эпоха', e); }
@@ -1177,6 +1186,33 @@ function countCall(label, messages, out) {
         for (const k of days.slice(0, Math.max(0, days.length - 7))) delete s.calls[k];
         saveSettings();
     } catch { /* счётчик не важнее запроса */ }
+}
+
+/**
+ * 1.6: ответ потоком (ассистент) — onText(текст_целиком) по мере прихода. Таверна не умеет поток через этот профиль
+ * или что-то пошло не так — обычный askModel, onText один раз в конце.
+ */
+async function askStream(messages, maxTokens, onText, label = '') {
+    const c = ctx();
+    const s = settings();
+    const name = chronProfile();
+    const p = name ? profiles().find(x => x.name === name) || profiles().find(x => x.id === name) : null;
+    const send = (t) => { try { onText?.(t); } catch { /* */ } };
+    if (p && c.ConnectionManagerRequestService?.sendRequest) {
+        try {
+            const override = s.chron.effort ? { reasoning_effort: s.chron.effort } : {};
+            const r = await c.ConnectionManagerRequestService.sendRequest(p.id, messages, Number(maxTokens) || 2000, { stream: true }, override);
+            const it = typeof r === 'function' ? r() : r && typeof r[Symbol.asyncIterator] === 'function' ? r : null;
+            let text = '';
+            if (it) { for await (const ch of it) { const t = typeof ch === 'string' ? text + ch : String(ch?.text ?? text); if (t !== text) { text = t; send(text); } } }
+            else text = String(typeof r === 'string' ? r : (r?.content ?? ''));
+            countCall(label || callerLabel(), messages, text);
+            if (text.trim()) { send(text); return text; }
+        } catch (e) { console.warn('[Life] поток: без потока', e); }
+    }
+    const t = await askModel(messages, maxTokens, label);
+    send(t);
+    return t;
 }
 
 async function askModel(messages, maxTokens, label = '') {
@@ -1399,6 +1435,41 @@ async function drainChron() {
     } finally { chronRunning = false; }
 }
 
+// 1.6 (по мотивам HUD): подстройка Летописца под модель. Какие ключи модулей эта модель раз за разом не возвращает —
+// напоминаю ей отдельной строкой в конце правил. Считаю по последним 12 запросам на ключ, у каждой модели своё.
+const tuneKeys = (ext) => [...new Set(ext.flatMap(x => { const k = String(x?.key || ''); try { return Object.keys(JSON.parse(`{${k}}`)); } catch { const m = k.match(/^\s*"([A-Za-z0-9_]+)"/); return m ? [m[1]] : []; } }))];
+function tuneModel() {
+    const name = chronProfile();
+    const p = name ? profiles().find(x => x.name === name) || profiles().find(x => x.id === name) : null;
+    return String(p?.model || p?.name || name || '').slice(0, 80);
+}
+function tuneStore() {
+    const s = settings();
+    if (!s.chronTune || typeof s.chronTune !== 'object') s.chronTune = {};
+    const k = tuneModel();
+    if (!k) return null;
+    if (!s.chronTune[k] || typeof s.chronTune[k] !== 'object') s.chronTune[k] = {};
+    return s.chronTune[k];
+}
+function tuneLearn(ext, j) {
+    if (settings().chron.tune === false || !j || typeof j !== 'object') return;
+    const t = tuneStore();
+    if (!t) return;
+    for (const k of tuneKeys(ext)) { const a = Array.isArray(t[k]) ? t[k] : []; a.push(Object.prototype.hasOwnProperty.call(j, k) ? 1 : 0); t[k] = a.slice(-12); }
+    saveSettings();
+}
+/** Ключи, которые эта модель пропускает (≥ половины из последних, минимум 4 запроса). */
+function tuneMissed(ext) {
+    const t = tuneStore();
+    if (!t) return [];
+    return tuneKeys(ext).filter(k => Array.isArray(t[k]) && t[k].length >= 4 && t[k].filter(x => !x).length / t[k].length >= 0.5);
+}
+function tuneNote(ext) {
+    if (settings().chron.tune === false) return '';
+    const miss = tuneMissed(ext);
+    return miss.length ? `\n\nВНИМАНИЕ: ты часто пропускаешь ключи ${miss.map(k => `"${k}"`).join(', ')}. Возвращай их ВСЕГДА — пустыми ([] или null), если в посте нечего.` : '';
+}
+
 async function runChron(i, { force = false } = {}) {
     const s = settings();
     const chat = chatArr();
@@ -1436,7 +1507,8 @@ async function runChron(i, { force = false } = {}) {
         const askDetail = !!s.detail.on;
         const askShot = !!s.shot.suggest;
         // ответ оборвался или пришёл битым — один переспрос с запасом токенов (ask.js), а не потерянный пост
-        const j = await askJsonAs('Летописец', [{ role: 'system', content: chronSystem(askTitle, askDetail, { ...(so?.flags || {}), moodRule: MOOD_RULE, ext, shot: askShot }) }, { role: 'user', content: input }], (Number(s.chron.tokens) || 4000) + (askDetail ? 300 : 0) + (askShot ? 150 : 0) + (so?.tokens || 0) + ext.reduce((a, x) => a + (Number(x.tokens) || 0), 0) + 40);
+        const j = await askJsonAs('Летописец', [{ role: 'system', content: chronSystem(askTitle, askDetail, { ...(so?.flags || {}), moodRule: MOOD_RULE, ext, shot: askShot }) + tuneNote(ext) }, { role: 'user', content: input }], (Number(s.chron.tokens) || 4000) + (askDetail ? 300 : 0) + (askShot ? 150 : 0) + (so?.tokens || 0) + ext.reduce((a, x) => a + (Number(x.tokens) || 0), 0) + 40);
+        try { tuneLearn(ext, j); } catch (e) { console.warn('[Life] подстройка Летописца', e); }
         const res = normalizeResult(j);
         if (chatArr()[i] !== m) return; // чат сменился
         if (msgKey(m) !== key.split(':').slice(1).join(':')) {
@@ -1793,6 +1865,19 @@ function relSide(p, from) { return sameName(from, p.a) ? p.ab : p.ba; }
 const relPins = () => chatMeta().relPin || {};
 const relPinOf = (from, to) => relPins()[dirKey(from, to)] || {};
 
+// 1.6: ступени, темп и режим доверия (trust2.js) встают в сам счёт шкал — один крючок на сдвиг и один на старт пары.
+// gate({ from, to, f, cur, d, rec, i }) → новое значение; cold(a, b, i) → стартовое доверие незнакомцев или null.
+const relHooks = { gate: null, cold: null };
+function relGate(sd, f, r, i, from, to) {
+    const d = r[f] || 0;
+    if (!d || !from || !relHooks.gate) return sd[f] + d;
+    try { const v = relHooks.gate({ from, to, f, cur: sd[f], d, rec: r, i }); return Number.isFinite(v) ? v : sd[f] + d; } catch { return sd[f] + d; }
+}
+function relCold(a, b, i) {
+    if (!relHooks.cold || !Number.isInteger(i)) return null;
+    try { const v = relHooks.cold(a, b, i); return Number.isFinite(v) ? v : null; } catch { return null; }
+}
+
 /** raw — без замков: как шкалы сложились бы из точки отсчёта и записей Летописца. */
 function relationsState(raw = false) {
     const chat = chatArr();
@@ -1800,7 +1885,7 @@ function relationsState(raw = false) {
     const oldBase = cm.pairBase || {};
     const base = cm.relBase || {};
     const pairs = {};
-    const get = (a, b) => {
+    const get = (a, b, i) => {
         const k = pairKey(a, b);
         if (!pairs[k]) {
             const p = pairs[k] = { key: k, a: canonName(a), b: canonName(b), moments: [] };
@@ -1808,6 +1893,9 @@ function relationsState(raw = false) {
             const bab = base[dirKey(p.a, p.b)] || {}, bba = base[dirKey(p.b, p.a)] || {};
             p.ab = {}; p.ba = {};
             for (const [f, , , v] of SCALES) { p.ab[f] = bab[f] ?? b0[f] ?? v; p.ba[f] = bba[f] ?? b0[f] ?? v; }
+            // 1.6: холодный старт — незнакомцы, впервые встреченные после включения, начинают ниже
+            const cold = b0.trust === undefined ? relCold(p.a, p.b, i) : null;
+            if (cold !== null) { if (bab.trust === undefined) p.ab.trust = cold; if (bba.trust === undefined) p.ba.trust = cold; }
         }
         return pairs[k];
     };
@@ -1817,10 +1905,10 @@ function relationsState(raw = false) {
         if (!e || e.undone) continue;
         for (const r of e.rel || []) {
             if (sameName(r.a, r.b)) continue;
-            const p = get(r.a, r.b);
+            const p = get(r.a, r.b, i);
             // старые записи (до 0.8) были общими на пару — двигают обе стороны
             const sides = r.dir ? [relSide(p, r.a)] : [p.ab, p.ba];
-            for (const sd of sides) for (const [f] of SCALES) sd[f] = clamp(sd[f] + (r[f] || 0));
+            for (const sd of sides) for (const [f] of SCALES) sd[f] = clamp(relGate(sd, f, r, i, r.dir ? r.a : null, r.dir ? r.b : null));
             if (r.moment && !p.moments.some(x => norm(x.text) === norm(r.moment))) p.moments.push({ text: r.moment, mes: i, ts: chat[i]?.horae_meta?.timestamp });
         }
     }
@@ -1847,16 +1935,22 @@ function relSeries(from, to, f = 'trust') {
     const def = SCALES.find(x => x[0] === f)?.[3] ?? 50;
     const pinned = relPinOf(a, b)[f];
     if (Number.isFinite(pinned)) return [{ i: -1, v: pinned, d: '' }];
-    let v = (cm.relBase || {})[dirKey(a, b)]?.[f] ?? (cm.pairBase || {})[pairKey(a, b)]?.[f] ?? def;
+    const based = (cm.relBase || {})[dirKey(a, b)]?.[f] ?? (cm.pairBase || {})[pairKey(a, b)]?.[f];
+    let v = based ?? def;
     const out = [{ i: -1, v, d: '' }];
+    let first = true;
     for (let i = 0; i < chat.length; i++) {
         const e = chronOf(i);
         if (!e || e.undone) continue;
         for (const r of e.rel || []) {
             if (sameName(r.a, r.b)) continue;
             const pair = (sameName(r.a, a) && sameName(r.b, b)) || (sameName(r.a, b) && sameName(r.b, a));
-            if (!pair || (r.dir && !sameName(r.a, a)) || !r[f]) continue;
-            v = Math.max(0, Math.min(100, v + r[f]));
+            if (!pair) continue;
+            // 1.6: холодный старт — как в relationsState: по первой записи пары
+            if (first) { first = false; if (based === undefined && f === 'trust') { const c = relCold(a, b, i); if (c !== null) { v = c; out[0].v = c; } } }
+            if ((r.dir && !sameName(r.a, a)) || !r[f]) continue;
+            const sd = { [f]: v };
+            v = Math.max(0, Math.min(100, relGate(sd, f, r, i, r.dir ? r.a : null, r.dir ? r.b : null)));
             out.push({ i, v, d: chat[i]?.horae_meta?.timestamp?.story_date || '' });
         }
     }
@@ -2053,6 +2147,9 @@ const painters = [];
 const chatClicks = [];
 // модули со своими кнопками в хабе: префикс data-act → обработчик; и свои поля (change)
 const hubMods = [];
+// 1.6: после отрисовки хаба (⭐ и 🔔 в шапке) и плашка выделения в посте (кнопки пристроек)
+const renderHooks = [];
+const pills = [];
 const HUD_KEYS = ['fight', 'duel', 'bets', 'under', 'scars', 'diary', 'heat', 'brew', 'fac', 'know', 'trace', 'aide', 'city', 'pair', 'home', 'powers', 'stats', 'peek', 'flags', 'inv', 'house', 'bills', 'bicker'];
 const hubInputs = [];
 
@@ -2354,6 +2451,7 @@ function render() {
     body.dataset.tab = page;
     body.scrollTop = keep;
     navAfter(app, body);
+    for (const f of renderHooks) { try { f(app, body); } catch (e) { console.warn('[Life] шапка', e); } }
 }
 
 const seg = (items, cur, act) => `<div class="lf-seg">${items.map(([k, t]) => `<button class="${cur === k ? 'on' : ''}" data-act="${act}" data-v="${esc(k)}">${t}</button>`).join('')}</div>`;
@@ -3114,6 +3212,7 @@ function renderCfg() {
     const sw = (k, label, obj = s, path = k) => `<label class="lf-switch"><input type="checkbox" data-set="${path}" ${obj[k] ? 'checked' : ''}><span></span>${label}</label>`;
     const profOpts = (cur) => `<option value="">— как у костюмера Гардероба —</option>${profiles().map(p => `<option value="${esc(p.name)}" ${p.name === cur ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}`;
     return `<div class="lf-form">
+        ${(() => { try { return setuiTopHtml(); } catch (e) { console.warn('[Life] 1.6: верх настроек', e); return ''; } })()}
         ${sw('enabled', 'Life включён')}
         ${(() => { try { return navThemeHtml(); } catch (e) { console.warn('[Life] навигация: оформление', e); return ''; } })()}
         <div class="lf-field"><label>Главы в самом чате</label>
@@ -3155,6 +3254,7 @@ function renderCfg() {
         ${sw('titles', 'Придумывать названия главам', s.chron, 'chron.titles')}
         ${sw('relations', 'Вести шкалы и моменты отношений', s.chron, 'chron.relations')}
         ${sw('secrets', 'Замечать тайны', s.chron, 'chron.secrets')}
+        ${(() => { if (s.chron.tune === undefined) s.chron.tune = true; const miss = (() => { try { const t = tuneStore() || {}; return Object.entries(t).filter(([, a]) => Array.isArray(a) && a.length >= 4 && a.filter(x => !x).length / a.length >= 0.5).map(([k]) => k); } catch { return []; } })(); return `${sw('tune', 'Подстройка под модель: напоминать ключи, которые она пропускает', s.chron, 'chron.tune')}${miss.length ? `<div class="lf-hint">«${esc(tuneModel())}» часто пропускает: ${miss.map(esc).join(', ')} — напоминаю. <button class="lf-link" data-act="chron-tune-reset">сбросить</button></div>` : ''}`; })()}
         ${sw('on', 'Деталь крупным планом к каждому посту', s.detail, 'detail.on')}
         ${sw('auto', 'Рисовать деталь сразу (иначе — по нажатию)', s.detail, 'detail.auto')}
         ${sw('motion', 'Живые детали: дождь, дым, пульс, УЗИ', s.detail, 'detail.motion')}
@@ -3216,6 +3316,7 @@ function renderCfg() {
         ${(() => { try { return annexCfgHtml(s, sw); } catch (e) { console.warn('[Life] 0.62: настройки', e); return ''; } })()}
         ${(() => { try { return wingCfgHtml(s, sw); } catch (e) { console.warn('[Life] 0.74: настройки', e); return ''; } })()}
         ${(() => { try { return iwCfgHtml(s, sw); } catch (e) { console.warn('[Life] 1.1: настройки', e); return ''; } })()}
+        ${(() => { try { return hud2CfgHtml(s, sw); } catch (e) { console.warn('[Life] 1.6: настройки', e); return ''; } })()}
         ${sec('Прочее')}
         ${(() => { try { return navCfgHtml(); } catch (e) { console.warn('[Life] навигация: настройка', e); return ''; } })()}
         <label class="lf-switch"><input type="checkbox" data-set="risk.on" ${(s.risk || (s.risk = { on: true })).on !== false ? 'checked' : ''}><span></span>Шанс на попытку: рискованное в твоём посте (вскрыть, проскочить, соврать) — кубик бросает Life, модель получает исход; 🎲 под постом</label>
@@ -3723,6 +3824,7 @@ async function onClick(ev) {
     if (act === 'bond') { cycleBond(); render(); return; }
     if (act === 'btone') { const t = setBondTone(el.dataset.v); render(); toast('info', t ? 'Оттенок уйдёт модели до конца главы' : 'Оттенок — сам, по ходу сцены', '✦ Близость', { timeOut: 1600 }); return; }
     if (act === 'iopt') { toggleIntimOpt(el.dataset.v); render(); return; }
+    if (act === 'chron-tune-reset') { const k = tuneModel(); if (settings().chronTune) delete settings().chronTune[k]; saveSettings(); render(); return; }
     for (const hm of hubMods) {
         if (!act.startsWith(hm.pre)) continue;
         try { await hm.click(act, el); } catch (e) { console.warn(`[Life] ${hm.label}`, e); toast('warning', esc(String(e?.message || e)), `✦ ${hm.label}`); }
@@ -4295,6 +4397,7 @@ async function onChange(ev) {
     for (const h of hubInputs) { try { if (h(el)) return; } catch (e) { console.warn('[Life] поле', e); } }
     if (el.dataset.set) {
         const path = el.dataset.set.split('.');
+        if (path.length > 1 && (!s[path[0]] || typeof s[path[0]] !== 'object')) s[path[0]] = {};
         const obj = path.length > 1 ? s[path[0]] : s;
         const k = path[path.length - 1];
         obj[k] = el.type === 'checkbox' ? el.checked : el.value;
@@ -4358,7 +4461,10 @@ function onInput(ev) {
     const el = ev.target;
     if (el.dataset.rng) { const out = el.closest('.lf-field')?.querySelector('[data-out]'); if (out) out.textContent = el.value; return; }
     if (el.dataset.set && el.tagName === 'TEXTAREA') {
-        settings()[el.dataset.set] = el.value;
+        // 1.6: «группа.ключ» — в свою группу (Свои ступени доверия), а не ключом с точкой
+        const path = el.dataset.set.split('.');
+        const s = settings();
+        if (path.length > 1) { if (!s[path[0]] || typeof s[path[0]] !== 'object') s[path[0]] = {}; s[path[0]][path[1]] = el.value; } else s[el.dataset.set] = el.value;
         saveSettings();
         if (el.dataset.set === 'aliases') invalidate();
     }
@@ -4558,6 +4664,7 @@ function lastAiIndex() {
 }
 
 const controlApi = {
+    chatPalette: () => { try { return chatPalette(); } catch { return ''; } },
     settings, saveSettings, esc, toast, worldState, chapters, focusChapter, chapterCover,
     weekday, weatherWord, placeName, locTop, openHub, directorSheet, newChapterSheet, version: VERSION,
     balance: () => { const v = moneyView(); return v ? v.balanceText : ''; },
@@ -4605,6 +4712,7 @@ const simApi = {
     castNames, groupMembers, chatCards, cardOf, isOwn, worldState, parseDate, weekday, placeKey, locTop, locLeaf, locParts, placeName, getPlace, placeCover, knownLocations,
     fitAttr, placeIcon, sec, seg, openSheet, closeSheet, withBusy, render, askModel, askJson, extractJson, normalizeResult, drawPicture, refData, style, lightbox,
     lastAiIndex, chatArr, chronStore, chronOf, relationsState, relOf, triangles, secretsState, horaeEvents, ui, chapters, updatePrompt: () => updateMovePrompt(), isPost,
+    askStream: (m, t, f, l) => askStream(m, t, f, l),
     // 0.59: умная модель и свод всей истории — для больших заполнений
     askDeep, askDeepJson, relSet, relPin: (a, b, v) => relPinSet(a, b, v), relUnpin: (a, b, f) => relUnpinSet(a, b, f), withStory: (m, o) => withStory(m, o),
     // большое заполнение: свод всей истории в запрос + умная модель (думающей — запас токенов)
@@ -4649,6 +4757,9 @@ globalThis.LifeBridge = {
         fix: { quote: (i, q, task, who) => rewriteQuote(i, q, task, who) },
         paintSoon: () => decorateSoon(80),
         cal: { today: () => calToday(), between: (from, to) => calBetween(from, to), add: (e) => calAdd(e) },
+        // 1.6 — Клинике: еда и питьё по дням истории (калории), «сейчас» по времени истории; тело — для советов близости
+        chrono: { meals: (days) => { try { return mealsAll(days); } catch { return []; } }, now: () => { try { return chronoNow(); } catch { return null; } } },
+        heatPast: () => { try { return (chatMeta().heat?.past || []).slice(-30); } catch { return []; } },
         season: { now: () => seasonNow(), holidays: (y) => seasonHolidays(y) },
         tastes: (who) => tastesOf(who), brief: (who) => briefOf(who),
         hand: (who) => { try { return handOf(who); } catch { return null; } },   // 0.74: почерк — соседям (письма Зёрнышка)
@@ -4742,7 +4853,8 @@ jQuery(async () => {
     initHurt(simApi);
     const extApi = { ...simApi, icon, chronOf, plainText, hash, genIdle, imgs, imagesBetween, openHub, paintSoon: () => decorateSoon(80) };
     // плашка выделения в посте (voice.js): кнопка пристройки — «🔒 в секрет»
-    extApi.pillExtra = (sel) => annexPill(sel); extApi.pillAct = (id, sel) => annexPillAct(id, sel);
+    extApi.pillExtra = (sel) => [annexPill(sel), ...pills.map(p => { try { return p.extra?.(sel) || ''; } catch { return ''; } })].join('');
+    extApi.pillAct = (id, sel) => { annexPillAct(id, sel); for (const p of pills) { try { p.act?.(id, sel); } catch (e) { console.warn('[Life] плашка выделения', e); } } };
     // 0.67: навигация группами — Сцена · Герои · Мир · История · Всё (nav.js); экраны и их id прежние
     try {
         initNav({ ...extApi, personNames, moodOf, weatherWord, peopleList, npcImg, chapterCard, chapterCover, focusChapter, openCC, pultBrief, palettes: PALETTES,
@@ -5210,7 +5322,7 @@ jQuery(async () => {
     // HUD-волна (0.52): бой, словесная дуэль, пари, под словами, близость и следы, шрамы доверия, дневник и сны, назревает, фракции, архив
     try {
         initFight(extApi); initDuel(extApi); initBets(extApi); initUnder(extApi); initScars(extApi);
-        initArchive({ ...extApi, relSeries: (a, b, f) => relSeries(a, b, f), heatOf: (i) => heatOf(i), arcGunsHistory: () => arcGunsHistory(), bickerPartner: () => bickerPartner() });
+        initArchive({ ...extApi, archiveTabs: () => bridgeMods.filter(m => m.archive && typeof m.archive.html === 'function').map(m => ({ k: `br-${m.id}`, label: m.archive.label || m.id, html: () => m.archive.html() })), relSeries: (a, b, f) => relSeries(a, b, f), heatOf: (i) => heatOf(i), arcGunsHistory: () => arcGunsHistory(), bickerPartner: () => bickerPartner() });
         initHeat({ ...extApi, moodNow });
         initDiary({ ...extApi, coreOf: (w) => coreOf(w), handOf: (w) => handOf(w), heatEndedAt: (i) => heatEndedAt(i) });
         initBrew({ ...extApi, promptParts: () => promptParts });
@@ -5249,7 +5361,7 @@ jQuery(async () => {
         initKnow({ ...extApi, rewriteFor: (i, q, w, why) => rewriteFor(i, q, w, why) });
         initTrace(extApi);
         initDice({ ...extApi, moodNow });
-        initAide({ ...extApi, promptParts: () => promptParts, daysBrief });
+        initAide({ ...extApi, promptParts: () => promptParts, daysBrief, fileToJpeg: (f, m, q) => fileToJpeg(f, m, q) });
         initCity({ ...extApi, daysBrief });
         hubMods.push({ pre: 'kw-', click: knowClick, label: 'Кто что знает' }, { pre: 'dc-', click: diceClick, label: 'Кубик близости' }, { pre: 'aid-', click: aideClick, label: 'Ассистент сюжета' }, { pre: 'cty-', click: cityClick, label: 'Город' });
         painters.push((el, id) => paintKnow(el, id), (el, id) => paintTrace(el, id));
@@ -5351,6 +5463,28 @@ jQuery(async () => {
         initIw({ ...globalThis.LifeBridge.api, ...extApi, peopleList, invalidate, painters, chatClicks },
             { hubMods, mindParts, addRecs, names: BRIDGE_NAMES, hudKeys: HUD_KEYS, tracker: (t) => addTracker(t), register: (m) => globalThis.LifeBridge.register(m) });
     } catch (e) { console.warn('[Life] 1.1', e); }
+    // 1.6: вторая волна по мотивам HUD — доверие 2.0, маска, поворот, закрытая сцена, в лорбук, ⭐, 🔔, силуэт, возраст, тело (hud2.js)
+    try {
+        initHud2({ ...globalThis.LifeBridge.api, ...extApi, peopleList, invalidate, painters, chatClicks, renderHooks, pills, relHooks, wardrobeWorn, daysBrief,
+            relSeries: (a, b, f) => relSeries(a, b, f), dirKey: (a, b) => dirKey(a, b), pairKey: (a, b) => pairKey(a, b),
+            rewriteFor: (i, q, w, why) => rewriteFor(i, q, w, why), closeHub: () => closeHub(), openTracker: (id) => { openHub(); setTimeout(() => openTracker(id), 160); } },
+            { hubMods, mindParts, addRecs, names: BRIDGE_NAMES, hudKeys: HUD_KEYS, tracker: (t) => addTracker(t), register: (m) => globalThis.LifeBridge.register(m) });
+    } catch (e) { console.warn('[Life] 1.6', e); }
+    // 1.6: поиск, «?», уровни, «Что нового», лёгкое чтение (setui.js)
+    try {
+        initSetui({ ...extApi, aideAsk: (t, title) => aideAsk(t, title) });
+        renderHooks.push((app) => setuiAfter(app));
+        hubMods.push({ pre: 'set-', click: setuiClick, label: 'Настройки' });
+        newsOnce();
+    } catch (e) { console.warn('[Life] 1.6: настройки', e); }
+    // 1.6: оформление — темы, свой редактор, иконки, декор, виды списков, вкладки, аватарки, без эффектов (look.js)
+    try {
+        initLook({ ...extApi, applyTheme: () => applyTheme(), setPalette: (v) => setPalette(v), fileToJpeg: (f, m, q) => fileToJpeg(f, m, q), uploadImage: (d, n) => uploadImage(d, n) });
+        hubMods.push({ pre: 'lo-', click: lookClick, label: 'Оформление' });
+        renderHooks.push((app) => lookAfter(app));
+        const { eventSource: es, eventTypes: ET } = ctx();
+        if (ET.CHAT_CHANGED) es.on(ET.CHAT_CHANGED, () => { try { applyTheme(); } catch { /* */ } });
+    } catch (e) { console.warn('[Life] 1.6: оформление', e); }
     setTimeout(() => { try { artTidy(); } catch (e) { console.warn('[Life] карточки', e); } }, 4000);
     try { initErrors({ settings, chatMeta, esc, ctx }); } catch (e) { console.warn('[Life] разбор ошибок', e); }
     try { initControl(controlApi); } catch (e) { console.warn('[Life] пульт не поднялся', e); }

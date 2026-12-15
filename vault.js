@@ -8,6 +8,7 @@
 import { str, arr, similar } from './hudkit.js';
 import { knowStore, knowsFact } from './know.js';
 import { activeBooks } from './lore.js';
+import { loreWrite } from './lorewrite.js';
 
 let A = null;
 export function initVault(api) { A = api; }
@@ -20,6 +21,18 @@ const everyone = () => { const u = A.canonName(A.ctx().name1); return [u, ...A.g
 const npcs = () => { try { return arr(A.peopleList?.()).map(p => p?.name).filter(Boolean).slice(0, 14); } catch { return []; } };
 const secrets = () => knowStore().facts.filter(f => f.sec);
 const knowers = (f) => Object.keys(f.who || {});
+
+// 1.6: опасность и огласка секрета (по мотивам секретов TavernOS HUD, alewwi; см. NOTICE-HUD.md).
+// Опасность — руками (или ИИ угадает при «Легенду — ИИ»): чем страшнее, тем бережнее держат. Огласка — считается:
+// сколько из тех, кому это может быть известно (главные, участники, люди), уже знают.
+export const DANGER = [['безобидно', '🫧'], ['неловко', '😬'], ['опасно', '⚠'], ['смертельно', '☠']];
+export function spreadOf(f) {
+    const pool = [...everyone(), ...arr(f.parts)].filter((n, k, a) => a.findIndex(x => A.sameName(x, n)) === k);
+    const n = pool.filter(x => knowsFact(f, x)).length + Object.keys(f.who || {}).filter(w => !pool.some(x => A.sameName(x, w))).length;
+    const all = Math.max(pool.length, n, 1);
+    return { n, all, pct: Math.round((n / all) * 100) };
+}
+const dangerOf = (f) => DANGER[Math.max(0, Math.min(3, Number(f.danger) || 0))];
 
 /** Что модель получит про секрет для каждого из главных — строками, для предпросмотра. */
 export function vaultPreview(f) {
@@ -46,7 +59,7 @@ export function vaultPrompt(type) {
     for (const n of who) {
         const mine = list.filter(f => knowsFact(f, n)).slice(-4).map(f => {
             const blind = [...all, ...arr(f.parts)].filter((x, k, a) => a.findIndex(y => A.sameName(y, x)) === k).filter(x => !knowsFact(f, x)).map(A.shortName);
-            return `${f.t}${blind.length ? ` (не знают: ${blind.join(', ')})` : ''}`;
+            return `${f.t}${blind.length ? ` (не знают: ${blind.join(', ')})` : ''}${Number(f.danger) >= 2 ? ` — ${dangerOf(f)[0]}: берегут всерьёз` : ''}`;
         });
         if (mine.length) out.push(`${A.shortName(n)} — ${mine.join('; ')}`);
     }
@@ -58,6 +71,7 @@ export function vaultPrompt(type) {
 const row = (f) => `<div class="lf-vt${f.off ? ' off' : ''}">
     <button class="lf-vt-m" data-act="vt-edit" data-id="${f.id}">${A.icon('lock')}<span><b>${esc(f.t)}</b>
         ${f.legend ? `<small>для остальных: ${esc(f.legend)}</small>` : '<small class="warn">легенды нет — незнающим нечего видеть</small>'}
+        <em class="lf-vt-lv">${dangerOf(f)[1]} ${esc(dangerOf(f)[0])} · 📣 огласка ${spreadOf(f).n} из ${spreadOf(f).all}</em>
         <i>${knowers(f).length ? `знают: ${esc(knowers(f).map(A.shortName).join(', '))}` : 'пока не знает никто из героев'}${arr(f.parts).length ? ` · касается: ${esc(f.parts.map(A.shortName).join(', '))}` : ''}${f.lb ? ' · из лорбука' : ''}</i></span></button>
 </div>`;
 
@@ -100,12 +114,13 @@ function editSheet(d) {
         <div class="lf-field"><label>Кого касается <small>(участники)</small></label><div class="lf-chips wrap">${chips('vt-p', d.parts)}</div></div>
         <div class="lf-field"><label>Кто знает</label><div class="lf-chips wrap">${chips('vt-w', Object.keys(d.who || {}))}</div></div>
         <div class="lf-field"><label>Ещё имя <small>(через запятую — и в «касается», и отметить выше после сохранения)</small></label><input type="text" data-in="vt-more" placeholder="Виктор, доктор Рейн"></div>
+        <div class="lf-field"><label>Насколько опасно, если всплывёт</label><div class="lf-chips" data-vt-danger>${DANGER.map(([t, ic], k) => `<button class="lf-chip${(Number(d.danger) || 0) === k ? ' on' : ''}" data-act="vt-danger" data-v="${k}">${ic} ${t}</button>`).join('')}</div>${d.id ? `<small>📣 огласка: знают ${spreadOf(d).n} из ${spreadOf(d).all} (${spreadOf(d).pct}%)</small>` : ''}</div>
         <div class="lf-field"><label>Легенда — что видят и думают те, кто не знает</label><textarea rows="3" data-in="vt-l" placeholder="Она задержалась в лаборатории — так она сказала, и так это выглядело">${esc(d.legend || '')}</textarea></div>
         <div class="lf-actions"><button class="lf-btn" data-act="vt-legend">${A.icon('sparkles')} Легенду — ИИ</button>${d.id ? `<button class="lf-btn ghost" data-act="vt-off" data-id="${d.id}">${A.icon('power')} ${d.off ? 'Вернуть в игру' : 'Придержать'}</button>` : ''}</div>
         ${d.src ? `<div class="lf-hint">${d.note ? esc(d.note) : ''}</div>` : ''}
         ${prev.length ? `${A.sec('Что уйдёт модели')}<div class="lf-vt-prev">${prev.map(p => `<div class="${p.knows ? 'k' : 'b'}">${A.ava(p.n, 'xs')}<span><b>${esc(A.shortName(p.n))}</b> ${esc(p.t)}</span></div>`).join('')}</div>` : ''}
         <button class="lf-btn primary full" data-act="vt-save">${A.icon('check')} ${d.id ? 'Сохранить' : 'Записать секрет'}</button>
-        ${d.id ? `<div class="lf-actions"><button class="lf-btn ghost" data-act="vt-pub" data-id="${d.id}">${A.icon('eye')} Теперь знают все</button><button class="lf-btn ghost" data-act="vt-del" data-id="${d.id}">${A.icon('trash')} Убрать</button></div>` : ''}`);
+        ${d.id ? `<div class="lf-actions"><button class="lf-btn ghost" data-act="vt-lore" data-id="${d.id}">${A.icon('book')} В лорбук</button><button class="lf-btn ghost" data-act="vt-pub" data-id="${d.id}">${A.icon('eye')} Теперь знают все</button><button class="lf-btn ghost" data-act="vt-del" data-id="${d.id}">${A.icon('trash')} Убрать</button></div>` : ''}`);
 }
 
 function readSheet(box) {
@@ -113,7 +128,8 @@ function readSheet(box) {
     const more = String(box.querySelector('[data-in="vt-more"]')?.value || '').split(/[,;]/).map(x => A.canonName(x.trim()) || x.trim()).filter(Boolean).slice(0, 6);
     const parts = [...[...box.querySelectorAll('[data-in="vt-p"]:checked')].map(x => x.value), ...more].filter((n, k, a) => a.findIndex(x => A.sameName(x, n)) === k);
     const who = [...box.querySelectorAll('[data-in="vt-w"]:checked')].map(x => x.value);
-    return { t, parts, who, legend: str(box.querySelector('[data-in="vt-l"]')?.value, 400) };
+    const dg = box.querySelector('[data-vt-danger] .lf-chip.on');
+    return { t, parts, who, legend: str(box.querySelector('[data-in="vt-l"]')?.value, 400), danger: dg ? Number(dg.dataset.v) || 0 : undefined };
 }
 
 function save(d, v) {
@@ -121,6 +137,7 @@ function save(d, v) {
     let f = d.id ? s.facts.find(x => x.id === d.id) : null;
     if (!f) { f = { id: `k${++s.seq}`, who: {}, mes: Number.isFinite(d.mes) ? d.mes : -1, src: 'me' }; s.facts.push(f); }
     f.t = v.t; f.sec = true; f.parts = v.parts; f.legend = v.legend;
+    if (v.danger !== undefined) f.danger = v.danger;
     if (d.lb) { f.lb = d.lb; f.lbSig = d.lbSig; f.edited = true; }
     // знающие: отмеченные остаются как были (с тем, как узнали), новые — «рассказали», снятые — уходят
     const next = {};
@@ -277,6 +294,10 @@ export async function vaultClick(act, el) {
     const done = () => { A.saveMeta(); A.updatePrompt(); A.paintSoon?.(); A.render(); };
     switch (act) {
         case 'vt-new': editSheet({ t: '', parts: [], who: {}, legend: '' }); return true;
+        // 1.6: опасность — переключатель в листе (сохранится кнопкой «Сохранить»)
+        case 'vt-danger': { el.parentElement?.querySelectorAll('.lf-chip').forEach(b => b.classList.toggle('on', b === el)); return true; }
+        // 1.6: 📚 запомнить секрет в лорбук (lorewrite.js)
+        case 'vt-lore': { if (f) loreWrite({ title: `[СЕКРЕТ] ${A.cut(f.t, 60)}`, text: `${f.t}${f.legend ? `\nЛегенда для остальных: ${f.legend}` : ''}\nЗнают: ${Object.keys(f.who || {}).map(A.shortName).join(', ') || 'никто из героев'}`, keys: [...arr(f.parts)].map(A.shortName), src: 'Секрет' }); return true; }
         case 'vt-edit': if (f) editSheet(f); return true;
         case 'vt-take': {
             const who = String(el.dataset.w || '').split('|').map(n => A.canonName(n)).filter(Boolean);

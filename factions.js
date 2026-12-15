@@ -61,6 +61,8 @@ export function facAfterPost(i, j) {
         const f = ensure(g);
         if (isNew) { f.mes = i; f.src = 'post'; }
         const [k, side] = sideOf(f, to);
+        // 1.6 (по мотивам HUD): заперто — модель не двигает, сдвиг только в журнал («хотела, заперто»)
+        if (side.lock) { f.log.push({ mes: i, to: k, d: 0, want: d, why: str(r?.why, 110), prevWord: side.word, locked: true }); if (f.log.length > 40) f.log.splice(0, f.log.length - 40); changed = true; continue; }
         const prevWord = side.word;
         side.v = clamp(side.v + d, -100, 100);
         side.word = str(r?.word, 30) || wordOf(side.v);
@@ -115,7 +117,7 @@ export function facPrompt(type) {
     try { circles = arr(A.peopleList?.()).filter(p => p?.group && here.some(h => A.sameName(h, p.name))).map(p => A.norm(p.group)); } catch { /* */ }
     const hot = s.list.filter(f => { const n = A.norm(f.name); return (n.length > 2 && text.includes(n)) || circles.some(c => c.includes(n) || n.includes(c)); }).slice(0, 3);
     if (!hot.length) return '';
-    const rows = hot.map(f => `${f.name}: ${Object.entries(f.to).filter(([, x]) => x.word || x.v).map(([n, x]) => { const l = f.log.filter(y => y.to === n).slice(-1)[0]; return `к ${A.shortName(n)} — ${x.word || wordOf(x.v)} (${x.v > 0 ? '+' : ''}${x.v}${l?.why ? `: ${l.why}` : x.why ? `: ${x.why}` : ''})`; }).join(', ')}`);
+    const rows = hot.map(f => `${f.name}: ${Object.entries(f.to).filter(([, x]) => x.word || x.v).map(([n, x]) => { const l = f.log.filter(y => y.to === n && !y.locked).slice(-1)[0]; return `к ${A.shortName(n)} — ${x.word || wordOf(x.v)} (${x.v > 0 ? '+' : ''}${x.v}${l?.why ? `: ${l.why}` : x.why ? `: ${x.why}` : ''})${x.lock ? ' — твёрдо, что бы ни случилось' : ''}`; }).join(', ')}`);
     return `[Репутация: ${rows.join(' | ')}. Люди из этих групп ведут себя по счёту: кому верят — идут навстречу, кого опасаются — проверяют, тянут, отказывают; открыто об этом не говорят.]`;
 }
 
@@ -133,8 +135,8 @@ export function facHtml() {
     return `${A.sec('Фракции и репутация', String(list.length))}${viewBar('fac')}
     <div class="lf-fac">${list.map(f => `<div class="lf-fac-c"><div class="lf-fac-h"><b>${esc(f.name)}</b><button data-act="fac-del" data-id="${f.id}" title="убрать">${A.icon('x')}</button></div>
         ${f.note ? `<small class="lf-fac-n">${esc(f.note)}</small>` : ''}
-        ${Object.entries(f.to).map(([n, x]) => `<div class="lf-fac-r">${A.ava(n, 'xs')}<span><b>${esc(x.word || wordOf(x.v))}</b> <small>${x.v > 0 ? '+' : ''}${x.v}</small>${bar(x.v)}</span><span class="lf-fac-pm"><button data-act="fac-dn" data-id="${f.id}" data-who="${esc(n)}">−</button><button data-act="fac-up" data-id="${f.id}" data-who="${esc(n)}">+</button></span></div>`).join('')}
-        ${f.log.length ? `<div class="lf-fac-log">${f.log.slice(-3).reverse().map(l => `<div class="${l.d < 0 ? 'neg' : 'pos'}"><b>${l.d > 0 ? '+' : ''}${l.d}</b> к ${esc(A.shortName(l.to))}${l.why ? ` — ${esc(l.why)}` : ''}</div>`).join('')}</div>` : ''}
+        ${Object.entries(f.to).map(([n, x]) => `<div class="lf-fac-r">${A.ava(n, 'xs')}<span><b>${esc(x.word || wordOf(x.v))}</b> <small>${x.v > 0 ? '+' : ''}${x.v}</small>${bar(x.v)}</span><span class="lf-fac-pm"><button data-act="fac-lock" data-id="${f.id}" data-who="${esc(n)}" title="${x.lock ? 'заперто: модель не двигает — открыть' : 'запереть: модель не двигает'}">${x.lock ? '🔒' : '🔓'}</button><button data-act="fac-dn" data-id="${f.id}" data-who="${esc(n)}">−</button><button data-act="fac-up" data-id="${f.id}" data-who="${esc(n)}">+</button></span></div>`).join('')}
+        ${f.log.length ? `<div class="lf-fac-log">${f.log.slice(-3).reverse().map(l => `<div class="${l.locked ? 'lock' : l.d < 0 ? 'neg' : 'pos'}"><b>${l.locked ? `🔒 ${l.want > 0 ? '+' : ''}${l.want}` : `${l.d > 0 ? '+' : ''}${l.d}`}</b> к ${esc(A.shortName(l.to))}${l.why ? ` — ${esc(l.why)}` : ''}${l.locked ? ' <small>(заперто)</small>' : ''}</div>`).join('')}</div>` : ''}
     </div>`).join('')}</div>${tools}`;
 }
 
@@ -145,6 +147,7 @@ export async function facClick(act, el) {
     switch (act) {
         case 'fac-collect': { const n = await A.withBusy(el, () => collect(), 'Собираю…'); if (n) A.toast('success', `Фракций: ${n}`, '✦ Фракции'); break; }
         case 'fac-del': if (f) s.list = s.list.filter(x => x !== f); break;
+        case 'fac-lock': if (f) { const [, side] = sideOf(f, el.dataset.who); side.lock = !side.lock; } break;
         case 'fac-up': case 'fac-dn': if (f) { const [, side] = sideOf(f, el.dataset.who); side.v = clamp(side.v + (act === 'fac-up' ? 10 : -10), -100, 100); side.word = wordOf(side.v); } break;
         case 'fac-add': {
             const names = [A.canonName(A.ctx().name1), ...A.groupMembers().map(A.canonName)].filter(Boolean);

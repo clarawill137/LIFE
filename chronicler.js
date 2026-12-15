@@ -94,7 +94,7 @@ traces — следы в местах, которые переживут эту 
 
 const PETS_RULE = `
 
-pets — что в этом посте случилось с питомцами (и с новыми животными в доме): [{"name":"кличка","fed":false,"played":false,"petted":false,"cleaned":false,"hurt":"","with":"кто был с ним","moment":"3–8 слов, если был милый или важный момент","new":false,"kind":"кошка|собака|…","look":"как выглядит"}]. cleaned — убрали лоток или выгуляли. new — true, только если в истории появился новый питомец героев. Ничего — [].`;
+pets — что в этом посте случилось с питомцами (и с новыми животными в доме): [{"name":"кличка","fed":false,"played":false,"petted":false,"cleaned":false,"hurt":"","with":"кто был с ним","moment":"3–8 слов, если был милый или важный момент","new":false,"kind":"кошка|собака|…","look":"как выглядит","heal":0,"want":"","treat":""}]. cleaned — убрали лоток или выгуляли. heal — если hurt: сколько дней заживать (царапина 3, ушиб 7, перелом 35). want — чего он явно хочет сейчас (3–6 слов), только если это видно в посте. treat — любимое лакомство, только если пост его прямо назвал. new — true, только если в истории появился новый питомец героев. Ничего — [].`;
 
 const PEOPLE_RULE = `
 
@@ -206,6 +206,7 @@ export function normalizeResult(j) {
         pets: arr(j?.pets).filter(x => str(x?.name)).map(x => ({
             name: str(x.name).slice(0, 40), fed: !!x.fed, played: !!x.played, petted: !!x.petted, cleaned: !!x.cleaned, hurt: str(x.hurt).slice(0, 80),
             with: str(x.with), moment: str(x.moment).slice(0, 80), new: !!x.new, kind: str(x.kind).slice(0, 30), look: str(x.look).slice(0, 160),
+            heal: Math.max(0, Math.min(90, Math.round(Number(x.heal) || 0))), want: str(x.want).slice(0, 60), treat: str(x.treat).slice(0, 60),
         })).slice(0, 4),
         people: arr(j?.people).filter(x => str(x?.name)).map(x => ({
             name: str(x.name).slice(0, 60), fact: str(x.fact).slice(0, 160), who: str(x.who).slice(0, 80),

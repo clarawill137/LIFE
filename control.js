@@ -146,12 +146,16 @@ export function applyTheme() {
     const c = cc();
     const b = document.body;
     const on = s.enabled !== false;
-    b.classList.toggle('lf-theme', on && c.theme);
+    // 1.6: тема этого чата (look.js) главнее общей; «Как у Таверны» — Таверну не перекрашиваю, только хаб
+    const pal = (on && c.theme && (api.chatPalette?.() || c.palette)) || c.palette;
+    const tav = on && c.theme && pal === 'tavern';
+    b.classList.toggle('lf-theme', on && c.theme && !tav);
+    b.classList.toggle('lf-pal-tavern', tav);
     b.classList.toggle('lf-bg-dim', on && c.theme && c.bg === 'dim');
     b.classList.toggle('lf-bg-flat', on && c.theme && c.bg === 'flat');
     b.classList.toggle('lf-read', on && c.read);
     const th = on && c.theme;
-    for (const [k] of PALETTES) b.classList.toggle(`lf-pal-${k}`, th && c.palette === k);
+    for (const [k] of PALETTES) if (k !== 'tavern') b.classList.toggle(`lf-pal-${k}`, th && !tav && pal === k);
     b.classList.toggle('lf-ava-wide', th && (c.ava === 'wide' || c.ava === 'cine'));   // «кино» — тот же баннер, только выше и с шапкой по центру
     b.classList.toggle('lf-ava-cine', th && c.ava === 'cine');
     b.classList.toggle('lf-ava-big', th && c.ava === 'big');
@@ -905,6 +909,15 @@ async function daysSheet() {
 }
 
 // ───────────── старт ─────────────
+
+/** 1.6: выбрать тему (окно «Оформление»). */
+export function setPalette(v) {
+    const c = cc();
+    if (v === 'off') c.theme = false;
+    else if (PALETTE_NAMES[v]) { c.theme = true; c.palette = v; }
+    api.saveSettings();
+    applyTheme();
+}
 
 export function initControl(a) {
     api = a;
