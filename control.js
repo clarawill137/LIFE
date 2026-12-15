@@ -85,6 +85,10 @@ export const PALETTES = [
     ['aubergine', 'Баклажан', ['#2a1230', '#f6edf5', '#bca6be', '#f2a2c6', '#7e3478']],
     ['plum', 'Слива', ['#1e1a36', '#efebfa', '#a39cc0', '#c3adf5', '#5d4390']],
     ['montage', 'Монтажная', ['#101417', '#efe7d7', '#8e9189', '#db9b99', '#65313a']],
+    // 1.6.2: «Капучино» — кофе с молоком, между светлой и тёмной (её просьба 15.12); «Цветочки» — светлая по мотивам
+    // темы ST «🌸 цветочки» (Silly Things), [3] = светлая. Обе красят и Таверну, и хаб, и плашки пресета GC
+    ['cappuccino', 'Капучино', ['#5f4939', '#f4e7d7', '#bea38c', '#d9a46f', '#8f5b3b']],
+    ['flowers', 'Цветочки', ['#f3ebd8', '#4b2630', '#8a5a63', '#f297a0', '#b6bb79'], true],
 ];
 export const PALETTE_NAMES = Object.fromEntries(PALETTES.map(([k, t]) => [k, t]));
 const palTile = (k, t, sw, on) => `<button class="cc-pal${on ? ' on' : ''}" data-cc="pal" data-v="${k}" style="--p-bg:${sw[0]};--p-text:${sw[1]};--p-dim:${sw[2]};--p-accent:${sw[3]};--p-fill:${sw[4]}"><span class="cc-pal-sw"></span><span class="cc-pal-l">${t}</span></button>`;

@@ -3,6 +3,7 @@
 @import url('https://fonts.googleapis.com/css2?family=Caveat:wght@500;600&display=swap');
 @import url('https://fonts.googleapis.com/css2?family=Special+Elite&family=Oswald:wght@500;600&display=swap');
 @import url('https://fonts.googleapis.com/css2?family=Marck+Script&family=Bad+Script&family=Amatic+SC:wght@700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Nunito:ital,wght@0,400;0,600;0,700;0,800;1,400;1,600&family=Rubik:wght@500;600;700;800&display=swap');
 
 :root {
     --lf-bg: #191416;
@@ -6166,3 +6167,162 @@ body.lf-theme.lf-pal-paper #lf-ooc .lf-ooc-f.lf-oocf-now .lf-ooc-lab b { color: 
 body.lf-theme.lf-pal-paper #lf-ooc .lf-ooc-quick button, body.lf-theme.lf-pal-paper #lf-cam-body button { border-color: var(--t-line2); color: var(--t-text2); }
 body.lf-theme.lf-pal-paper #lf-ooc .lf-ooc-quick button.on { border-color: color-mix(in srgb, var(--t-accent) 60%, transparent); background: color-mix(in srgb, var(--t-accent) 12%, transparent); color: var(--t-accent); }
 body.lf-theme.lf-pal-paper #lf-cam-body button.on { border-color: rgba(44, 106, 120, .5); background: rgba(44, 106, 120, .1); color: #2c6a78; }
+
+
+/* ═════════════ 1.6.2: низ без «слома», «Капучино» и «Цветочки» ═════════════ */
+
+/* Низ — в цвет темы. Поле ввода было прозрачным, а над ним в чате — запас под последним постом: там торчала картинка
+   фона, хотя выше её закрывают карточки постов (её скрин 15.12, «слом»). Теперь низ — как верхняя панель, а последние
+   ~60 px чата плавно в него переходят. --t-dock — свой цвет низа у темы (по умолчанию как у верхней панели). */
+body.lf-theme #form_sheld { background: linear-gradient(var(--t-dock, var(--t-bar)), var(--t-dock, var(--t-bar))), var(--t-bg) !important; }
+body.lf-theme #chat {
+    background:
+        linear-gradient(180deg, transparent calc(100% - 64px), var(--t-dock, var(--t-bar)) calc(100% - 10px)),
+        linear-gradient(180deg, transparent calc(100% - 64px), var(--t-bg) calc(100% - 10px)) !important;
+}
+
+/* ───── ☕ Капучино: кофе с молоком — между светлой и тёмной. Красит и Таверну, и хаб; плашки пресета — в кофейные ───── */
+html body.lf-theme.lf-pal-cappuccino {
+    --t-bg: #4a372c; --t-panel: rgba(68, 51, 41, .97); --t-bar: rgba(62, 46, 36, .95); --t-pop: rgba(76, 57, 45, .98);
+    --t-card: rgba(97, 74, 58, .92); --t-card-user: rgba(128, 88, 62, .8); --t-fade: #5f4939; --t-fade-user: #75513a; --t-input: rgba(52, 38, 30, .94);
+    --t-text: #f4e7d7; --t-text2: #e6d3bf; --t-dim: #bea38c; --t-em: #e8caa6; --t-quote: #f3cf9e;
+    --t-accent: #d9a46f; --t-accent2: #8f5b3b; --t-name: #fff1e1; --t-name-user: #f4c592;
+    --t-line: rgba(244, 224, 198, .13); --t-line2: rgba(244, 224, 198, .24); --t-shadow: rgba(20, 12, 7, .4); --t-field: rgba(28, 19, 13, .3);
+    --t-bgimg: .45;
+    --lf-bg: #3c2c23; --lf-bg2: #45332a; --lf-card: #513d31; --lf-card2: #5c4638;
+    --lf-line: rgba(244, 224, 198, .13); --lf-line2: rgba(244, 224, 198, .24);
+    --lf-wine: #6b4430; --lf-wine2: #8f5b3b; --lf-wine3: #ad7752; --lf-rose: #d9a46f; --lf-rose2: #f3cf9e;
+    --lf-text: #f6eadc; --lf-text2: #e6d4c0; --lf-dim: #c2a790; --lf-dim2: #977c66;
+    --lf-bg2-rgb: 69, 51, 42; --lf-card-rgb: 81, 61, 49; --lf-card2-rgb: 92, 70, 56;
+    --lf-wine-rgb: 107, 68, 48; --lf-wine2-rgb: 143, 91, 59; --lf-wine3-rgb: 173, 119, 82;
+    --lf-rose-rgb: 217, 164, 111; --lf-rose2-rgb: 243, 207, 158;
+    --lf-text-rgb: 246, 234, 220; --lf-text2-rgb: 230, 212, 192; --lf-line-rgb: 244, 224, 198;
+}
+html body.lf-theme.lf-pal-cappuccino ::selection { background: rgba(217, 164, 111, .38); }
+html body.lf-theme.lf-pal-cappuccino #send_but { color: #2e2119 !important; }
+/* плашки пресета GC (тёмно-синие #0d1016) — эспрессо; цвет строк и полос у них свой и на кофейном читается */
+html body.lf-theme.lf-pal-cappuccino :is(.gc-mx, .gc-preg) { background: #2e2119; border-top-color: #4c392c; border-right-color: #4c392c; border-bottom-color: #4c392c; color: #eadccb; box-shadow: 0 6px 18px rgba(20, 12, 7, .35); }
+html body.lf-theme.lf-pal-cappuccino :is(.gc-mx, .gc-preg) summary .s, html body.lf-theme.lf-pal-cappuccino .gc-mx-mem { color: #b89c84; }
+html body.lf-theme.lf-pal-cappuccino :is(.gc-mx-bar, .gc-preg-pr) { background: #3d2d23; }
+html body.lf-theme.lf-pal-cappuccino .gc-mx-st { background: #3d2a22; border-color: #5c3f33; }
+html body.lf-theme.lf-pal-cappuccino .gc-mx-chip { background: #3a2b21; border-color: #4c392c; color: #e6d4c0; }
+html body.lf-theme.lf-pal-cappuccino .gc-mx-v { color: #f6eadc; }
+html body.lf-theme.lf-pal-cappuccino .gc-mx-th { background: #35271e; color: #ecdccd; }
+html body.lf-theme.lf-pal-cappuccino .gc-diary { background: #2c2018; border-color: #4a3829; }
+html body.lf-theme.lf-pal-cappuccino .gc-diary-body { background: repeating-linear-gradient(#2c2018 0 27px, #43332a 27px 28px); }
+html body.lf-theme.lf-pal-cappuccino .gca-card { background: #2e2119; border-color: #4c392c; }
+html body.lf-theme.lf-pal-cappuccino :is(.gca-hd, .gca-tr, .gca-cm, .gca-act, .gca-gen) { border-color: #3d2d23; }
+html body.lf-theme.lf-pal-cappuccino :is(.gca-b.in, .gca-ty) { background: #45342a; }
+/* «Заметки автора» и другие свёрнутые блоки, которые модель пишет со своим тёмным фоном прямо в style */
+html body.lf-theme.lf-pal-cappuccino #chat .mes_text details:is([style*="background:#0" i], [style*="background: #0" i], [style*="background:#1" i], [style*="background: #1" i]) {
+    background: #2e2119 !important; color: #eadccb !important;
+    border-top-color: #4c392c !important; border-right-color: #4c392c !important; border-bottom-color: #4c392c !important;
+}
+
+/* ───── 🌸 Цветочки — по мотивам темы ST «🌸 цветочки» (Silly Things, 2026): кремовая бумага, розовые строчки,
+   оливковые ленты. Палитра и приёмы — их, CSS написан заново под Life; иконки верхней панели — свои, Life. ───── */
+html body.lf-theme.lf-pal-flowers {
+    --t-bg: #f3ebd8; --t-panel: rgba(243, 235, 216, .98); --t-bar: #b6bb79; --t-pop: rgba(249, 208, 206, .98);
+    --t-card: #f9d0ce; --t-card-user: #dbddbc; --t-fade: #f9d0ce; --t-fade-user: #dbddbc; --t-input: #fbf5e8;
+    --t-text: #4b2630; --t-text2: #6e3a45; --t-dim: #8a5a63; --t-em: #7a2340; --t-quote: #4b2630;
+    --t-accent: #c94f63; --t-accent2: #a93556; --t-name: #4b2630; --t-name-user: #4f5519;
+    --t-line: rgba(75, 38, 48, .14); --t-line2: rgba(75, 38, 48, .26); --t-shadow: rgba(75, 38, 48, .14); --t-field: rgba(251, 245, 232, .92);
+    --t-serif: 'Rubik', 'Nunito', system-ui, sans-serif;
+    --t-bgimg: 0;
+    --mainFontFamily: 'Nunito', 'Segoe UI', system-ui, sans-serif;
+    --lf-flower: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cg fill='black'%3E%3Ccircle cx='50' cy='24' r='17'/%3E%3Ccircle cx='72.5' cy='37' r='17'/%3E%3Ccircle cx='72.5' cy='63' r='17'/%3E%3Ccircle cx='50' cy='76' r='17'/%3E%3Ccircle cx='27.5' cy='63' r='17'/%3E%3Ccircle cx='27.5' cy='37' r='17'/%3E%3Ccircle cx='50' cy='50' r='20'/%3E%3C/g%3E%3C/svg%3E");
+    /* хаб остаётся тёмным (окна Life под тёмное), но в её гамме — шоколадно-розовый */
+    --lf-bg: #3b2128; --lf-bg2: #45262f; --lf-card: #522e38; --lf-card2: #5e3541;
+    --lf-line: rgba(249, 208, 206, .14); --lf-line2: rgba(249, 208, 206, .26);
+    --lf-wine: #7a2f45; --lf-wine2: #a93556; --lf-wine3: #c94f63; --lf-rose: #f297a0; --lf-rose2: #f9d0ce;
+    --lf-text: #fbeee8; --lf-text2: #efd7d3; --lf-dim: #cfa7ad; --lf-dim2: #a07780;
+    --lf-bg2-rgb: 69, 38, 47; --lf-card-rgb: 82, 46, 56; --lf-card2-rgb: 94, 53, 65;
+    --lf-wine-rgb: 122, 47, 69; --lf-wine2-rgb: 169, 53, 86; --lf-wine3-rgb: 201, 79, 99;
+    --lf-rose-rgb: 242, 151, 160; --lf-rose2-rgb: 249, 208, 206;
+    --lf-text-rgb: 251, 238, 232; --lf-text2-rgb: 239, 215, 211; --lf-line-rgb: 249, 208, 206;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Cg transform='translate(10 14) scale(0.2)'%3E%3Cg fill='%23F297A0' fill-opacity='.38'%3E%3Ccircle cx='50' cy='24' r='17'/%3E%3Ccircle cx='72.5' cy='37' r='17'/%3E%3Ccircle cx='72.5' cy='63' r='17'/%3E%3Ccircle cx='50' cy='76' r='17'/%3E%3Ccircle cx='27.5' cy='63' r='17'/%3E%3Ccircle cx='27.5' cy='37' r='17'/%3E%3Ccircle cx='50' cy='50' r='20'/%3E%3C/g%3E%3Ccircle cx='50' cy='50' r='9' fill='%23F3EBD8'/%3E%3C/g%3E%3Cg transform='translate(84 74) scale(0.16)'%3E%3Cg fill='%23B6BB79' fill-opacity='.5'%3E%3Ccircle cx='50' cy='24' r='17'/%3E%3Ccircle cx='72.5' cy='37' r='17'/%3E%3Ccircle cx='72.5' cy='63' r='17'/%3E%3Ccircle cx='50' cy='76' r='17'/%3E%3Ccircle cx='27.5' cy='63' r='17'/%3E%3Ccircle cx='27.5' cy='37' r='17'/%3E%3Ccircle cx='50' cy='50' r='20'/%3E%3C/g%3E%3Ccircle cx='50' cy='50' r='9' fill='%23F3EBD8'/%3E%3C/g%3E%3Cg transform='translate(104 8) scale(0.1)'%3E%3Cg fill='%23F297A0' fill-opacity='.3'%3E%3Ccircle cx='50' cy='24' r='17'/%3E%3Ccircle cx='72.5' cy='37' r='17'/%3E%3Ccircle cx='72.5' cy='63' r='17'/%3E%3Ccircle cx='50' cy='76' r='17'/%3E%3Ccircle cx='27.5' cy='63' r='17'/%3E%3Ccircle cx='27.5' cy='37' r='17'/%3E%3Ccircle cx='50' cy='50' r='20'/%3E%3C/g%3E%3C/g%3E%3Cg transform='translate(26 92) scale(0.09)'%3E%3Cg fill='%23D9606F' fill-opacity='.22'%3E%3Ccircle cx='50' cy='24' r='17'/%3E%3Ccircle cx='72.5' cy='37' r='17'/%3E%3Ccircle cx='72.5' cy='63' r='17'/%3E%3Ccircle cx='50' cy='76' r='17'/%3E%3Ccircle cx='27.5' cy='63' r='17'/%3E%3Ccircle cx='27.5' cy='37' r='17'/%3E%3Ccircle cx='50' cy='50' r='20'/%3E%3C/g%3E%3C/g%3E%3Ccircle cx='70' cy='22' r='1.7' fill='%23B6BB79' fill-opacity='.55'/%3E%3Ccircle cx='118' cy='52' r='1.7' fill='%23B6BB79' fill-opacity='.55'/%3E%3Ccircle cx='40' cy='96' r='1.7' fill='%23B6BB79' fill-opacity='.55'/%3E%3Ccircle cx='12' cy='120' r='1.7' fill='%23B6BB79' fill-opacity='.55'/%3E%3Ccircle cx='96' cy='118' r='1.7' fill='%23B6BB79' fill-opacity='.55'/%3E%3Ccircle cx='56' cy='62' r='1.7' fill='%23B6BB79' fill-opacity='.55'/%3E%3C/svg%3E") !important; background-size: 140px 140px !important;
+    scrollbar-color: #f297a0 transparent;
+}
+html body.lf-theme.lf-pal-flowers ::selection { background: rgba(242, 151, 160, .55); color: #3a1a22; }
+/* картинок фона нет — обои-цветочки; значит, и низ прятать не от чего: обои видны до самого поля ввода */
+html body.lf-theme.lf-pal-flowers #form_sheld, html body.lf-theme.lf-pal-flowers #chat { background: none !important; }
+/* верхняя панель — оливковая лента с розовой строчкой; иконки — свои, Life, только цвет */
+html body.lf-theme.lf-pal-flowers #top-bar { background-color: #b6bb79 !important; box-shadow: 0 2px 0 #f297a0, 0 8px 18px rgba(75, 38, 48, .12) !important; backdrop-filter: none; -webkit-backdrop-filter: none; }
+html body.lf-theme.lf-pal-flowers #top-settings-holder .drawer-icon.closedIcon { opacity: .72; }
+html body.lf-theme.lf-pal-flowers #top-settings-holder .drawer-icon.openIcon { color: #7a2340 !important; }
+html body.lf-theme.lf-pal-flowers #lf-marks { background: #fbf5e8; border-bottom: 1.5px dashed rgba(217, 96, 111, .55); }
+/* посты — открытки: розовая (его) и оливковая (её) с кольцом-строчкой */
+html body.lf-theme.lf-pal-flowers #chat .mes { margin: 12px 12px 16px !important; border: 0 !important; border-radius: 24px !important; background: var(--t-card) !important; backdrop-filter: none !important; box-shadow: 0 0 0 2px var(--t-bg), 0 0 0 4.5px #f297a0, 0 10px 22px rgba(75, 38, 48, .12) !important; }
+html body.lf-theme.lf-pal-flowers #chat .mes[is_user="true"] { background: var(--t-card-user) !important; box-shadow: 0 0 0 2px var(--t-bg), 0 0 0 4.5px #b6bb79, 0 10px 22px rgba(75, 38, 48, .1) !important; }
+html body.lf-theme.lf-pal-flowers #chat .mes .name_text { font-family: var(--t-serif) !important; font-weight: 800 !important; text-transform: uppercase; letter-spacing: .06em; }
+/* «Кино»: имя — лентой с цветочками по бокам */
+html body.lf-theme.lf-pal-flowers.lf-ava-cine #chat .mes .name_text { display: inline-flex; align-items: center; font-size: 1.02em !important; line-height: 1.3; padding: 5px 15px 4px; border-radius: 999px; background: #f297a0; color: #4b2630 !important; text-shadow: none !important; box-shadow: 0 0 0 2px var(--t-card); }
+html body.lf-theme.lf-pal-flowers.lf-ava-cine #chat .mes[is_user="true"] .name_text { background: #b6bb79; color: #3d4214 !important; box-shadow: 0 0 0 2px var(--t-card-user); }
+html body.lf-theme.lf-pal-flowers.lf-ava-cine #chat .mes .name_text::before, html body.lf-theme.lf-pal-flowers.lf-ava-cine #chat .mes .name_text::after { content: ''; flex: none; width: .72em; height: .72em; margin: 0 .5em; background: currentColor; opacity: .75; -webkit-mask: var(--lf-flower) center / 100% 100% no-repeat; mask: var(--lf-flower) center / 100% 100% no-repeat; }
+html body.lf-theme.lf-pal-flowers.lf-ava-cine #chat .mes .timestamp { color: #fff !important; }
+/* без «Кино» — имя на розовой (оливковой) ленте над текстом */
+html body.lf-theme.lf-pal-flowers:not(.lf-ava-cine) #chat .mes .ch_name { padding: 4px 12px; margin-bottom: 6px; border-radius: 999px; background: #f297a0; }
+html body.lf-theme.lf-pal-flowers:not(.lf-ava-cine) #chat .mes[is_user="true"] .ch_name { background: #b6bb79; }
+html body.lf-theme.lf-pal-flowers:not(.lf-ava-cine) #chat .mes .name_text { font-size: .95em !important; text-shadow: none !important; }
+html body.lf-theme.lf-pal-flowers.lf-ava-big #chat .mes .avatar img { border-radius: 0 !important; box-shadow: none !important; -webkit-mask: var(--lf-flower) center / 100% 100% no-repeat; mask: var(--lf-flower) center / 100% 100% no-repeat; }
+/* текст */
+html body.lf-theme.lf-pal-flowers #chat .mes_text { line-height: 1.62; }
+html body.lf-theme.lf-pal-flowers #chat .mes_text em { color: var(--t-em); text-decoration: underline wavy rgba(217, 96, 111, .5); text-decoration-thickness: 1px; text-underline-offset: 4px; }
+html body.lf-theme.lf-pal-flowers #chat .mes[is_user="true"] .mes_text em { text-decoration-color: rgba(94, 100, 32, .5); }
+html body.lf-theme.lf-pal-flowers #chat .mes_text :is(strong, b) { color: #3a1a22; font-weight: 800; }
+/* реплики в «кавычках»: цвет персонажа (Dialogue Colorizer) остаётся, но темнее — на бумаге светлые не читаются */
+html body.lf-theme.lf-pal-flowers #chat .mes_text q { filter: brightness(.55) saturate(1.25); text-decoration: underline dashed rgba(217, 96, 111, .75); text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
+html body.lf-theme.lf-pal-flowers #chat .mes_text blockquote { border-left: 2px dashed #d9606f; color: var(--t-text2); }
+html body.lf-theme.lf-pal-flowers #chat .mes_text ul > li { list-style-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='13' viewBox='0 0 100 100'%3E%3Cg fill='%23D9606F'%3E%3Ccircle cx='50' cy='24' r='17'/%3E%3Ccircle cx='72.5' cy='37' r='17'/%3E%3Ccircle cx='72.5' cy='63' r='17'/%3E%3Ccircle cx='50' cy='76' r='17'/%3E%3Ccircle cx='27.5' cy='63' r='17'/%3E%3Ccircle cx='27.5' cy='37' r='17'/%3E%3Ccircle cx='50' cy='50' r='20'/%3E%3C/g%3E%3Ccircle cx='50' cy='50' r='9' fill='%23FBF5E8'/%3E%3C/svg%3E"); }
+html body.lf-theme.lf-pal-flowers #chat .mes_text hr { height: 18px; margin: .8em 0; border: 0; opacity: 1; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cg fill='%23F297A0'%3E%3Ccircle cx='50' cy='24' r='17'/%3E%3Ccircle cx='72.5' cy='37' r='17'/%3E%3Ccircle cx='72.5' cy='63' r='17'/%3E%3Ccircle cx='50' cy='76' r='17'/%3E%3Ccircle cx='27.5' cy='63' r='17'/%3E%3Ccircle cx='27.5' cy='37' r='17'/%3E%3Ccircle cx='50' cy='50' r='20'/%3E%3C/g%3E%3Ccircle cx='50' cy='50' r='9' fill='%23F3EBD8'/%3E%3C/svg%3E") center / 15px 15px no-repeat, repeating-linear-gradient(90deg, rgba(217, 96, 111, .6) 0 6px, transparent 6px 11px) left center / calc(50% - 15px) 1.5px no-repeat, repeating-linear-gradient(90deg, rgba(217, 96, 111, .6) 0 6px, transparent 6px 11px) right center / calc(50% - 15px) 1.5px no-repeat; }
+html body.lf-theme.lf-pal-flowers.lf-ava-cine #chat .mes .mes_text { border-top: 1.5px dashed rgba(217, 96, 111, .5); }
+html body.lf-theme.lf-pal-flowers.lf-ava-cine #chat .mes[is_user="true"] .mes_text { border-top-color: rgba(138, 145, 69, .55); }
+/* поле ввода — бумажное окошко с розовой каймой, отправка — цветком */
+html body.lf-theme.lf-pal-flowers #send_form { background-color: #fbf5e8 !important; border: 0 !important; border-radius: 26px !important; box-shadow: 0 0 0 4px #f297a0, 0 10px 22px rgba(75, 38, 48, .12) !important; }
+html body.lf-theme.lf-pal-flowers #form_sheld { padding: 8px 12px 12px; }
+html body.lf-theme.lf-pal-flowers #send_but, html body.lf-theme.lf-pal-flowers #rightSendForm > div#send_but { width: 42px !important; height: 42px !important; min-width: 42px !important; border-radius: 0 !important; background: #f297a0 !important; color: #4b2630 !important; -webkit-mask: var(--lf-flower) center / 100% 100% no-repeat; mask: var(--lf-flower) center / 100% 100% no-repeat; }
+html body.lf-theme.lf-pal-flowers #mes_stop { background: #d9606f !important; color: #fbf5e8 !important; }
+/* панели — кремовая бумага с розовой строчкой внутри */
+html body.lf-theme.lf-pal-flowers .drawer-content { outline: 1.5px dashed rgba(217, 96, 111, .5); outline-offset: -8px; }
+html body.lf-theme.lf-pal-flowers .menu_button { border-radius: 999px; }
+/* плашки пресета GC — светлые: бумага, строчка, цветной край остаётся */
+html body.lf-theme.lf-pal-flowers :is(.gc-mx, .gc-preg, .gc-diary) { background: #fbf5e8; border-top-color: rgba(75, 38, 48, .16); border-right-color: rgba(75, 38, 48, .16); border-bottom-color: rgba(75, 38, 48, .16); color: #4b2630; box-shadow: 0 4px 12px rgba(75, 38, 48, .08); }
+html body.lf-theme.lf-pal-flowers .gc-mx summary { color: #b5342f; }
+html body.lf-theme.lf-pal-flowers .gc-preg summary { color: #7a4a9e; }
+html body.lf-theme.lf-pal-flowers :is(.gc-mx, .gc-preg) summary .s, html body.lf-theme.lf-pal-flowers .gc-mx-mem, html body.lf-theme.lf-pal-flowers .gc-preg-wk small { color: #8a5a63; }
+html body.lf-theme.lf-pal-flowers .gc-mx-st { background: #f9d0ce; border-color: rgba(181, 52, 47, .25); color: #7a2340; }
+html body.lf-theme.lf-pal-flowers :is(.gc-mx-bar, .gc-preg-pr) { background: rgba(75, 38, 48, .1); }
+html body.lf-theme.lf-pal-flowers .gc-mx-v, html body.lf-theme.lf-pal-flowers .gc-preg-r { color: #4b2630; }
+html body.lf-theme.lf-pal-flowers .gc-mx-d.up, html body.lf-theme.lf-pal-flowers .gc-preg-risk.lo { color: #4f7a3a; border-color: rgba(79, 122, 58, .4); }
+html body.lf-theme.lf-pal-flowers .gc-mx-d.dn, html body.lf-theme.lf-pal-flowers .gc-preg-risk.hi { color: #b5342f; border-color: rgba(181, 52, 47, .35); }
+html body.lf-theme.lf-pal-flowers .gc-mx-d.eq { color: #a8848a; }
+html body.lf-theme.lf-pal-flowers .gc-preg-risk.md { color: #8a6414; border-color: rgba(138, 100, 20, .35); }
+html body.lf-theme.lf-pal-flowers .gc-mx-chip { background: #f3ebd8; border-color: rgba(75, 38, 48, .16); color: #4b2630; }
+html body.lf-theme.lf-pal-flowers .gc-mx-chip b, html body.lf-theme.lf-pal-flowers .gc-preg-r b { color: #a93556; }
+html body.lf-theme.lf-pal-flowers .gc-mx-th { background: rgba(249, 208, 206, .55); color: #6e3a45; }
+html body.lf-theme.lf-pal-flowers :is(.gc-preg-wk) { color: #7a2340; }
+html body.lf-theme.lf-pal-flowers .gc-preg-sz { color: #6e3a45; }
+html body.lf-theme.lf-pal-flowers .gc-diary summary { color: #7a5a2a; }
+html body.lf-theme.lf-pal-flowers .gc-diary summary .d { color: #9a8064; }
+html body.lf-theme.lf-pal-flowers .gc-diary-body { background: repeating-linear-gradient(#fbf5e8 0 27px, rgba(217, 96, 111, .28) 27px 28px); color: #4b2630; }
+html body.lf-theme.lf-pal-flowers .gc-diary-body.sharp { color: #3a1a22; }
+html body.lf-theme.lf-pal-flowers .gc-diary-t { color: #a24b2a; }
+html body.lf-theme.lf-pal-flowers .gc-diary-e.npc { color: #8a5a63; }
+html body.lf-theme.lf-pal-flowers .gc-diary-e.secret { color: #a93556; border-top-color: rgba(217, 96, 111, .45); }
+html body.lf-theme.lf-pal-flowers .cmp summary { background: #fbf5e8; border-color: rgba(75, 38, 48, .16); color: #4b2630; backdrop-filter: none; }
+html body.lf-theme.lf-pal-flowers .cmp summary:hover { background: #f9e3d9; }
+html body.lf-theme.lf-pal-flowers .cmp-c { background: rgba(251, 245, 232, .85); border-color: rgba(75, 38, 48, .14); }
+html body.lf-theme.lf-pal-flowers .cmp-scene { background: rgba(201, 79, 99, .06); border-color: rgba(201, 79, 99, .18); }
+html body.lf-theme.lf-pal-flowers .cmp-label { color: rgba(75, 38, 48, .5); }
+html body.lf-theme.lf-pal-flowers .cmp-text { color: rgba(75, 38, 48, .88); }
+html body.lf-theme.lf-pal-flowers .cmp-div { background: rgba(75, 38, 48, .1); }
+html body.lf-theme.lf-pal-flowers .cmp-tag-soft { color: #4f7a3a; }
+html body.lf-theme.lf-pal-flowers .cmp-tag-drama { color: #b5342f; }
+html body.lf-theme.lf-pal-flowers .cmp-tag-wild { color: #6a4fa3; }
+html body.lf-theme.lf-pal-flowers .cmp-tag-stage { color: #8a6414; }
+html body.lf-theme.lf-pal-flowers .gca-card { box-shadow: 0 6px 16px rgba(75, 38, 48, .2); }
+html body.lf-theme.lf-pal-flowers #chat .mes_text details:is([style*="background:#0" i], [style*="background: #0" i], [style*="background:#1" i], [style*="background: #1" i]) {
+    background: #fbf5e8 !important; color: #4b2630 !important;
+    border-top-color: rgba(75, 38, 48, .16) !important; border-right-color: rgba(75, 38, 48, .16) !important; border-bottom-color: rgba(75, 38, 48, .16) !important;
+}
+html body.lf-theme.lf-pal-flowers #chat .mes_text details:is([style*="background:#0" i], [style*="background: #0" i], [style*="background:#1" i], [style*="background: #1" i]) > summary { filter: brightness(.55) saturate(1.3); }
