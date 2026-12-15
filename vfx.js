@@ -23,7 +23,9 @@ export const STORES = ['life', 'klinika', 'angar', 'dom', 'artur', 'zernyshko', 
 const SKIP_LIFE = new Set(['chron', 'vfx', 'trace', 'led', 'pm', 'taste', 'fix', 'cuts', 'reply', 'see',
     'wallet', 'manual', 'modes', 'pult', 'camera', 'rules', 'radio',
     // 1.6: её руки — корзина, разрешённые ступени, закрытая сцена, порядки мест, ассистент, свой вид чата
-    'trash', 'trust2', 'closed', 'placelaw', 'aide2', 'look']);
+    'trash', 'trust2', 'closed', 'placelaw', 'aide2', 'look',
+    // 1.7: Инстинкты — её имена в чате, отметка копии, последний бросок (служебное; смены настроения — instLog — по вариантам)
+    'instNames', 'instStamp', 'instRoll']);
 // счётчики версий для кэшей: не откатываю (кэш поверил бы старому числу), а поднимаю после каждого переключения
 const SKIP_KEY = new Set(['ver']);
 const KEEP_POSTS = 3;

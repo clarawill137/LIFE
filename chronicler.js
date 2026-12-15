@@ -219,7 +219,8 @@ export function normalizeResult(j) {
             return {
                 who: str(x.who), ate: yes(x.ate), slept: yes(x.slept), washed: yes(x.washed), healed: yes(x.healed),
                 tired: Math.max(0, Math.min(40, Math.round(Number(x.tired) || 0))), hurt: str(x.hurt).slice(0, 80),
-                state: INNER_STATES.includes(stt) || stt === 'ok' ? stt : '', why: str(x.why).slice(0, 80),
+                // 1.7: и свои настроения Инстинктов (m_…) — их список Летописцу даёт строка «Внутри»
+                state: INNER_STATES.includes(stt) || stt === 'ok' || /^m_[a-z0-9]{2,12}$/.test(stt) ? stt : '', why: str(x.why).slice(0, 80),
                 thought: str(x.thought).slice(0, 180), want: str(x.want).slice(0, 180), with: str(x.with).slice(0, 40),
                 done: arr(x.done).map(Number).filter(Number.isFinite).slice(0, 4), spark: str(x.spark).slice(0, 100),
             };

@@ -37,7 +37,20 @@ export const STATES = [
     ['aroused', 'Заведён', 'Заведена', 'flame', 'желание: взгляд задерживается, руки сами тянутся, голос ниже'],
 ];
 export const STATE_IDS = STATES.map(s => s[0]);
-const stateById = (id) => STATES.find(s => s[0] === id) || null;
+// 1.7: «Ровно» — ровное настроение, которое можно поставить и закрепить руками (модели строки не шлём); свои настроения
+// Инстинктов (Внутри → Все настроения → ⚙ Инстинкты везде) — тем же кортежем [id, он, она, иконка, как играть]; id свои: m_…
+export const CALM = ['calm', 'Ровно', 'Ровно', 'waves', 'ровное настроение'];
+export function customStates() {
+    try {
+        const m = A?.settings?.()?.inst?.moods;
+        if (!m || typeof m !== 'object') return [];
+        return Object.entries(m).filter(([id, d]) => /^m_[a-z0-9]{2,12}$/.test(id) && d && d.name && !d.off)
+            .map(([id, d]) => [id, String(d.name), String(d.nameF || d.name), d.icon || 'star', `${String(d.name).toLowerCase()}: ${String(d.cond || d.name)}`]);
+    } catch { return []; }
+}
+const stateById = (id) => (!id ? null : id === 'calm' ? CALM : STATES.find(s => s[0] === id) || customStates().find(s => s[0] === id) || null);
+/** 1.7: подпись настроения для соседей (Инстинкты, индикатор под постом). */
+export function stateInfo(id, fem = false) { const s = stateById(id); return s ? { id: s[0], label: fem ? s[2] : s[1], icon: s[3], play: s[4] } : null; }
 const stLabel = (s, fem) => (fem ? s[2] : s[1]);
 /** Он/она: g(fem, 'голоден', 'голодна'). */
 const g = (fem, m, f) => (fem ? f : m);
@@ -100,6 +113,27 @@ function aiChars() {
 function presentAi() {
     const here = (A.worldState().scene?.characters_present || []).map(A.canonName);
     return aiChars().filter(n => innerOn(n) && here.some(h => A.sameName(h, n)));
+}
+/** 1.7: кто из ИИ сейчас в сцене (для Инстинктов). */
+export function innerPresent() { try { return presentAi(); } catch { return []; } }
+const innerParts = [];
+/** 1.7: соседний блок во «Внутри» после «Состояния» — f(who) → html. */
+export function innerAddPart(f) { if (typeof f === 'function') innerParts.push(f); }
+/** 1.7: смена настроения у поста i — для строки под постом (Инстинкты). Свайпы: журнал в шапке чата — варианты (vfx). */
+export function logMood(i, who, from, to, src = '') {
+    try {
+        if ((from || '') === (to || '') || !Number.isFinite(Number(i))) return;
+        const m = A.chatMeta();
+        if (!m.instLog || typeof m.instLog !== 'object') m.instLog = {};
+        const k = String(i);
+        const list = (m.instLog[k] || []).filter(x => !A.sameName(x.who, who));
+        const was = (m.instLog[k] || []).find(x => A.sameName(x.who, who));
+        list.push({ who: A.canonName(who), from: was ? was.from : (from || ''), to: to || '', src });
+        m.instLog[k] = list.filter(x => (x.from || '') !== (x.to || ''));
+        if (!m.instLog[k].length) delete m.instLog[k];
+        const keys = Object.keys(m.instLog).map(Number).sort((a, b) => a - b);
+        while (keys.length > 120) delete m.instLog[String(keys.shift())];
+    } catch { /* */ }
 }
 function userHere() {
     const here = A.worldState().scene?.characters_present || [];
@@ -194,7 +228,10 @@ export function innerChronOpts() {
         const wants = x.wants.filter(w => w.status === 'on').slice(-4).map(w => `[${w.id}] ${w.t}`).join('; ');
         return `${n}${p.turnons.length ? ` (возбуждает: ${p.turnons.slice(0, 8).join(', ')})` : ''}${wants ? ` — желания: ${wants}` : ''}`;
     }).join('\n');
-    return { line, tokens: 220 + list.length * 60 };
+    // 1.7: свои настроения Инстинктов — тоже можно в state (если настроение ставит Летописец, а не метка в ответе)
+    const cs = A.settings?.()?.inst?.src === 'tag' ? [] : customStates();
+    const own = cs.length ? `\nСвои состояния (тоже можно в state, id как есть): ${cs.map(s => `${s[0]} — ${s[1]}: ${s[4].replace(/^[^:]+:\s*/, '')}`).join('; ')}` : '';
+    return { line: line + own, tokens: 220 + list.length * 60 + (cs.length ? 60 : 0) };
 }
 
 export function innerAfterPost(i, res, msg) {
@@ -212,7 +249,10 @@ export function innerAfterPost(i, res, msg) {
             setNeed(x, 'energy', needOf(x, 'energy', now, metab) - r.tired, now);
             if (r.tired >= 10 && !r.washed) setNeed(x, 'clean', needOf(x, 'clean', now, metab) - 15, now);
         }
-        if (r.state && !x.state?.manual) x.state = r.state === 'ok' ? null : { id: r.state, why: r.why || '', mes: i };
+        const was = x.state?.id || '';
+        // 1.7: настроение ставит сама модель меткой ⟦LF:…⟧ — Летописец его не трогает (иначе спорят)
+        const byTag = A.settings?.()?.inst?.src === 'tag' && A.settings?.()?.inst?.on !== false;
+        if (r.state && !x.state?.manual && !byTag && (r.state === 'ok' || stateById(r.state))) x.state = r.state === 'ok' ? null : { id: r.state, why: r.why || '', mes: i };
         if (r.thought) addThought(who, r.thought, i, 'ai');
         if (r.want) addWant(who, r.want, r.with, i, 'ai');
         for (const id of r.done || []) { const w = byId(x, 'want', id); if (w) { w.status = 'done'; w.doneMes = i; } }
@@ -220,6 +260,7 @@ export function innerAfterPost(i, res, msg) {
             x.spark = { t: r.spark, mes: i, used: null };
             if (!x.state || (!x.state.manual && ['good', 'playful', 'thoughtful'].includes(x.state.id))) x.state = { id: 'aroused', why: r.spark, mes: i };
         }
+        logMood(i, who, was, x.state?.id || '', 'chron');
     }
     for (const who of aiChars().filter(innerOn)) {
         const x = I(who);
@@ -311,7 +352,7 @@ export function innerPrompt(type) {
         const st = stateById(x.state?.id);
         // состояние поставил код-мозг и он на связи — играть его будет его заметка (кассета), вторую не шлём
         const byBrain = x.state?.src === 'brain' && !!globalThis.LifeBrain?.owns?.(who);
-        if (st && !byBrain && !(intim && st[0] === 'aroused')) out.push(`[Состояние ${W}: ${st[4]}${x.state.why ? ` — ${x.state.why}` : ''}. Играй в поведении, не называя.]`);
+        if (st && st[0] !== 'calm' && !byBrain && !(intim && st[0] === 'aroused')) out.push(`[Состояние ${W}: ${st[4]}${x.state.why ? ` — ${x.state.why}` : ''}. Играй в поведении, не называя.]`);
         const sl = !intim && !mn.bondOn ? nowSlot(who) : null;
         if (sl && !SLEEP_RE.test(sl.what)) out.push(`[По распорядку у ${W} сейчас: ${sl.what}${sl.from ? ` (${sl.from}–${sl.to})` : ''}. ${g(f, 'Он', 'Она')} живёт своим днём: может заняться этим, позвать ${U} с собой или отложить ради того, что происходит, — но помнит.]`);
         const b = bodyState(who);
@@ -361,7 +402,7 @@ export function innerStateOf(who) {
     try {
         if (!innerOn(who)) return null;
         const st = I(who).state;
-        return st?.id ? { id: st.id, manual: !!st.manual, src: st.src || '' } : null;
+        return st?.id ? { id: st.id, manual: !!st.manual, src: st.src || '', pin: !!st.manual && st.until === null, why: st.why || '' } : null;
     } catch { return null; }
 }
 
@@ -377,6 +418,31 @@ export function innerSetState(who, id, why = '', i = 0, src = 'ext') {
         if (!id) { if (x.state?.src === src) { x.state = null; return true; } return false; }
         if (!stateById(id)) return false;
         x.state = { id, why: String(why || '').slice(0, 120), mes: Number(i) || 0, src };
+        return true;
+    } catch { return false; }
+}
+
+/**
+ * 1.7: настроение по метке ответа (Инстинкты, ⟦LF:…⟧): ставит и снимает любое не-ручное (чьё бы оно ни было);
+ * поставленное руками не трогает. id пуст, 'ok' или 'calm' — снова ровно. → true, если что-то поменялось.
+ */
+export function innerAutoState(who, id, why = '', i = 0, src = 'tag') {
+    try {
+        if (!innerOn(who)) return false;
+        const x = I(who);
+        if (x.state?.manual) return false;
+        const prev = x.state?.id || '';
+        if (!id || id === 'ok' || id === 'calm') x.state = null;
+        else { if (!stateById(id)) return false; x.state = { id, why: String(why || '').slice(0, 120), mes: Number(i) || 0, src }; }
+        logMood(i, who, prev, x.state?.id || '', src);
+        return prev !== (x.state?.id || '');
+    } catch { return false; }
+}
+/** 1.7: закрепить настроение руками насовсем (запасная копия чата возвращает закрепления). */
+export function innerPinState(who, id) {
+    try {
+        if (!innerOn(who) || !stateById(id)) return false;
+        I(who).state = { id, why: '', mes: A.lastAiIndex?.() ?? 0, manual: true, until: null };
         return true;
     } catch { return false; }
 }
@@ -603,9 +669,10 @@ export function renderInner(who) {
     const f = p.fem;
     return `${!p.filled && !p.hobbies.length ? `<button class="lf-in-setup" data-act="in-fill" data-name="${esc(who)}">${icon('sparkles')}<span><b>Оживить ${W} по карточке</b><small>увлечения, что заводит, как ухаживает, что тяготит и чего хочет сам — потом всё правится руками</small></span></button>` : ''}
     ${(() => { try { return agendaCardHtml(who); } catch (e) { console.warn('[Life] закулисье: внутри', e); return ''; } })()}
-    ${A.sec('Состояние', x.state?.manual ? 'твоё — до конца главы' : st ? 'видит Летописец' : '')}
-    <div class="lf-chips lf-in-states">${stChip('', 'Авто', 'spark', !x.state?.manual)}${STATES.map(s => stChip(s[0], stLabel(s, f), s[3], x.state?.id === s[0] && x.state?.manual)).join('')}</div>
+    ${A.sec('Состояние', x.state?.manual ? (x.state.until === null ? '📌 закреплено — авто не трогает' : 'твоё — до конца главы') : st ? (x.state?.src === 'tag' ? 'по метке ответа' : 'видит Летописец') : '')}
+    <div class="lf-chips lf-in-states">${stChip('', 'Авто', 'spark', !x.state?.manual)}${stChip('calm', CALM[1], CALM[3], x.state?.id === 'calm' && x.state?.manual)}${[...STATES, ...customStates()].map(s => stChip(s[0], stLabel(s, f), s[3], x.state?.id === s[0] && x.state?.manual)).join('')}<button class="lf-chip${x.state?.manual && x.state.until === null ? ' on' : ''}" data-act="in-pin" data-name="${esc(who)}" title="${x.state?.manual && x.state.until === null ? 'Открепить — снова авто' : 'Закрепить настроение насовсем: ни Летописец, ни метка ответа его не меняют'}">📌</button></div>
     ${st ? `<div class="lf-in-now">${icon(st[3])}<span><b>${stLabel(st, f)}</b>${x.state.why ? ` — ${esc(x.state.why)}` : ''}<small>${esc(A.cap(st[4].replace(/^[^:]+:\s*/, '')))}</small></span></div>` : ''}
+    ${innerParts.map(fn => { try { return fn(who) || ''; } catch (e) { console.warn('[Life] Внутри: блок', e); return ''; } }).join('')}
     ${A.sec('Тело', p.metab >= 2 ? 'метаболизм ×2' : '')}
     <div class="lf-bars lf-in-body" data-act="in-body" data-name="${esc(who)}">${b.needs.map(n => `<div class="lf-bar-row${n.v < 30 ? ' low' : ''}">${icon(n.ic)}<span>${esc(n.word)}</span><i class="lf-meter"><b style="width:${n.v}%"></b></i><small>${n.v}</small></div>`).join('')}</div>
     ${(() => { try { return hurtSection(who); } catch (e) { console.warn('[Life] раны', e); return ''; } })()}
@@ -675,8 +742,19 @@ export async function innerClick(act, el) {
     switch (act) {
         case 'in-state': {
             const id = el.dataset.v;
+            const pin = x.state?.manual && x.state.until === null;
             if (!id || (x.state?.manual && x.state.id === id)) x.state = null;
-            else { const ch = A.chapters?.() || []; x.state = { id, why: '', mes: i, manual: true, until: ch[ch.length - 1]?.start ?? -1 }; }
+            else { const ch = A.chapters?.() || []; x.state = { id, why: '', mes: i, manual: true, until: pin ? null : (ch[ch.length - 1]?.start ?? -1) }; }
+            try { globalThis.LifeInstincts?.backup?.(); } catch { /* */ }
+            return done();
+        }
+        // 1.7: 📌 — закрепить настроение насовсем (не до конца главы); ещё тап — открепить, снова авто
+        case 'in-pin': {
+            if (x.state?.manual && x.state.until === null) {
+                if (x.state.id === 'calm') x.state = null;
+                else { delete x.state.manual; delete x.state.until; x.state.mes = i; }
+            } else x.state = { ...(x.state || { id: 'calm', why: '' }), mes: i, manual: true, until: null };
+            try { globalThis.LifeInstincts?.backup?.(); } catch { /* */ }
             return done();
         }
         case 'in-body': bodySheet(who); return true;
@@ -744,7 +822,7 @@ export function innerSceneChips() {
         const x = I(who);
         const st = stateById(x.state?.id);
         const b = bodyState(who);
-        const bits = [st ? stLabel(st, prof(who).fem).toLowerCase() : '', ...b.urgent.map(u => u.split(' (')[0].split(' — ')[0])].filter(Boolean);
+        const bits = [st && st[0] !== 'calm' ? stLabel(st, prof(who).fem).toLowerCase() : '', ...b.urgent.map(u => u.split(' (')[0].split(' — ')[0])].filter(Boolean);
         if (bits.length) out.push({ who, text: bits.slice(0, 3).join(', '), ic: st ? st[3] : 'activity' });
     }
     return out;

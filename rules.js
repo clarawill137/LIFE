@@ -456,6 +456,11 @@ function ruleCard(r) {
     </div>`;
 }
 
+// 1.7: фильтр списка (её выбор из сверки с Character Chemistry: «все / включённые / выключенные», «удалить все»)
+let filt = 'all';
+const FILTERS = [['all', 'Все'], ['on', 'Включённые'], ['off', 'Выключенные']];
+const byFilt = (r, f = filt) => f === 'all' || (f === 'on' ? !r.off : !!r.off);
+
 /** Страница: Мир → Правила. */
 export function rulesHtml() {
     const c = cfg();
@@ -477,8 +482,12 @@ export function rulesHtml() {
         <button class="lf-row${c.on !== false ? ' on' : ''}" data-act="rl-on"><span><b>${c.on !== false ? '◉' : '○'} Правила сцены</b><small>${state}</small></span></button>
         <div class="lf-field"><label>Сколько правил за один ответ</label><div class="lf-chips wrap">${[1, 2, 3, 4].map(n => `<button class="lf-chip${c.max === n ? ' on' : ''}" data-act="rl-max" data-v="${n}">${n}</button>`).join('')}</div></div>
         ${A.sec('Правила', c.list.length ? String(c.list.length) : '')}
-        ${c.list.length ? c.list.map(ruleCard).join('') : '<div class="lf-hint">Собери стартовый набор из психо-лорбука или впиши своё: «когда она врёт, что всё в порядке → он не разоблачает вслух, а…».</div>'}
+        ${c.list.length ? `<div class="lf-chips wrap lf-rules-filt">${FILTERS.map(([k, l]) => `<button class="lf-chip${filt === k ? ' on' : ''}" data-act="rl-filt" data-v="${k}">${l} <small>${c.list.filter(r => byFilt(r, k)).length}</small></button>`).join('')}</div>` : ''}
+        ${c.list.length && !c.list.some(r => byFilt(r)) ? `<div class="lf-hint">${filt === 'on' ? 'Включённых нет.' : 'Выключенных нет.'}</div>` : ''}
+        ${c.list.length ? c.list.filter(r => byFilt(r)).map(ruleCard).join('') : '<div class="lf-hint">Собери стартовый набор из психо-лорбука или впиши своё: «когда она врёт, что всё в порядке → он не разоблачает вслух, а…».</div>'}
         <div class="lf-actions"><button class="lf-btn" data-act="rl-new">${A.icon('plus')} Правило</button><button class="lf-btn" data-act="rl-lore">${A.icon('book')} Собрать из лорбука</button></div>
+        ${c.list.length ? `<button class="lf-btn ghost full" data-act="rl-delall">${A.icon('trash')} Удалить все${filt !== 'all' ? ` (${FILTERS.find(f => f[0] === filt)[1].toLowerCase()})` : ''}</button>` : ''}
+        ${Array.isArray(c.gone) && c.gone.length ? `<button class="lf-btn ghost full" data-act="rl-undel">${A.icon('undo')} Вернуть удалённые (${c.gone.length})</button>` : ''}
         ${chat && u >= 0 ? `${A.sec('Последняя сверка', rec || fired.length ? 'твой последний пост' : '')}${last}
         ${lastErr ? `<div class="lf-hint">Летописец не ответил: ${esc(lastErr)}</div>` : ''}
         ${act.length ? `<button class="lf-btn ghost full" data-act="rl-test">${A.icon('refresh')} Сверить последний пост сейчас</button>` : ''}` : ''}
@@ -516,6 +525,21 @@ export async function rulesClick(act, el) {
             return true;
         }
         case 'rl-on': c.on = c.on === false; return done();
+        case 'rl-filt': filt = FILTERS.some(f => f[0] === el.dataset.v) ? el.dataset.v : 'all'; A.render?.(); return true;
+        // «удалить все» (по фильтру) — с возвратом: удалённые лежат до следующего «удалить все»
+        case 'rl-delall': {
+            const gone = c.list.filter(x => byFilt(x));
+            if (!gone.length || !confirm(`Удалить ${gone.length} ${filt === 'all' ? 'правил — все' : filt === 'on' ? 'включённых правил' : 'выключенных правил'}? Вернуть можно кнопкой «Вернуть удалённые».`)) return true;
+            c.gone = gone;
+            c.list = c.list.filter(x => !gone.includes(x));
+            return done();
+        }
+        case 'rl-undel': {
+            const back = Array.isArray(c.gone) ? c.gone.filter(x => x && !c.list.some(y => y.id === x.id)) : [];
+            c.list.push(...back);
+            delete c.gone;
+            return done();
+        }
         case 'rl-max': c.max = [1, 2, 3, 4].includes(Number(el.dataset.v)) ? Number(el.dataset.v) : 2; return done();
         case 'rl-off': if (r) r.off = !r.off; return done();
         case 'rl-del': {

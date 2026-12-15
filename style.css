@@ -6326,3 +6326,43 @@ html body.lf-theme.lf-pal-flowers #chat .mes_text details:is([style*="background
     border-top-color: rgba(75, 38, 48, .16) !important; border-right-color: rgba(75, 38, 48, .16) !important; border-bottom-color: rgba(75, 38, 48, .16) !important;
 }
 html body.lf-theme.lf-pal-flowers #chat .mes_text details:is([style*="background:#0" i], [style*="background: #0" i], [style*="background:#1" i], [style*="background: #1" i]) > summary { filter: brightness(.55) saturate(1.3); }
+
+/* ═════════════ 1.7: 🧭 Инстинкты по настроению (instinct.js) ═════════════ */
+.lf-ist { display: grid; gap: 7px; margin: 0 0 8px; }
+.lf-ist-c { display: flex; align-items: stretch; border-radius: 14px; border: 1px solid var(--lf-line2); background: var(--lf-card); overflow: hidden; }
+.lf-ist-c.off .lf-ist-main { opacity: .45; }
+.lf-ist-main { flex: 1; min-width: 0; display: grid; gap: 4px; padding: 9px 12px 10px; border: 0; background: none; color: var(--lf-text); font: 13.5px/1.4 var(--lf-sans); text-align: left; cursor: pointer; }
+.lf-ist-main > b { font-size: 14.5px; font-weight: 600; }
+.lf-ist-main > b small { font-weight: 400; opacity: .7; }
+.lf-ist-main > span { color: var(--lf-text2); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.lf-ist-tog { flex: none; min-width: 52px; border: 0; border-left: 1px solid var(--lf-line); background: none; color: var(--lf-dim); font: 12px var(--lf-sans); cursor: pointer; }
+.lf-ist-bars { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 2px; font-style: normal; }
+.lf-ist-bars em { position: relative; display: block; height: 17px; border-radius: 9px; background: rgba(255, 255, 255, .06); border: 1px solid var(--lf-line); overflow: hidden; font-style: normal; }
+.lf-ist-bars em::before { content: ''; position: absolute; inset: 0 auto 0 0; width: var(--v); background: linear-gradient(90deg, rgba(var(--lf-wine2-rgb), .55), rgba(var(--lf-rose-rgb), .45)); }
+.lf-ist-bars em b { position: relative; display: block; padding: 0 8px; font: 500 10.5px/16px var(--lf-sans); color: var(--lf-text); }
+.lf-ist-warn { color: #e8c37a; font-size: 11.5px; }
+.lf-ist-last { padding: 7px 11px; border-radius: 12px; border: 1px dashed var(--lf-line2); color: var(--lf-text2); font-size: 12.5px; line-height: 1.45; }
+.lf-ist-last small { color: var(--lf-dim); }
+.lf-ist-moods .lf-chip small { opacity: .6; margin-left: 2px; }
+.lf-ist-moods .lf-chip.off { opacity: .45; text-decoration: line-through; }
+.lf-ist-mhead { display: flex; gap: 10px; align-items: flex-start; margin: 4px 0 10px; padding: 10px 12px; border-radius: 14px; background: rgba(255, 255, 255, .04); border: 1px solid var(--lf-line); }
+.lf-ist-mhead > .lf-i { flex: none; width: 18px; height: 18px; color: var(--lf-rose); margin-top: 1px; }
+.lf-ist-mhead > span { flex: 1; min-width: 0; font: 14px/1.35 var(--lf-serif); }
+.lf-ist-mhead small { display: block; color: var(--lf-dim); font: 12px/1.35 var(--lf-sans); margin-top: 2px; }
+.lf-ist-mhead b + small { display: inline; margin-left: 6px; }
+.lf-ist-fix { display: grid; gap: 4px; margin: 0 0 8px; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--lf-line2); background: var(--lf-card); font-size: 13px; }
+.lf-ist-fix small { color: #e8c37a; }
+.lf-ist-fix span { color: var(--lf-text2); }
+.lf-ico-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(38px, 1fr)); gap: 4px; max-height: 196px; overflow-y: auto; padding: 2px; }
+.lf-ico-grid button { display: grid; place-items: center; height: 38px; border-radius: 10px; border: 1px solid var(--lf-line); background: rgba(255, 255, 255, .03); color: var(--lf-text2); cursor: pointer; }
+.lf-ico-grid button .lf-i { width: 18px; height: 18px; }
+.lf-ico-grid button.on { border-color: rgba(var(--lf-rose-rgb), .7); background: rgba(var(--lf-rose-rgb), .16); color: var(--lf-rose2); }
+.lf-rules-filt { margin: 0 0 8px; }
+.lf-rules-filt .lf-chip small { opacity: .6; margin-left: 3px; }
+/* под постом: «Баки · игрив → задумчив» */
+#chat .lf-inst-ind { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0 2px; font-size: 12px; color: var(--t-dim, var(--lf-dim)); }
+#chat .lf-inst-ind span { display: inline-flex; align-items: center; gap: 5px; }
+#chat .lf-inst-ind .lf-i { width: 13px; height: 13px; opacity: .8; }
+#chat .lf-inst-ind b { font-weight: 600; color: var(--t-text2, var(--lf-text2)); }
+.lf-ist-row span > small { display: block; margin-top: 2px; line-height: 1.35; }
+.lf-ist-row span > b small { display: inline; margin-left: 4px; font-weight: 400; }

@@ -6,6 +6,7 @@
 import { icon, CANDLE, guessPlaceIcon, PLACE_ICON_NAMES, iconName } from './icons.js';
 import { initControl, applyTheme, openCC, refreshAvatars, PALETTE_NAMES, PALETTES, setPalette } from './control.js';
 import { initLook, lookClick, lookAfter, lookAva, avaStyle, chatPalette, tavernPaint } from './look.js';
+import { initInst, instPrompt, instTagPrompt, instTagTake, instTagStrip, paintInst, instClick, instChatOpen } from './instinct.js';
 import { bank, bankNow, bankState, moneyView, autopay, payBill, payLoan, addBill, delBill } from './money.js';
 import { chatImages, imageNear, imagesBetween, imagesWith, lightbox, playCut, periodOf, PERIODS, setSceneBg, Music, uploadTrack, resetImages } from './media.js';
 import { initSim, simCfg, simChronOpts, simAfterPost, simPrompt, simClick, simSetPetImg, renderLife, renderPet, petsRowHtml, renderRoom, roomButton, renderRumors, simSceneHtml, itemHistoryHtml, initChipFor , lifeKey as simLifeKey } from './sim.js';
@@ -185,7 +186,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '1.6.2';
+const VERSION = '1.7.0';
 const PROMPT_KEY = 'life_move';
 // 0.90 (SunnyMemories «якорь глубины», «Берём»): «Последние дни» — на одном месте промпта, сдвигается раз в N ответов.
 // Начало промпта до этого места не меняется — кэш Opus (claude.cachingAtDepth в config.yaml таверны) не слетает.
@@ -1099,6 +1100,8 @@ function updateMovePrompt(type, consume = false) {
     try { const np = settings().enabled && hasChat() ? noteOnce(type) : ''; if (np) modes = [modes, np].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] по замечанию', e); }
     try { const ap = settings().enabled && hasChat() ? arcOnce(type, consume) : ''; if (ap) modes = [modes, ap].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] ружьё', e); }
     try { const cp = settings().enabled && hasChat() ? castPrompt(type, consume) : ''; if (cp) modes = [modes, cp].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] каждый за себя', e); }
+    // 1.7: 🧭 инстинкты по настроению — кубик на настоящий ответ (consume), продолжение — тот же бросок
+    try { const ip = settings().enabled && hasChat() ? instPrompt(type, consume) : ''; if (ip) modes = [modes, ip].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] инстинкты', e); }
     try { const dp = settings().enabled && hasChat() ? duoPrompt(type, consume) : ''; if (dp) modes = [modes, dp].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] вдвоём', e); }
     try { const lp = settings().enabled && hasChat() ? rulesPrompt(type) : ''; if (lp) modes = [modes, lp].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] правила сцены', e); }
     try { const rp = settings().enabled && hasChat() ? replyPrompt(type) : ''; if (rp) modes = [modes, rp].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] не пропусти', e); }
@@ -1108,6 +1111,8 @@ function updateMovePrompt(type, consume = false) {
     try { const lk = settings().enabled && hasChat() ? luckPrompt(type, consume) : ''; if (lk) modes = [modes, lk].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] кубики', e); }
     // твои команды (пульты боя, спора, близости, перепалок) — тоже в самый конец, как нежнятинка
     try { const qp = settings().enabled && hasChat() ? cuePrompt(type) : ''; if (qp) modes = [modes, qp].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] команды', e); }
+    // 1.7: настроение ставит сама модель — служебная метка ⟦LF:…⟧ в конце ответа (Инстинкты → ⚙)
+    try { const tp = settings().enabled && hasChat() ? instTagPrompt(type) : ''; if (tp) modes = [modes, tp].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] метка настроения', e); }
     // 1.6: ✎ OOC — «📌 Всегда» и «✎ Сейчас» — последним блоком, ближе всего к ответу (её просьба 15.12)
     try { const op = settings().enabled && hasChat() ? oocPrompt(type) : ''; if (op) modes = [modes, op].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] OOC', e); }
     try { paintKnock(); } catch (e) { console.warn('[Life] стук', e); }
@@ -1138,6 +1143,8 @@ globalThis.life_intercept = async function (_chat, _size, _abort, type) {
     try { if (type !== 'quiet' && settings().enabled) wallsFilter(_chat, type); } catch (e) { console.warn('[Life] глухие стены', e); }
     // 0.87: метки оформления (<whisper>, <thought>, <memory>) — только для экрана; модели — обычный текст
     try { fmtStrip(_chat); } catch (e) { console.warn('[Life] оформление', e); }
+    // 1.7: метки настроения ⟦LF:…⟧ модели не уходят (если где-то осталась)
+    try { instTagStrip(_chat); } catch (e) { console.warn('[Life] метка настроения', e); }
 };
 
 async function removeMarker(id) {
@@ -5471,6 +5478,14 @@ jQuery(async () => {
             rewriteFor: (i, q, w, why) => rewriteFor(i, q, w, why), closeHub: () => closeHub(), openTracker: (id) => { openHub(); setTimeout(() => openTracker(id), 160); } },
             { hubMods, mindParts, addRecs, names: BRIDGE_NAMES, hudKeys: HUD_KEYS, tracker: (t) => addTracker(t), register: (m) => globalThis.LifeBridge.register(m) });
     } catch (e) { console.warn('[Life] 1.6', e); }
+    // 1.7: 🧭 Инстинкты по настроению (instinct.js — по мотивам Character Chemistry Manager и её гайда)
+    try {
+        initInst({ ...extApi });
+        painters.push((el, id) => paintInst(el, id));
+        hubMods.push({ pre: 'ist-', click: instClick, label: 'Инстинкты' }, { pre: 'ism-', click: instClick, label: 'Настроения' });
+        const { eventSource: es7, eventTypes: E7 } = ctx();
+        if (E7.CHAT_CHANGED) es7.on(E7.CHAT_CHANGED, () => setTimeout(() => { try { instChatOpen(); } catch { /* */ } }, 1500));
+    } catch (e) { console.warn('[Life] 1.7: инстинкты', e); }
     // 1.6: поиск, «?», уровни, «Что нового», лёгкое чтение (setui.js)
     try {
         initSetui({ ...extApi, aideAsk: (t, title) => aideAsk(t, title) });
@@ -5517,6 +5532,8 @@ jQuery(async () => {
         const i = Number(id);
         // 0.82: «&lt;details&gt;» от Opus — сразу, до редактора «Вкуса» и Летописца
         try { if (Number.isFinite(i)) tidyEnt(i); } catch (e) { console.warn('[Life] сущности', e); }
+        // 1.7: метка настроения ⟦LF:…⟧ — вырезать из поста (и применить, если настроение ставит модель)
+        try { if (Number.isFinite(i)) instTagTake(i).catch(() => null); } catch (e) { console.warn('[Life] метка настроения', e); }
         // оборванный пост (Gemini рвёт хвост) — дописать; Летописец — уже по целому посту
         // 0.88: брак (повтор по кругу, каша, отказ) не дописываем — его разберёт «Вкус»
         const mending = Number.isFinite(i) && i === lastAiIndex() && !junkOf(i) && mendWanted(i, type);
