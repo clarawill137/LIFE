@@ -3134,11 +3134,12 @@ b.k-therapy { background: #b3a3d8 !important; } b.k-training { background: #7fb4
 .mes .lf-taste-diff i { display: block; font-style: normal; font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; opacity: .6; }
 .mes .lf-taste-diff s { display: block; opacity: .6; }
 .mes .lf-taste-diff ins { display: block; text-decoration: none; color: #d8e6c9; }
-#lf-ooc { display: flex; flex-direction: column; gap: 4px; padding: 2px 8px 4px; font-size: 12.5px; }
-#lf-ooc .lf-ooc-pill { align-self: flex-start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid rgba(255, 255, 255, .14); background: rgba(0, 0, 0, .2); color: inherit; opacity: .6; border-radius: 999px; padding: 2px 10px; font: inherit; cursor: pointer; }
+#lf-ooc { display: block; box-sizing: border-box; width: 100%; max-width: 100%; min-width: 0; flex-shrink: 0; white-space: normal; padding: 2px 8px 4px; font-size: 12.5px; }
+#lf-ooc > * + * { margin-top: 4px; }
+#lf-ooc .lf-ooc-pill { display: inline-block; vertical-align: middle; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid rgba(255, 255, 255, .14); background: rgba(0, 0, 0, .2); color: inherit; opacity: .6; border-radius: 999px; padding: 2px 10px; font: inherit; cursor: pointer; }
 #lf-ooc.has .lf-ooc-pill { opacity: 1; border-color: rgba(233, 196, 138, .5); color: #ecd6a6; }
-#lf-ooc .lf-ooc-body { display: none; flex-direction: column; gap: 5px; }
-#lf-ooc.open .lf-ooc-body { display: flex; }
+#lf-ooc .lf-ooc-body { display: none; }
+#lf-ooc.open .lf-ooc-body { display: block; max-height: 46vh; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding-bottom: 2px; }
 #lf-ooc .lf-ooc-row { display: flex; gap: 5px; }
 #lf-ooc input { flex: 1; min-width: 0; background: rgba(0, 0, 0, .3); border: 1px solid rgba(255, 255, 255, .16); border-radius: 10px; color: inherit; padding: 5px 10px; font: inherit; }
 #lf-ooc .lf-ooc-row button, #lf-ooc .lf-ooc-quick button { border: 1px solid rgba(255, 255, 255, .14); background: transparent; color: inherit; border-radius: 999px; padding: 2px 9px; font: inherit; cursor: pointer; }
@@ -3146,17 +3147,18 @@ b.k-therapy { background: #b3a3d8 !important; } b.k-training { background: #7fb4
 #lf-ooc button { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 #lf-ooc .lf-ooc-quick { display: flex; flex-wrap: wrap; gap: 5px; }
 /* 1.6: два поля OOC — «📌 Всегда» и «✎ Сейчас», списком по строке */
-#lf-ooc.open { max-height: 62vh; overflow-y: auto; overscroll-behavior: contain; }
-#lf-ooc .lf-ooc-f { display: flex; flex-direction: column; gap: 3px; }
-#lf-ooc .lf-ooc-lab { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+/* 1.6.1: классы полей — свои (lf-oocf-*). Было «fixed»/«now», а JS-Slash-Runner тащит в Таверну Tailwind с глобальным
+   .fixed{position:fixed} — поле «Всегда» вылетало из потока и ложилось поверх «Сейчас» и чипов, шире экрана. */
+#lf-ooc .lf-ooc-f { display: block; position: static; margin: 0 0 8px; }
+#lf-ooc .lf-ooc-lab { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 6px; min-width: 0; margin-bottom: 3px; }
 #lf-ooc .lf-ooc-lab b { font-weight: 600; white-space: nowrap; }
-#lf-ooc .lf-ooc-f.fixed .lf-ooc-lab b { color: #ecd6a6; }
-#lf-ooc .lf-ooc-f.now .lf-ooc-lab b { color: #c9b3f0; }
-#lf-ooc .lf-ooc-lab small { flex: 1; min-width: 0; opacity: .6; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#lf-ooc .lf-ooc-f.lf-oocf-pin .lf-ooc-lab b { color: #ecd6a6; }
+#lf-ooc .lf-ooc-f.lf-oocf-now .lf-ooc-lab b { color: #c9b3f0; }
+#lf-ooc .lf-ooc-lab small { flex: 1 1 150px; min-width: 0; opacity: .6; font-size: 11px; white-space: normal; line-height: 1.3; }
 #lf-ooc .lf-ooc-lab button { border: 0; background: transparent; color: inherit; opacity: .55; padding: 0 4px; font: inherit; cursor: pointer; }
-#lf-ooc textarea { width: 100%; box-sizing: border-box; min-height: 64px; resize: vertical; background: rgba(0, 0, 0, .3); border: 1px solid rgba(255, 255, 255, .16); border-radius: 10px; color: inherit; padding: 7px 10px; font: inherit; font-size: 16px; line-height: 1.45; }
-#lf-ooc .lf-ooc-f.fixed textarea { border-color: rgba(233, 196, 138, .32); }
-#lf-ooc .lf-ooc-f.now textarea { border-color: rgba(201, 179, 240, .3); }
+#lf-ooc textarea { display: block; width: 100%; max-width: 100%; box-sizing: border-box; white-space: pre-wrap; overflow-wrap: anywhere; min-height: 64px; resize: vertical; background: rgba(0, 0, 0, .3); border: 1px solid rgba(255, 255, 255, .16); border-radius: 10px; color: inherit; padding: 7px 10px; font: inherit; font-size: 16px; line-height: 1.45; }
+#lf-ooc .lf-ooc-f.lf-oocf-pin textarea { border-color: rgba(233, 196, 138, .32); }
+#lf-ooc .lf-ooc-f.lf-oocf-now textarea { border-color: rgba(201, 179, 240, .3); }
 #lf-ooc textarea:focus { outline: none; border-color: rgba(233, 196, 138, .65); background: rgba(0, 0, 0, .38); }
 #lf-ooc textarea::placeholder { opacity: .45; }
 .lf-taste-page { display: grid; gap: 8px; }
@@ -6144,3 +6146,23 @@ body.lf-nofx #lf-app, body.lf-nofx #lf-app *, body.lf-nofx .lf-own, body.lf-nofx
 body.lf-nofx #lf-app *, body.lf-nofx .lf-own * { animation-duration: 0s !important; transition-duration: 0s !important; }
 body.lf-nofx #lf-wx { display: none !important; }
 body.lf-nofx #lf-app { background: var(--lf-bg) !important; }
+
+/* ═════════════ 1.6.1: светлая тема (Бумага и своя светлая) — строки Life в самой Таверне тоже светлые ═════════════
+   Полоса закладок («к исходнику») и строка OOC/🎥 у поля ввода жили на переменных хаба (--lf-*), а хаб у светлых
+   тёмный, — на светлой Таверне торчали тёмной полосой и бледными пилюлями. Плашки пресета GC (Заметки автора,
+   матрица, беременность…) красит сам пресет своими тёмными цветами — их Life не перекрашивает. */
+body.lf-theme.lf-pal-paper #lf-marks {
+    --lf-text: var(--t-text); --lf-text2: var(--t-text2); --lf-dim: var(--t-dim); --lf-rose2: var(--t-accent);
+    background: var(--t-bar); border-bottom-color: var(--t-line);
+}
+body.lf-theme.lf-pal-paper #lf-marks button:active { background: rgba(0, 0, 0, .06); }
+body.lf-theme.lf-pal-paper #lf-ooc .lf-ooc-pill, body.lf-theme.lf-pal-paper #lf-cam-pill { border-color: var(--t-line2); background: var(--t-field); color: var(--t-text2); opacity: .9; }
+body.lf-theme.lf-pal-paper #lf-ooc.has .lf-ooc-pill { opacity: 1; color: var(--t-accent); border-color: color-mix(in srgb, var(--t-accent) 45%, transparent); }
+body.lf-theme.lf-pal-paper #lf-cam-pill.on { opacity: 1; color: #2c6a78; border-color: rgba(44, 106, 120, .45); }
+body.lf-theme.lf-pal-paper #lf-ooc textarea { background: var(--t-field); border-color: var(--t-line2); color: var(--t-text); }
+body.lf-theme.lf-pal-paper #lf-ooc textarea:focus { background: var(--t-input); border-color: color-mix(in srgb, var(--t-accent) 60%, transparent); }
+body.lf-theme.lf-pal-paper #lf-ooc .lf-ooc-f.lf-oocf-pin .lf-ooc-lab b { color: var(--t-accent); }
+body.lf-theme.lf-pal-paper #lf-ooc .lf-ooc-f.lf-oocf-now .lf-ooc-lab b { color: #6a4fa3; }
+body.lf-theme.lf-pal-paper #lf-ooc .lf-ooc-quick button, body.lf-theme.lf-pal-paper #lf-cam-body button { border-color: var(--t-line2); color: var(--t-text2); }
+body.lf-theme.lf-pal-paper #lf-ooc .lf-ooc-quick button.on { border-color: color-mix(in srgb, var(--t-accent) 60%, transparent); background: color-mix(in srgb, var(--t-accent) 12%, transparent); color: var(--t-accent); }
+body.lf-theme.lf-pal-paper #lf-cam-body button.on { border-color: rgba(44, 106, 120, .5); background: rgba(44, 106, 120, .1); color: #2c6a78; }

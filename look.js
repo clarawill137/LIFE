@@ -30,7 +30,10 @@ function cfg() {
 
 // ───────────── темы ─────────────
 
-// [id, название, [фон, текст, приглушённый, акцент, второй акцент], светлая]
+// [id, название, [фон, текст, приглушённый, акцент, второй акцент]] — только тёмные: красят и Таверну, и хаб.
+// 1.6.1: светлые (Сепия, Мята, Снег, Пудра, Сороковые) убраны — плашки пресета GC (заметки автора, матрица, беременность…)
+// пресет красит своими тёмными цветами, светлая Таверна шла пятнами (её скрин 15.12). Светлая есть «Бумага»; своя светлая — в редакторе, с поправками «Бумаги».
+const GONE = ['sepia', 'mint', 'snow', 'blush', 'forties'];
 export const GEN = [
     ['emerald', 'Изумруд', ['#0f1a17', '#e3efe9', '#7f978e', '#6fd1a4', '#245c48']],
     ['amber', 'Янтарь', ['#1a140c', '#f2e6d3', '#9a8a72', '#f0b45a', '#7a4e16']],
@@ -46,11 +49,6 @@ export const GEN = [
     ['violet', 'Фиалка', ['#160f1e', '#efe7f6', '#9c8fac', '#b98cf0', '#5a2f8c']],
     ['hydra', 'Гидра', ['#140d0d', '#efe3e1', '#9a8582', '#e04a3a', '#5a1410']],
     ['shield', 'Щ.И.Т.', ['#0e121a', '#e2e8f2', '#848fa3', '#7aa3d8', '#2c3e62']],
-    ['sepia', 'Сепия', ['#efe4cf', '#3a2f22', '#8a7a62', '#8b5a2b', '#5e3b1a'], true],
-    ['mint', 'Мята', ['#eef6f1', '#22302a', '#6f857b', '#2f8f6a', '#1d5c44'], true],
-    ['snow', 'Снег', ['#f4f6fa', '#1f2430', '#7b8496', '#4a6fd6', '#2a3f86'], true],
-    ['blush', 'Пудра', ['#f8eef0', '#3a2a2e', '#94808a', '#c25b78', '#7f2f48'], true],
-    ['forties', 'Сороковые', ['#e9e1d0', '#2b2620', '#7d7465', '#7a2b2b', '#3e3a33'], true],
 ];
 
 const hex = (h) => { const m = String(h || '').trim().match(/^#?([0-9a-f]{6})$/i); const v = m ? m[1] : '808080'; return [0, 2, 4].map(i => parseInt(v.slice(i, i + 2), 16)); };
@@ -86,10 +84,15 @@ const block = (sel, v) => `${sel} {\n${Object.entries(v).map(([k, x]) => `    ${
 
 let registered = false;
 function registerPalettes() {
+    try { const cc = A.settings().cc; if (cc && GONE.includes(cc.palette)) { cc.palette = 'graphite'; A.saveSettings(); } } catch { /* */ }
     const all = [...GEN, ...cfg().custom.map(x => [x.id, x.name, x.sw, !!x.light]), ['tavern', 'Как у Таверны', ['#2b2b2f', '#dcdcdc', '#8e8e93', '#a8a8b8', '#55555f']]];
-    for (const [id, name, sw] of all) {
-        if (!PALETTE_NAMES[id]) { PALETTES.push([id, name, sw]); PALETTE_NAMES[id] = name; }
-        else PALETTE_NAMES[id] = name;
+    // 1.6.1: и признак «светлая» ([3]) — по нему applyTheme даёт своей светлой поправки «Бумаги»; правка своей темы
+    // (цвета, светлая) — сразу в список, а не только после перезагрузки
+    for (const [id, name, sw, light] of all) {
+        const at = PALETTES.findIndex(p => p[0] === id);
+        if (at < 0) PALETTES.push([id, name, sw, !!light]);
+        else PALETTES[at] = [id, name, sw, !!light];
+        PALETTE_NAMES[id] = name;
     }
     // убрать удалённые свои
     for (let k = PALETTES.length - 1; k >= 0; k--) { const id = PALETTES[k][0]; if (id.startsWith('c_') && !cfg().custom.some(x => x.id === id)) { PALETTES.splice(k, 1); delete PALETTE_NAMES[id]; } }
@@ -111,16 +114,19 @@ function paintCss() {
     if (!el) { el = document.createElement('style'); el.id = 'lf-look-gen'; document.head.append(el); }
     const c = cfg();
     const css = [
-        ...GEN.map(([id, , sw, light]) => block(`body.lf-theme.lf-pal-${id}`, themeVars(sw, !!light))),
-        ...c.custom.map(x => block(`body.lf-theme.lf-pal-${x.id}`, themeVars(x.sw, !!x.light))),
+        ...GEN.map(([id, , sw, light]) => block(`html body.lf-theme.lf-pal-${id}`, themeVars(sw, !!light))),
+        ...c.custom.map(x => block(`html body.lf-theme.lf-pal-${x.id}`, themeVars(x.sw, !!x.light))),
         block('body.lf-pal-tavern', tavernVars()),
     ];
     if (c.accent) {
         const a = hex(c.accent);
-        css.push(block('body.lf-theme.lf-acc', { '--t-accent': c.accent, '--t-quote': hx(mix(a, [240, 240, 240], 0.15)), '--t-name-user': hx(mix(a, [240, 240, 240], 0.3)), '--lf-rose': c.accent, '--lf-rose2': hx(mix(a, [255, 255, 255], 0.45)), '--lf-rose-rgb': rgb(a), '--lf-rose2-rgb': rgb(mix(a, [255, 255, 255], 0.45)) }));
+        css.push(block('html body.lf-theme.lf-acc', { '--t-accent': c.accent, '--t-quote': hx(mix(a, [240, 240, 240], 0.15)), '--t-name-user': hx(mix(a, [240, 240, 240], 0.3)), '--lf-rose': c.accent, '--lf-rose2': hx(mix(a, [255, 255, 255], 0.45)), '--lf-rose-rgb': rgb(a), '--lf-rose2-rgb': rgb(mix(a, [255, 255, 255], 0.45)) }));
     }
     el.textContent = css.join('\n');
 }
+/** «Как у Таверны»: перечитать её цвета (её тема и Moonlit только что включились обратно). */
+export function tavernPaint() { if (A && registered) paintCss(); }
+
 /** Тема этого чата (если задана) — control.js спрашивает перед тем, как красить. */
 export function chatPalette() {
     try { const p = A?.hasChat?.() ? A.chatMeta().look?.palette : ''; return p && PALETTE_NAMES[p] ? p : ''; } catch { return ''; }
@@ -138,9 +144,9 @@ function autoFx() {
     if (cfg().fx !== 'auto') return;
     try {
         if ((navigator.hardwareConcurrency || 8) <= 2) { slow = true; applyLook(); return; }
-        let n = 0, t0 = 0, worst = 0, last = 0;
-        const tick = (t) => { if (!t0) t0 = t; if (last) worst = Math.max(worst, t - last); last = t; if (++n < 90) requestAnimationFrame(tick); else { const avg = (t - t0) / n; slow = avg > 26 || worst > 120; if (slow) applyLook(); } };
-        setTimeout(() => requestAnimationFrame(tick), 6000);
+        let n = 0, t0 = 0;
+        const tick = (t) => { if (!t0) t0 = t; if (++n < 120) requestAnimationFrame(tick); else { slow = (t - t0) / n > 40; if (slow) applyLook(); } };
+        setTimeout(() => { if (!document.hidden) requestAnimationFrame(tick); }, 15000);
     } catch { /* */ }
 }
 export const fxOff = () => { const c = cfg(); return c.fx === 'on' || (c.fx === 'auto' && slow); };
@@ -243,7 +249,7 @@ export function lookSheet() {
         ${A.hasChat?.() ? `<div class="lf-field"><label>Тема только для этого чата</label><select data-in="lk-chatpal"><option value="">— как везде —</option>${PALETTES.map(([id, name]) => `<option value="${esc(id)}"${cm.palette === id ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select><button class="lf-btn small" data-act="lo-chatpal">OK</button></div>` : ''}
         ${A.sec('Своя тема')}
         <div class="lf-lk-ed">${['фон', 'текст', 'приглушённый', 'акцент', 'второй акцент'].map((l, k) => `<label><input type="color" data-in="lk-c${k}" value="${['#1a1418', '#ece2de', '#938480', '#e07a8f', '#6d2a3a'][k]}"><small>${l}</small></label>`).join('')}</div>
-        <div class="lf-inline"><input type="text" data-in="lk-name" placeholder="название"><label class="lf-switch small"><input type="checkbox" data-in="lk-light"><span></span>светлая</label><button class="lf-btn small" data-act="lo-save">${A.icon('check')}</button></div>
+        <div class="lf-inline"><input type="text" data-in="lk-name" placeholder="название"><label class="lf-switch small" title="плашки пресета останутся тёмными — может пестрить"><input type="checkbox" data-in="lk-light"><span></span>светлая</label><button class="lf-btn small" data-act="lo-save">${A.icon('check')}</button></div>
         ${c.custom.length ? `<div class="lf-lk-own">${c.custom.map(x => `<div class="lf-lk-own-r">${swatch(x.sw)}<b>${esc(x.name)}</b><button class="lf-link" data-act="lo-export" data-id="${esc(x.id)}">⬇ файл</button><button class="lf-link" data-act="lo-del" data-id="${esc(x.id)}">✕</button></div>`).join('')}</div>` : ''}
         <label class="lf-btn ghost small">⬆ Загрузить тему файлом<input type="file" accept=".json,application/json" data-lk-file hidden></label>
         ${A.sec('Иконки')}<div class="lf-chips">${ICONS.map(([k, l]) => `<button class="lf-chip${c.ico === k ? ' on' : ''}" data-act="lo-ico" data-v="${k}">${A.icon('heart')} ${l}</button>`).join('')}</div>

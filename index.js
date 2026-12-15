@@ -5,7 +5,7 @@
 
 import { icon, CANDLE, guessPlaceIcon, PLACE_ICON_NAMES, iconName } from './icons.js';
 import { initControl, applyTheme, openCC, refreshAvatars, PALETTE_NAMES, PALETTES, setPalette } from './control.js';
-import { initLook, lookClick, lookAfter, lookAva, avaStyle, chatPalette } from './look.js';
+import { initLook, lookClick, lookAfter, lookAva, avaStyle, chatPalette, tavernPaint } from './look.js';
 import { bank, bankNow, bankState, moneyView, autopay, payBill, payLoan, addBill, delBill } from './money.js';
 import { chatImages, imageNear, imagesBetween, imagesWith, lightbox, playCut, periodOf, PERIODS, setSceneBg, Music, uploadTrack, resetImages } from './media.js';
 import { initSim, simCfg, simChronOpts, simAfterPost, simPrompt, simClick, simSetPetImg, renderLife, renderPet, petsRowHtml, renderRoom, roomButton, renderRumors, simSceneHtml, itemHistoryHtml, initChipFor , lifeKey as simLifeKey } from './sim.js';
@@ -185,7 +185,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '1.6.0';
+const VERSION = '1.6.1';
 const PROMPT_KEY = 'life_move';
 // 0.90 (SunnyMemories «якорь глубины», «Берём»): «Последние дни» — на одном месте промпта, сдвигается раз в N ответов.
 // Начало промпта до этого места не меняется — кэш Opus (claude.cachingAtDepth в config.yaml таверны) не слетает.
@@ -4665,6 +4665,7 @@ function lastAiIndex() {
 
 const controlApi = {
     chatPalette: () => { try { return chatPalette(); } catch { return ''; } },
+    tavernPaint: () => { try { tavernPaint(); } catch { /* */ } },
     settings, saveSettings, esc, toast, worldState, chapters, focusChapter, chapterCover,
     weekday, weatherWord, placeName, locTop, openHub, directorSheet, newChapterSheet, version: VERSION,
     balance: () => { const v = moneyView(); return v ? v.balanceText : ''; },

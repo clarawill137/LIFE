@@ -531,9 +531,9 @@ export function paintOocBar(typing = false) {
         bar.id = 'lf-ooc';
         bar.innerHTML = `<button type="button" class="lf-ooc-pill" data-oc="open" title="OOC: что держать всегда и что сейчас — модели в самый конец"></button>
         <div class="lf-ooc-body">
-            <div class="lf-ooc-f fixed"><div class="lf-ooc-lab"><b>📌 Всегда</b><small>стабильное, держится, пока не сотрёшь · по строке на пункт</small><button type="button" data-oc="x" data-part="fixed" title="стереть «Всегда»">✕</button></div>
+            <div class="lf-ooc-f lf-oocf-pin"><div class="lf-ooc-lab"><b>📌 Всегда</b><small>стабильное, держится, пока не сотрёшь · по строке на пункт</small><button type="button" data-oc="x" data-part="fixed" title="стереть «Всегда»">✕</button></div>
                 <textarea id="lf-ooc-fixed" rows="3" placeholder="не пиши за Хеди&#10;живой разговорный язык&#10;без резких скачков времени" autocomplete="off" spellcheck="true"></textarea></div>
-            <div class="lf-ooc-f now"><div class="lf-ooc-lab"><b>✎ Сейчас</b><small>по ходу ролки — меняешь, когда сцена другая</small><button type="button" data-oc="x" data-part="now" title="стереть «Сейчас»">✕</button></div>
+            <div class="lf-ooc-f lf-oocf-now"><div class="lf-ooc-lab"><b>✎ Сейчас</b><small>по ходу ролки — меняешь, когда сцена другая</small><button type="button" data-oc="x" data-part="now" title="стереть «Сейчас»">✕</button></div>
                 <textarea id="lf-ooc-now" rows="3" placeholder="медленнее&#10;пусть он ревнует, но молчит&#10;больше шуток" autocomplete="off" spellcheck="true"></textarea></div>
             <div class="lf-ooc-quick">${OOC_QUICK.map(q => `<button type="button" data-oc="q" data-v="${esc(q)}">${esc(q)}</button>`).join('')}</div>
         </div>`;

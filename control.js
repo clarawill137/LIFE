@@ -146,16 +146,19 @@ export function applyTheme() {
     const c = cc();
     const b = document.body;
     const on = s.enabled !== false;
-    // 1.6: тема этого чата (look.js) главнее общей; «Как у Таверны» — Таверну не перекрашиваю, только хаб
+    // 1.6: тема этого чата (look.js) главнее общей; «Как у Таверны» — Таверну не трогаю вовсе (её тема, Moonlit и свой
+    // CSS остаются как есть), Life берёт её цвета только для хаба
     const pal = (on && c.theme && (api.chatPalette?.() || c.palette)) || c.palette;
     const tav = on && c.theme && pal === 'tavern';
-    b.classList.toggle('lf-theme', on && c.theme && !tav);
+    const th = on && c.theme && !tav;   // тема Life красит всю Таверну
+    b.classList.toggle('lf-theme', th);
     b.classList.toggle('lf-pal-tavern', tav);
-    b.classList.toggle('lf-bg-dim', on && c.theme && c.bg === 'dim');
-    b.classList.toggle('lf-bg-flat', on && c.theme && c.bg === 'flat');
+    b.classList.toggle('lf-bg-dim', th && c.bg === 'dim');
+    b.classList.toggle('lf-bg-flat', th && c.bg === 'flat');
     b.classList.toggle('lf-read', on && c.read);
-    const th = on && c.theme;
-    for (const [k] of PALETTES) if (k !== 'tavern') b.classList.toggle(`lf-pal-${k}`, th && !tav && pal === k);
+    for (const [k] of PALETTES) if (k !== 'tavern') b.classList.toggle(`lf-pal-${k}`, th && pal === k);
+    // 1.6.1: своя светлая тема — с поправками «Бумаги» (светлый фон, погода, пуши, поля окон)
+    if (th && pal !== 'paper' && PALETTES.find(p => p[0] === pal)?.[3] === true) b.classList.add('lf-pal-paper');
     b.classList.toggle('lf-ava-wide', th && (c.ava === 'wide' || c.ava === 'cine'));   // «кино» — тот же баннер, только выше и с шапкой по центру
     b.classList.toggle('lf-ava-cine', th && c.ava === 'cine');
     b.classList.toggle('lf-ava-big', th && c.ava === 'big');
@@ -176,14 +179,16 @@ export function applyTheme() {
         document.head.append(st);
     }
     // Moonlit со своими !important перебивает всё подряд — пока включена тема Life, его стили выключены
-    const kill = on && c.theme && c.killMoonlit;
+    const kill = th && c.killMoonlit;
     document.querySelectorAll('link[rel="stylesheet"], style').forEach(el => {
         const href = el.getAttribute?.('href') || '';
         if (/MoonlitEchoesTheme\/.+\.css/i.test(href) || KILL_IDS.test(el.id || '')) el.disabled = kill;
     });
     // свой CSS темы ST (поле Custom CSS) часто красит то же самое — пока стоит тема Life, он выключен
     const cs = document.getElementById('custom-style');
-    if (cs) cs.disabled = on && c.theme && c.killCustom;
+    if (cs) cs.disabled = th && c.killCustom;
+    // «Как у Таверны»: её тема только что вернулась — хабу её цвета заново
+    if (tav) { try { api.tavernPaint?.(); } catch { /* */ } }
     syncEdge();
     watchChatBottom();
     requestAnimationFrame(() => requestAnimationFrame(fixChatBottom));
