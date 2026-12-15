@@ -193,6 +193,7 @@ export function applyTheme() {
     if (cs) cs.disabled = th && c.killCustom;
     // «Как у Таверны»: её тема только что вернулась — хабу её цвета заново
     if (tav) { try { api.tavernPaint?.(); } catch { /* */ } }
+    try { paintTavernRow(); } catch (e) { console.warn('[Life] темы под списком Таверны', e); }
     syncEdge();
     watchChatBottom();
     requestAnimationFrame(() => requestAnimationFrame(fixChatBottom));
@@ -643,8 +644,10 @@ async function onCCClick(ev) {
             if (a) { const on = !agentOn(a); el.classList.toggle('on', on); await setAgent(a, on); setTimeout(renderCC, 400); break; }
             if (k === 'cc.theme') {
                 // по кругу все темы из PALETTES → выкл → Графит (выбрать сразу нужную — плитками ниже)
-                if (!c.theme) { c.theme = true; c.palette = 'graphite'; }
-                else { const i = PALETTES.findIndex(p => p[0] === c.palette); if (i >= PALETTES.length - 1) c.theme = false; else c.palette = PALETTES[i + 1][0]; }
+                if (!c.theme) pickPalette('graphite');
+                else { const i = PALETTES.findIndex(p => p[0] === c.palette); pickPalette(i >= PALETTES.length - 1 ? 'off' : PALETTES[i + 1][0]); }
+                renderCC();
+                break;
             }
             else if (k === 'cc.detail') api.detail?.(!api.detail?.());
             else if (k === 'cc.wx') api.cycleWx?.();
@@ -662,11 +665,7 @@ async function onCCClick(ev) {
             break;
         }
         case 'pal': {
-            const v = el.dataset.v;
-            if (v === 'off') c.theme = false;
-            else if (PALETTE_NAMES[v]) { c.theme = true; c.palette = v; }
-            api.saveSettings();
-            applyTheme();
+            pickPalette(el.dataset.v);
             renderCC();
             break;
         }
@@ -919,13 +918,128 @@ async function daysSheet() {
 
 // ───────────── старт ─────────────
 
-/** 1.6: выбрать тему (окно «Оформление»). */
-export function setPalette(v) {
+/** 1.7.1: выбрать тему Life — плитки Пульта, «Оформление», хаб, строка под темами Таверны, /life theme.
+ *  Своя тема чата (Оформление → «Тема только для этого чата») главнее общей, и тап по плитке в таком чате ничего не
+ *  менял. Плитка — для всех чатов: своя тема этого чата снимается. Вернёт { ok, was } (was — снятая тема чата). */
+export function pickPalette(v, { quiet = false } = {}) {
     const c = cc();
     if (v === 'off') c.theme = false;
     else if (PALETTE_NAMES[v]) { c.theme = true; c.palette = v; }
+    else return { ok: false, was: '' };
+    let was = '';
+    if (v !== 'off') {
+        const own = api.chatPalette?.() || '';
+        if (own && own !== v) { was = own; try { api.clearChatPalette?.(); } catch { /* */ } }
+    }
     api.saveSettings();
     applyTheme();
+    if (was && !quiet) api.toast?.('info', `В этом чате стояла своя тема «${esc(PALETTE_NAMES[was] || was)}» — снял, теперь как во всех`, '🎨 Тема', { timeOut: 4500 });
+    return { ok: true, was };
+}
+
+/** 1.6: выбрать тему (окно «Оформление»). */
+export function setPalette(v) { return pickPalette(v).ok; }
+
+// ───────────── тема Таверны и тема Life ─────────────
+// 1.7.1, её скрин 15.12 «тема не ставится, вообще нихуя не меняется»: в списке тем самой Таверны выбрала «Cappuccino» —
+// это встроенная тема ST, имя случайно то же. Пока стоит тема Life, она перекрашивает всю Таверну, и выбор в том списке
+// не виден вовсе. Теперь выбор там не пропадает: тема Life с тем же именем — включается она, любая другая — Life уступает
+// («Как у Таверны»). Под списком — строка с темами Life.
+const normName = (s) => String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/(?:\s+v?\d+)+$/, '');
+// темы Таверны, которые и есть темы Life: «Cappuccino» — встроенная ST, имя как у Капучино; «🌸 цветочки» (Silly Things) —
+// по ней сделаны Цветочки. Остальные — только точным русским названием темы Life (свои темы ST «Forest», «Neon» не наши)
+const SAME = { cappuccino: ['cappuccino', 'капучино'], flowers: ['цветочки', 'flowers'] };
+export function lifePaletteFor(name) {
+    const n = normName(name);
+    if (!n) return '';
+    for (const [id, title] of PALETTES) {
+        if (id === 'tavern') continue;
+        if ((SAME[id] || []).includes(n) || normName(title) === n) return id;
+    }
+    return '';
+}
+
+const tavernThemeName = () => String(document.getElementById('themes')?.value || ctx().powerUserSettings?.theme || '');
+
+function onTavernTheme() {
+    const s = api.settings(), c = cc();
+    const name = tavernThemeName();
+    // тема Life выключена — тема Таверны и так видна
+    if (s.enabled === false || !c.theme) { paintTavernRow(true); return; }
+    const now = api.chatPalette?.() || c.palette;
+    const mine = lifePaletteFor(name);
+    if (mine) {
+        if (mine === now) return;
+        if (pickPalette(mine, { quiet: true }).ok) api.toast?.('success', `«${esc(name)}» — это тема Life «${esc(PALETTE_NAMES[mine])}», включил её`, '🎨 Тема', { timeOut: 5000 });
+        return;
+    }
+    if (now === 'tavern') return;
+    if (pickPalette('tavern', { quiet: true }).ok) {
+        api.toast?.('info', `Тема Таверны «${esc(name)}» — Life больше не перекрашивает Таверну («Как у Таверны»). Вернуть тему Life — плитками под этим списком`, '🎨 Тема', { timeOut: 7000 });
+    }
+}
+
+function hookTavernThemes() {
+    if (hookTavernThemes.done) return;
+    hookTavernThemes.done = true;
+    const h = () => { try { onTavernTheme(); } catch (e) { console.warn('[Life] тема Таверны', e); } };
+    // её обработчик висит прямо на #themes и красит первым; наш — делегатом на документе, после него
+    const $ = globalThis.jQuery;
+    if (typeof $ === 'function' && typeof $.fn?.on === 'function') $(document).on('change.lfStt', '#themes', h);
+    else document.addEventListener('change', (e) => { if (e.target?.id === 'themes') h(); });
+}
+
+const SAFE_HEX = (v) => (/^#[0-9a-f]{3,8}$/i.test(String(v || '')) ? v : '#808080');
+let rowKey = '';
+/** Строка тем Life под списком тем Таверны (Настройки Таверны → UI Theme). */
+function paintTavernRow(force = false) {
+    const sel = document.getElementById('themes');
+    if (!sel) return;
+    let row = document.getElementById('lf-stt');
+    if (!row) {
+        row = document.createElement('div');
+        row.id = 'lf-stt';
+        (sel.closest('.flex-container') || sel).after(row);
+        row.addEventListener('click', (e) => {
+            const b = e.target.closest?.('[data-lf-stt]');
+            if (!b) return;
+            e.preventDefault();
+            e.stopPropagation();
+            pickPalette(b.dataset.lfStt);
+        });
+        force = true;
+    }
+    const s = api.settings(), c = cc();
+    const on = s.enabled !== false && c.theme;
+    const now = on ? (api.chatPalette?.() || c.palette) : 'off';
+    const key = `${now}|${PALETTES.map(p => p[0]).join(',')}`;
+    if (!force && key === rowKey) return;
+    rowKey = key;
+    const head = !on ? 'Тема Life выключена — видна тема из списка выше.'
+        : now === 'tavern' ? 'Life не перекрашивает Таверну — видна тема из списка выше.'
+            : `Таверну красит тема Life «${esc(PALETTE_NAMES[now] || now)}», темы из списка выше под ней не видны. Выберешь там — Life уступит.`;
+    const tiles = [...PALETTES, ['off', 'Без темы', ['#3a3a3c', '#d8d8d8', '#8e8e93', '#b0b0b5', '#636366']]];
+    row.innerHTML = `<div class="lf-stt-h">🎨 ${head}</div><div class="lf-stt-row">${tiles.map(([k, t, sw]) => `<button type="button" class="lf-stt-p${k === now ? ' on' : ''}" data-lf-stt="${esc(k)}"><i style="background:linear-gradient(135deg, ${SAFE_HEX(sw?.[0])} 0 50%, ${SAFE_HEX(sw?.[3])} 50% 100%)"></i>${esc(t)}</button>`).join('')}</div>`;
+    const act = row.querySelector('.lf-stt-p.on'), strip = row.querySelector('.lf-stt-row');
+    if (act && strip) strip.scrollLeft = Math.max(0, act.offsetLeft - strip.offsetLeft - 12);
+}
+
+/** 1.7.1, один раз: в списке тем Таверны у неё уже выбрана «Cappuccino» (думала, это Капучино Life) — включить Капучино Life. */
+function migrate171() {
+    const c = cc();
+    if (c.v171) return;
+    const name = tavernThemeName();
+    if (!name) return;   // Таверна ещё не дала свою тему — следующий заход
+    c.v171 = 1;
+    const s = api.settings();
+    const mine = lifePaletteFor(name);
+    const now = api.chatPalette?.() || c.palette;
+    if (s.enabled !== false && c.theme && mine && now !== mine && now !== 'tavern') {
+        pickPalette(mine, { quiet: true });
+        api.toast?.('success', `Включил тему Life «${esc(PALETTE_NAMES[mine])}»: в списке тем Таверны у тебя выбрана «${esc(name)}» — это она`, '🎨 Тема', { timeOut: 7000 });
+        return;
+    }
+    api.saveSettings();
 }
 
 export function initControl(a) {
@@ -935,6 +1049,8 @@ export function initControl(a) {
     const again = () => applyTheme();
     setTimeout(again, 1500);
     setTimeout(again, 5000);
+    try { hookTavernThemes(); } catch (e) { console.warn('[Life] список тем Таверны', e); }
+    setTimeout(() => { try { migrate171(); } catch (e) { console.warn('[Life] 1.7.1: тема', e); } }, 1600);
     const { eventSource, eventTypes: E } = ctx();
     if (E.APP_READY) eventSource.on(E.APP_READY, again);
     if (E.SETTINGS_LOADED) eventSource.on(E.SETTINGS_LOADED, again);

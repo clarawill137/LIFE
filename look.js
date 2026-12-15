@@ -131,6 +131,14 @@ export function tavernPaint() { if (A && registered) paintCss(); }
 export function chatPalette() {
     try { const p = A?.hasChat?.() ? A.chatMeta().look?.palette : ''; return p && PALETTE_NAMES[p] ? p : ''; } catch { return ''; }
 }
+/** 1.7.1: снять тему этого чата — плитка темы теперь для всех чатов (control.js pickPalette). */
+export function clearChatPalette() {
+    if (!A?.hasChat?.()) return;
+    const cm = A.chatMeta();
+    if (!cm.look?.palette) return;
+    cm.look = { ...cm.look, palette: '' };
+    A.saveMeta();
+}
 
 // ───────────── вид: иконки, декор, эффекты, виды ─────────────
 

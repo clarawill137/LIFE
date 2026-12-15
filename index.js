@@ -4,8 +4,8 @@
 // Life режет общий чат на главы-комнаты только на экране, рисует карты районов и даёт кнопки.
 
 import { icon, CANDLE, guessPlaceIcon, PLACE_ICON_NAMES, iconName } from './icons.js';
-import { initControl, applyTheme, openCC, refreshAvatars, PALETTE_NAMES, PALETTES, setPalette } from './control.js';
-import { initLook, lookClick, lookAfter, lookAva, avaStyle, chatPalette, tavernPaint } from './look.js';
+import { initControl, applyTheme, openCC, refreshAvatars, PALETTE_NAMES, PALETTES, setPalette, pickPalette } from './control.js';
+import { initLook, lookClick, lookAfter, lookAva, avaStyle, chatPalette, clearChatPalette, tavernPaint } from './look.js';
 import { initInst, instPrompt, instTagPrompt, instTagTake, instTagStrip, paintInst, instClick, instChatOpen } from './instinct.js';
 import { bank, bankNow, bankState, moneyView, autopay, payBill, payLoan, addBill, delBill } from './money.js';
 import { chatImages, imageNear, imagesBetween, imagesWith, lightbox, playCut, periodOf, PERIODS, setSceneBg, Music, uploadTrack, resetImages } from './media.js';
@@ -186,7 +186,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '1.7.0';
+const VERSION = '1.7.1';
 const PROMPT_KEY = 'life_move';
 // 0.90 (SunnyMemories «якорь глубины», «Берём»): «Последние дни» — на одном месте промпта, сдвигается раз в N ответов.
 // Начало промпта до этого места не меняется — кэш Opus (claude.cachingAtDepth в config.yaml таверны) не слетает.
@@ -4584,8 +4584,8 @@ function registerSlash() {
                     // имя темы — по-английски (aubergine) или по-русски (баклажан); список — PALETTES в control.js
                     const word = v.split(/\s+/)[1];
                     const arg = Object.keys(PALETTE_NAMES).find(k => PALETTE_NAMES[k].toLowerCase() === word) || word;
-                    if (PALETTE_NAMES[arg]) { c.theme = true; c.palette = arg; } else if (arg === 'off') c.theme = false; else c.theme = !c.theme;
-                    saveSettings(); applyTheme();
+                    if (PALETTE_NAMES[arg] || arg === 'off') pickPalette(arg);
+                    else { c.theme = !c.theme; saveSettings(); applyTheme(); }
                     toast('info', c.theme ? `Тема Life: ${PALETTE_NAMES[c.palette] || ''}` : 'Тема Life выключена');
                     return '';
                 }
@@ -4672,6 +4672,7 @@ function lastAiIndex() {
 
 const controlApi = {
     chatPalette: () => { try { return chatPalette(); } catch { return ''; } },
+    clearChatPalette: () => { try { clearChatPalette(); } catch { /* */ } },
     tavernPaint: () => { try { tavernPaint(); } catch { /* */ } },
     settings, saveSettings, esc, toast, worldState, chapters, focusChapter, chapterCover,
     weekday, weatherWord, placeName, locTop, openHub, directorSheet, newChapterSheet, version: VERSION,
@@ -4867,7 +4868,7 @@ jQuery(async () => {
     try {
         initNav({ ...extApi, personNames, moodOf, weatherWord, peopleList, npcImg, chapterCard, chapterCover, focusChapter, openCC, pultBrief, palettes: PALETTES,
             // 0.68: тема плиткой прямо из хаба («Всё» → Оформление, «Настройки») — то же, что плитка в Пульте и /life theme
-            setPalette: (v) => { const c = settings().cc; if (v === 'off') c.theme = false; else if (PALETTE_NAMES[v]) { c.theme = true; c.palette = v; } else return; saveSettings(); applyTheme(); render(); },
+            setPalette: (v) => { if (pickPalette(v).ok) render(); },
             petsRow: (who) => { let h = ''; try { h = petsRowHtml(who); } catch (e) { console.warn('[Life] питомцы', e); } return h + bridgeEach(m => m.personRow?.(who), 'персонаж').join(''); } });
         hubMods.push({ pre: 'nv-', click: navClick, label: 'Навигация' });
     } catch (e) { console.warn('[Life] навигация', e); }
