@@ -5941,3 +5941,7 @@ dialog.lf-achdlg .lf-ach-card { padding: 6px 14px calc(18px + env(safe-area-inse
 .lf-lu.lf-hrt { border-color: rgba(227, 143, 174, .34); background: linear-gradient(180deg, rgba(87, 41, 74, .24), rgba(255, 255, 255, .02)); }
 .lf-hrt .lf-lu-edge i u { background: linear-gradient(90deg, #55264a, #e38fae 60%, #f6cfdc); }
 .lf-hrt .lf-lu-body { font-style: italic; }
+
+/* 1.5.1 — Ангар в инвентаре: где вещь — строкой под названием */
+.lf-tile-s { display: block; margin-top: 2px; font-size: 10px; line-height: 1.15; opacity: .72; }
+.lf-tile-ang .lf-tile-ico { font-size: 30px; }
