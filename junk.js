@@ -24,7 +24,7 @@ export const JUNK_HINT = {
     short: 'ответ вышел намного короче обычного — разверни сцену как обычно',
 };
 
-const SERVICE = /<(horae\w*|details|think|thinking|reasoning|style|script|summary)\b[^>]*>[\s\S]*?<\/\1>/gi;
+const SERVICE = /<(horae\w*|details|think|thinking|reasoning|style|script|summary|compass|matrix|preg)\b[^>]*>[\s\S]*?<\/\1>/gi;
 const BLOCKS = /<(div|section|aside|table|figure|svg)\b[^>]*>[\s\S]*?<\/\1>/gi;
 
 /** Проза поста: без служебных блоков, плашек, тегов и кода — то, что читает человек. */

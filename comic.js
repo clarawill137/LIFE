@@ -8,6 +8,7 @@
 // с облачками), «в чат» — страница под постом, где кончилась сцена (модели не уходит). Выпуски «God Complex #N»
 // с поиском, история последних 24 из всех чатов. Автостраница раз в N ответов (по умолчанию выкл: стоит картинок).
 
+import { postsText } from './reply.js';
 import { str, arr } from './hudkit.js';
 import { lightbox } from './media.js';
 import { download } from './zip.js';
@@ -159,8 +160,8 @@ const SYS = `Ты — сценарист комикса по ролевой ис
 function excerpt(from, to) {
     const chat = A.chatArr();
     const out = [];
-    for (let i = from; i <= to; i++) { const m = chat[i]; if (m && !m.is_system) out.push(`${m.name}: ${String(m.mes || '').replace(/<(details|style|think)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 1800)}`); }
-    return out.join('\n\n');
+    for (let i = from; i <= to; i++) { const m = chat[i]; if (m && !m.is_system) out.push({ n: m.name, t: A.plainText(m.mes).replace(/\s+/g, ' ') }); }
+    return postsText(out, 60000, 24000, 1200);
 }
 function setRules(id) { return (SETS.find(s => s.id === id) || cfg().sets.find(s => s.id === id))?.rules || ''; }
 

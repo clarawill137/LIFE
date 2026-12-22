@@ -3,6 +3,7 @@
 // Чеховское ружьё: деталь закладывается заранее мимоходом (на один ответ), а когда сюжетка дошла до нужного бита —
 // выстреливает. Закрыла сюжетку — Летописец предлагает 3 идеи, что дальше (тихая, напряжённая, неожиданная).
 
+import { wholePost } from './reply.js';
 let A = null;
 export function initArcs(api) { A = api; }
 
@@ -42,7 +43,7 @@ function context() {
     const here = (st.scene?.characters_present || []).map(A.canonName);
     const chat = A.chatArr();
     let last = '';
-    for (let i = chat.length - 1; i >= 0 && !last; i--) if (chat[i] && !chat[i].is_system) last = A.cut(A.plainText(chat[i].mes), 2200);
+    for (let i = chat.length - 1; i >= 0 && !last; i--) if (chat[i] && !chat[i].is_system) last = wholePost(A.plainText(chat[i].mes), 12000);
     const chips = [];
     for (let i = chat.length - 1; i >= 0 && chips.length < 14; i--) { const c = A.chronOf(i)?.chips?.[0]; if (c) chips.unshift(c); }
     const days = A.daysBrief?.() || '';

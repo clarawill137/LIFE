@@ -69,6 +69,31 @@ export function wholePost(t, max = 20000) {
     return `${t.slice(0, head).trimEnd()}\n[…]\n${t.slice(-(max - head)).trimStart()}`;
 }
 
+/**
+ * 1.9: несколько постов в общий объём. rows — [{ n: имя, t: чистый текст }] по порядку. Свежие — целиком, старшие —
+ * началом и длинным концом, сколько осталось. Раньше каждый помощник резал пост «первыми 1200–1800 знаками»: у её постов
+ * (10 000) и ответов (17–30 000) это шапка и первый абзац — дневник, «Подслушанное», «Глазами Хеди» главного не видели.
+ */
+export function postsText(rows, max = 40000, per = 30000, least = 500) {
+    const list = (rows || []).filter(r => r && String(r.t || '').trim());
+    const out = [];
+    let left = max;
+    for (let k = list.length - 1; k >= 0; k--) {
+        const room = Math.min(per, left - k * least);            // старшим — хотя бы по чуть-чуть
+        if (room < Math.min(least, 200)) break;
+        const t = wholePost(String(list[k].t).trim(), room);
+        out.unshift(`${list[k].n || '?'}: ${t}`);
+        left -= t.length;
+    }
+    return out.join('\n\n');
+}
+
+/** Конец текста: чем пост кончился — на это и отвечают (а не с чего начался). */
+export function endPart(t, n) {
+    t = String(t || '').trim();
+    return t.length <= n ? t : `…${t.slice(-(n - 1)).replace(/^\S*\s/, '')}`;
+}
+
 async function extract(u) {
     const chat = A.chatArr();
     const m = chat[u];

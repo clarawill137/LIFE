@@ -15,6 +15,7 @@
 //    (общий счёт с Контролёром); дальше — чип под ответом.
 // Чистые функции (camProse, camMeasure, camBeats, camCheckCore, camNoteText, camRemarkText) гоняются в node.
 
+import { lenNorm } from './len.js';
 
 let A = null;
 let draft = [];             // что код видит в черновике (живьём, пока она пишет)
@@ -387,12 +388,14 @@ export function camZone(meas, keys) {
 /** Сколько слов о детали — минимум, ниже которого это «по верхам». */
 export const NEED = { brief: 8, normal: 18, detailed: 30, max: 45 };
 
-/** Объём под режим от обычного у этого персонажа (usual — слов). */
-export function limitsOf(depth, usual) {
-    const u = clamp(Number(usual) || 900, 250, 2600);
+/** Объём под режим от обычного у этого персонажа (usual — слов). hi — верх нормы пресета (1.9, len.js): «Подробно» и
+ *  «Максимум» должны быть длиннее неё, а не упираться в прежние 3000. */
+export function limitsOf(depth, usual, hi = 3500) {
+    hi = clamp(Number(hi) || 3500, 1200, 8000);
+    const u = clamp(Number(usual) || 900, 250, round(hi * 1.05));
     if (depth === 'brief') { const target = clamp(round(u * 0.22, 10), 120, 380); return { target, max: round(target * 1.7, 10), usual: u }; }
-    if (depth === 'detailed') return { target: clamp(round(u * 1.45), 600, 3000), min: clamp(round(u * 0.95), 450, 2300), usual: u };
-    if (depth === 'max') return { target: clamp(round(u * 1.9), 900, 3200), min: clamp(round(u * 1.3), 700, 2600), usual: u };
+    if (depth === 'detailed') return { target: clamp(round(u * 1.45), 600, round(hi * 1.2)), min: clamp(round(u * 0.95), 450, round(hi * 0.92)), usual: u };
+    if (depth === 'max') return { target: clamp(round(u * 1.9), 900, round(hi * 1.4)), min: clamp(round(u * 1.3), 700, round(hi * 1.05)), usual: u };
     return { usual: u };
 }
 
@@ -592,7 +595,7 @@ export function cameraPrompt(type, consume = false) {
     const u = userIndexFor(type);
     const beats = u >= 0 ? beatsFor(u, who) : [];
     const depth = depthNow();
-    const lim = limitsOf(depth, usualFor(who).v);
+    const lim = limitsOf(depth, usualFor(who).v, lenNorm().hi);
     const c = S();
     const text = camNoteText({ beats, depth, lim, U: userShort(), S: who ? A.shortName(who) : '', check: Object.values(c.check).some(Boolean), auto: c.auto !== false });
     if (consume) {
@@ -760,7 +763,7 @@ export function paintCamBar() {
     body.classList.toggle('open', barOpen);
     host.classList.toggle('lf-cam-open', barOpen);
     if (!barOpen) { if (body.innerHTML) body.innerHTML = ''; return; }
-    const lim = limitsOf(d.id, usualFor(speakerNow()).v);
+    const lim = limitsOf(d.id, usualFor(speakerNow()).v, lenNorm().hi);
     const hint = d.id === 'brief' ? `~${lim.target} слов, не больше ${lim.max} — ${d.hint}`
         : d.id === 'detailed' || d.id === 'max' ? `~${lim.target} слов, не меньше ${lim.min} (обычно ~${lim.usual}) — ${d.hint}` : d.hint;
     const chips = st.beats.map(b => {

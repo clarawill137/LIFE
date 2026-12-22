@@ -8,6 +8,7 @@
 // там остаётся «Кто что знает» (know.js). Идея — Immersion Director (moonnsy): там присутствие ставят руками или
 // парсером; здесь его уже ведёт Horae.
 
+import { postsText } from './reply.js';
 import { callAt } from './call.js';
 import { duoNames, duoLiveFor } from './duo.js';
 import { knockActive } from './knock.js';
@@ -376,7 +377,7 @@ async function makeBack(S, g) {
     const st = A.worldState();
     const pr = present();
     const lines = [];
-    for (let i = g.from; i <= g.to; i++) { const m = full[i]; if (post(m)) lines.push(`${m.name}: ${A.cut(plain(m), 1500)}`); }
+    for (let i = g.from; i <= g.to; i++) { const m = full[i]; if (post(m)) lines.push({ n: m.name, t: plain(m) }); }
     let ag = null;
     try { ag = agendaOf(S); } catch { /* */ }
     const wear = Object.entries(st.costumes || {}).filter(([n]) => has(pr, n)).map(([n, c]) => `${A.shortName(n)}: ${A.cut(typeof c === 'string' ? c : JSON.stringify(c), 180)}`).join('; ');
@@ -384,7 +385,7 @@ async function makeBack(S, g) {
     const usr = `Кто: ${S}. Где был: ${[ag?.where, ag?.now].filter(Boolean).join(' — ') || 'неизвестно'}.
 Сейчас: ${st.scene?.location || '—'}${st.timestamp?.story_date ? `, ${[st.timestamp.story_date, st.timestamp.story_time].filter(Boolean).join(' ')}` : ''}; в сцене: ${pr.join(', ') || '—'}.${wear ? `\nОдежда сейчас: ${wear}.` : ''}
 Что было без него (это для тебя, не для него):
-${A.cut(lines.join('\n\n'), 9000)}`;
+${postsText(lines, 60000, 24000, 700)}`;
     const j = await A.askJson([{ role: 'system', content: sys }, { role: 'user', content: usr }], 800, { check: (x) => Array.isArray(x?.see), what: 'Пока тебя не было' });
     return backText(S, g, arr(j.see).map(x => str(x, 180)).filter(Boolean).slice(0, 5), arr(j.told).map(x => str(x, 180)).filter(Boolean).slice(0, 3), str(j.guess, 220));
 }

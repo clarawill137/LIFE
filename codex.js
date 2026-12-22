@@ -6,6 +6,7 @@
 // Свод лежит в чате, модели в каждый пост НЕ уходит — его берут большие заполнения (A.withStory) и код-мозг.
 // Мир → Свод.
 
+import { wholePost } from './reply.js';
 import { bagHtml, bagPut } from './suitcase.js';
 import { loreFor, cardText } from './lore.js';
 import { extractJson } from './chronicler.js';
@@ -41,7 +42,7 @@ function posts() {
     for (let i = 0; i < chat.length; i++) {
         const m = chat[i];
         if (!A.isPost(m)) continue;
-        const t = A.plainText(m.mes || '').slice(0, 12000);
+        const t = wholePost(A.plainText(m.mes || ''), 34000);
         if (t.length < 20) continue;
         const ts = m.horae_meta?.timestamp || {};
         const who = m.is_user ? U : (A.canonName(m.name) || m.name || '?');

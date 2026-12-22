@@ -132,7 +132,7 @@ export function initAgenda(api) {
     if (E.GROUP_MEMBER_DRAFTED) eventSource.on(E.GROUP_MEMBER_DRAFTED, (id) => { const ch = A.ctx().characters?.[id]; if (ch) speaker = ch.name; });
     if (E.GENERATION_STARTED) eventSource.on(E.GENERATION_STARTED, (type, _o, dry) => { if (!dry && type !== 'quiet' && !A.ctx().groupId) speaker = A.ctx().name2 || ''; });
     if (E.CHAT_CHANGED) eventSource.on(E.CHAT_CHANGED, () => { speaker = ''; setTimeout(() => { try { if (A.hasChat?.() !== false) importChat(); } catch (e) { console.warn('[Life] закулисье: перенос', e); } }, 1200); });
-    setTimeout(() => { try { takeover(); importChat(); } catch (e) { console.warn('[Life] закулисье: старт', e); } }, 2500);
+    setTimeout(() => { try { takeover(); if (A.hasChat?.()) importChat(); } catch (e) { console.warn('[Life] закулисье: старт', e); } }, 2500);
 }
 
 // ───────────── обновление ─────────────
@@ -140,12 +140,13 @@ export function initAgenda(api) {
 function cleanText(t) {
     return String(t || '')
         .replace(/<(think|thinking)[^>]*>[\s\S]*?<\/\1>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<script[\s\S]*?<\/script>/gi, ' ')
-        .replace(/<!--[\s\S]*?-->/g, ' ').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, ' ')
+        // 1.9: служебное под постом (заметки, матрица, «компас» с идеями) — не события: повестки строились на нём, а не на прозе
+        .replace(/<!--[\s\S]*?-->/g, ' ').replace(/<(details|horae\w*|compass|matrix|preg)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, ' ')
         .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
         .replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-function transcript(n, max = 16000) {
+function transcript(n, max = 40000) {
     const chat = A.chatArr();
     const out = [];
     let total = 0;
@@ -154,7 +155,7 @@ function transcript(n, max = 16000) {
         if (!m || m.is_system || m.extra?.life) continue;
         let t = cleanText(m.mes);
         if (!t) continue;
-        if (t.length > 2200) t = `${t.slice(0, 1000)} … ${t.slice(-1000)}`;
+        if (t.length > 6000) t = `${t.slice(0, 2000)} … ${t.slice(-4000)}`;   // 1.9: посты стали длиннее — было по тысяче с краёв
         const line = `[${m.name}]: ${t}`;
         if (total + line.length > max) break;
         out.unshift(line);

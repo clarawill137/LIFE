@@ -118,6 +118,56 @@ export async function unloadApply(keep = KEEP, what = { sw: true, dup: true, thi
     return r;
 }
 
+// ───────────── 1.9: служебное — само ─────────────
+// Рабочий чат дорос до 66 МБ, и таверна шлёт его целиком 7–8 раз за один ход: каждый раз телефон собирает строку на 66
+// миллионов знаков. Половина старых постов в файле — не текст, а его копии: у выбранного варианта — второй экземпляр
+// служебного, у отвергнутых — «сырой» и «показанный» двойники их же текста и шифрованные печати мыслей. Их и убираю сама,
+// когда пост уходит дальше последних 20. Сами тексты вариантов, мысли и всё видимое — не трогаю: это только руками выше.
+const TWINS = ['reproRaw', 'display_text', 'reasoning_signature'];
+const same = (a, b) => { try { return JSON.stringify(a) === JSON.stringify(b); } catch { return false; } };
+/** Печати нужны только Gemini (таверна возвращает ему свежие). */
+const needSig = () => /makersuite|vertexai/i.test(String(A.ctx().chatCompletionSettings?.chat_completion_source || ''));
+
+/** Служебные копии у постов старше последних keep. apply=false — только посчитать. → { b: байт, n: постов } */
+export function twins(keep = KEEP, apply = false) {
+    const chat = A.chatArr();
+    const end = Math.max(0, chat.length - keep), sig = !needSig();
+    const r = { b: 0, n: 0 };
+    for (let i = 0; i < end; i++) {
+        const m = chat[i];
+        if (!obj(m)) continue;
+        const si = Array.isArray(m.swipe_info) ? m.swipe_info : [], cur = curOf(m);
+        let b = 0;
+        si.forEach((x, k) => {
+            if (!obj(x?.extra)) return;
+            for (const key of Object.keys(x.extra)) {
+                const v = x.extra[key];
+                const dead = k === cur ? (key in (m.extra || {}) && same(v, m.extra[key])) || (key === 'reasoning_signature' && sig) : TWINS.includes(key) && (key !== 'reasoning_signature' || sig);
+                if (!dead) continue;
+                b += B(v) + key.length + 4;
+                if (apply) delete x.extra[key];
+            }
+        });
+        if (sig && m.extra?.reasoning_signature) { b += B(m.extra.reasoning_signature) + 24; if (apply) delete m.extra.reasoning_signature; }
+        if (b) { r.b += b; r.n++; }
+    }
+    return r;
+}
+
+const AUTO_MIN = 400 * 1024;   // мелочь копим: ради неё чат лишний раз не сохранять
+/** Чат открыт, всё улеглось — убрать копии у старых постов. Выключатель — Мир → ⚙ → «Разгрузка чата». */
+export async function careAuto() {
+    if (A.settings().careAuto === false || !A.hasChat?.()) return 0;
+    const chat = A.chatArr(), id = A.ctx().chatId;
+    if (chat.length <= KEEP || document.body?.dataset?.generating) return 0;
+    if (twins(KEEP).b < AUTO_MIN) return 0;
+    if (A.ctx().chatId !== id || A.chatArr() !== chat) return 0;
+    const r = twins(KEEP, true);
+    await A.ctx().saveChat?.();
+    A.toast('info', `Чат легче на ~${mb(r.b)}: у старых постов убрала служебные копии. Тексты, варианты и мысли — на месте.<br><small>Выключить — Мир → ⚙ → «Разгрузка чата»</small>`, '✦ Life', { timeOut: 7000, escapeHtml: false });
+    return r.b;
+}
+
 /** Где лежит файл чата на сервере (для копии командой в Termius). */
 function chatFile() {
     const c = A.ctx();
@@ -267,7 +317,8 @@ export function careHtml() {
     return `<div class="lf-care">
         <div class="lf-field"><label>Разгрузка чата</label>
             <div class="lf-hint">Таверна сохраняет чат целиком после каждого поста — чем он легче, тем быстрее. Убираю выброшенные рероллы и служебные копии у старых сообщений; текст ролки, выбранные варианты и мысли остаются.${n > KEEP ? '' : ` Сейчас сообщений ${n} — последние ${KEEP} не трогаю, чистить нечего.`}</div>
-            ${n > KEEP ? `<button class="lf-btn full" data-act="care-unload">${A.icon('feather')} Разгрузить чат…</button>` : ''}</div>
+            ${n > KEEP ? `<button class="lf-btn full" data-act="care-unload">${A.icon('feather')} Разгрузить чат…</button>` : ''}
+            <label class="lf-switch"><input type="checkbox" data-set="careAuto" ${A.settings().careAuto !== false ? 'checked' : ''}><span></span>Служебные копии у старых постов убирать самой <small>(двойники текста и печати мыслей; варианты и мысли остаются)</small></label></div>
         <div class="lf-field"><label>Копия настроек Life <small>(люди, места, голоса, эмоции, герои — всё, что не в чате)</small></label>
             <div class="lf-hint">Раз в день копия сама уходит на сервер (семь последних дней)${A.settings().backupDay ? ` — последняя ${esc(A.settings().backupDay)}` : ''}.</div>
             <div class="lf-actions"><button class="lf-btn" data-act="care-export">${A.icon('upload')} Скачать</button><button class="lf-btn ghost" data-act="care-copies">Копии на сервере…</button><label class="lf-btn ghost">Из файла…<input type="file" accept=".json,application/json" data-in="care-file" hidden></label></div></div>

@@ -4,6 +4,7 @@
 // правки не затираются. Входы: секрет (Связи → Секреты, лист секрета), выделенный кусок поста («📚 в лорбук»),
 // карточка человека, «Спросить» (ассистент), любой модуль — A.loreWrite({ title, text, keys, src }).
 
+import { postsText } from './reply.js';
 let A = null;
 export function initLoreWrite(api) { A = api; }
 const esc = (v) => A.esc(v);
@@ -87,11 +88,11 @@ async function aiFill(box) {
     const d = readSheet(box);
     const chat = A.chatArr();
     const posts = [];
-    for (let i = chat.length - 1; i >= 0 && posts.length < 6; i--) if (A.isPost(chat[i])) posts.unshift(`${chat[i].name}: ${A.cut(A.plainText(chat[i].mes), 1200)}`);
+    for (let i = chat.length - 1; i >= 0 && posts.length < 6; i--) if (A.isPost(chat[i])) posts.unshift({ n: chat[i].name, t: A.plainText(chat[i].mes) });
     let days = '';
     try { days = A.daysBrief?.() || ''; } catch { /* */ }
     const sys = 'Ты пишешь запись лорбука (World Info) для ролевой истории на русском: короткую, фактическую, в третьем лице, без воды и без пересказа сцены. Только то, что следует из данного; не выдумывай. Ответ — строго JSON: {"title":"название записи","keys":["3-6 ключевых слов или имён, по которым запись должна срабатывать"],"text":"2-6 предложений: что это, кто, где, чем важно, что знают и чего нет"}';
-    const usr = `Что записать: ${d.title ? `«${d.title}». ` : ''}${d.text || '—'}${days ? `\n\nПоследние дни:\n${A.cut(days, 2500)}` : ''}\n\nПоследние посты:\n${posts.join('\n\n')}`;
+    const usr = `Что записать: ${d.title ? `«${d.title}». ` : ''}${d.text || '—'}${days ? `\n\nПоследние дни:\n${A.cut(days, 2500)}` : ''}\n\nПоследние посты:\n${postsText(posts, 45000)}`;
     const j = await A.askJson([{ role: 'system', content: sys }, { role: 'user', content: usr }], 1200, { check: (x) => !!str(x?.text), what: 'В лорбук' });
     d.title = str(j.title, 120) || d.title;
     d.keys = arr(j.keys).map(k => str(k, 40)).filter(Boolean).slice(0, 8);

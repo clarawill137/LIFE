@@ -4,6 +4,7 @@
 // под эту сцену, выбираешь тапом. «Свой» — пишешь сама. Текст уходит в самый конец промпта (как режимы), на один ответ;
 // на свайпе/регене этого же ответа твист повторяется. Летописец потом записывает, что именно случилось, — в «Было».
 
+import { wholePost } from './reply.js';
 let A = null;
 export function initTwists(api) { A = api; }
 
@@ -171,7 +172,7 @@ export async function makeOptions(kind) {
     const present = (st.scene?.characters_present || []).map(A.canonName);
     const chat = A.chatArr();
     let last = '';
-    for (let i = chat.length - 1; i >= 0 && !last; i--) if (chat[i] && !chat[i].is_system) last = A.cut(A.plainText ? A.plainText(chat[i].mes) : String(chat[i].mes || '').replace(/<[^>]+>/g, ' '), 2500);
+    for (let i = chat.length - 1; i >= 0 && !last; i--) if (chat[i] && !chat[i].is_system) last = wholePost(A.plainText ? A.plainText(chat[i].mes) : String(chat[i].mes || '').replace(/<[^>]+>/g, ' '), 14000);
     const people = (A.peopleList?.() || []).slice(0, 30).map(p => `${p.name}${p.role ? ` — ${p.role}` : p.who ? ` — ${p.who}` : ''}`).join('; ');
     const secrets = (A.secretsState?.() || []).slice(-6).map(s => s.text).filter(Boolean).join('; ');
     const done = t.log.slice(-6).map(x => x.real || x.text).filter(Boolean).join('; ');

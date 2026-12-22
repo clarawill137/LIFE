@@ -8,6 +8,7 @@
 // разных постах, имена — барьер. Счёт уходит дешёвой модели как опора («это посчитано кодом — разнеси по персонажам»),
 // а самое частое и не затихшее — сразу в «не повторять». В окне — «По счёту»: ×N, в каких постах, «затих».
 
+import { wholePost } from './reply.js';
 let A = null;
 export function initFresh(api) { A = api; }
 
@@ -152,7 +153,7 @@ export async function runFresh({ force = false } = {}) {
     const cm = A.chatMeta();
     try {
         await A.genIdle?.();
-        const posts = ai.reverse().map(i => `### ${chat[i].name || ''} (#${i})\n${A.cut(A.plainText(chat[i].mes), 1800)}`).join('\n\n');
+        const posts = ai.reverse().map(i => `### ${chat[i].name || ''} (#${i})\n${wholePost(A.plainText(chat[i].mes), 6000)}`).join('\n\n');
         const have = Object.entries(f.list).map(([k, v]) => `${k === PROSE ? 'проза' : k}: ${v.map(x => x.t).join('; ')}`).join('\n');
         const w = wornNow();
         const lastI = chat.length - 1;

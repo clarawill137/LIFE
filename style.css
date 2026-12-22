@@ -6405,3 +6405,14 @@ body.lf-theme.lf-ava-cine #chat .lf-more-live > p { text-indent: 1.3em; }
 body.lf-read #chat .lf-more-live { font-size: var(--lf-read-fs, 17px); line-height: var(--lf-read-lh, 1.7); }
 body.lf-read #chat .lf-more-live > p { text-indent: 1.4em; margin: 0 0 .55em; }
 body.lf-easy #chat .lf-more-live { font-size: calc(var(--mainFontSize, 15px) + 1.5px); line-height: 1.75; }
+
+/* 1.9: «пресет на сервере новее» — в окне самой Таверны */
+.lf-pnew{text-align:left;font-size:14px;line-height:1.45}
+.lf-pnew h3{margin:0 0 6px;font-size:17px;line-height:1.3}
+.lf-pnew p{margin:0 0 10px;opacity:.8}
+.lf-pnew-r{padding:9px 0;border-top:1px solid rgba(128,128,128,.28)}
+.lf-pnew-r label{display:block;cursor:pointer}
+.lf-pnew-r input{margin:0 6px 0 0;vertical-align:-1px}
+.lf-pnew-r small{opacity:.7}
+.lf-pnew-r summary{font-size:12.5px;opacity:.75;padding:4px 0;cursor:pointer}
+.lf-pnew-r pre{white-space:pre-wrap;word-break:break-word;max-height:34vh;overflow:auto;margin:2px 0 8px;padding:8px 10px;border-radius:8px;background:rgba(128,128,128,.14);font-size:12px;line-height:1.45}

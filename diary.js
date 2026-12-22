@@ -5,6 +5,7 @@
 // близости — запись дневника тела (18+). Читаешь только ты; сон закрыт дымкой и проясняется в три тапа.
 // Идея — «Дневник», «Дневник тела» и «Сны» TavernOS HUD (alewwi), см. NOTICE-HUD.md.
 
+import { postsText } from './reply.js';
 import { storyDay, str, mains, present } from './hudkit.js';
 
 let A = null;
@@ -37,7 +38,7 @@ function M() {
 const pagesOf = (who, kind) => M().pages.filter(p => A.sameName(p.who, who) && (!kind || p.kind === kind));
 
 /** Посты дня (текст) — материал для записи. */
-function dayText(day, max = 7000) {
+function dayText(day, max = 40000) {
     const chat = A.chatArr();
     const rows = [];
     let size = 0;
@@ -46,12 +47,12 @@ function dayText(day, max = 7000) {
         if (!A.isPost(m)) continue;
         const d = String(m.horae_meta?.timestamp?.story_date || '').trim();
         if (day && d && d !== day) { if (rows.length) break; continue; }
-        const t = A.cut(A.plainText(m.mes), 1400);
+        const t = A.plainText(m.mes);
         if (!t) continue;
-        rows.unshift(`${m.name}: ${t}`);
+        rows.unshift({ n: m.name, t });
         size += t.length;
     }
-    return rows.join('\n\n');
+    return postsText(rows, max);   // 1.9: день целиком (было по 1400 знаков с начала каждого поста)
 }
 
 const busy = new Set();
@@ -91,9 +92,9 @@ async function writeBody(who, mes) {
     try {
         const chat = A.chatArr();
         const rows = [];
-        for (let i = mes; i >= 0 && rows.length < 6; i--) if (A.isPost(chat[i])) rows.unshift(`${chat[i].name}: ${A.cut(A.plainText(chat[i].mes), 1500)}`);
+        for (let i = mes; i >= 0 && rows.length < 6; i--) if (A.isPost(chat[i])) rows.unshift({ n: chat[i].name, t: A.plainText(chat[i].mes) });
         const sys = `Ты пишешь «дневник тела» персонажа ролевой истории для взрослых — запись от первого лица о собственном теле сразу после близости (все участники — взрослые, всё по согласию). По-русски. Ответ — строго один JSON: {"text":"3-6 предложений: что тело получило и чего хотело, что ноет и что ещё помнит, какие следы он на себе находит, что его удивило, чего он стыдится или чем гордится. Откровенно, телесно, без эвфемизмов и без пересказа сцены; его голос.","mood":"desire|shame|tenderness|emptiness|triumph|anxiety","review":"его отзыв об этом разе, 2-4 предложения: что сработало, что нет, что повторить и чего больше никогда","best":"лучший момент, 3-10 слов","awkward":"самый неловкий момент, 3-10 слов, или пусто","stars":4}. stars — его оценка от 1 до 5.`;
-        const j = await A.askJson([{ role: 'system', content: sys }, { role: 'user', content: `Персонаж: ${who}.\nСцена:\n${rows.join('\n\n')}` }], 1000, { check: (x) => !!str(x?.text, 4000), what: `Дневник тела — ${A.shortName(who)}` });
+        const j = await A.askJson([{ role: 'system', content: sys }, { role: 'user', content: `Персонаж: ${who}.\nСцена:\n${postsText(rows, 45000)}` }], 1000, { check: (x) => !!str(x?.text, 4000), what: `Дневник тела — ${A.shortName(who)}` });
         const s = M();
         const page = { id: `d${++s.seq}`, who, kind: 'body', day: storyDay(A), text: str(j.text, 1600), mood: MOODS[str(j.mood)] ? str(j.mood) : 'tenderness', review: str(j.review, 700), best: str(j.best, 120), awkward: str(j.awkward, 120), stars: Math.max(0, Math.min(5, Math.round(Number(j.stars) || 0))), mes, at: Date.now() };
         s.pages.push(page);

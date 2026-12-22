@@ -20,7 +20,9 @@
 //    Пресет таверны не трогаем: строка стиля в ЗАМЕТКИ — только тумблером (выкл).
 // Блок уходит модели в самый конец промпта (ключ режимов, глубина 0), первым в нём; порядок: стиль → жанр → тон → разовое.
 
+import { postsText } from './reply.js';
 import { STYLES, GROUPS, BASE, BASE_RULES, styleById } from './pult-styles.js';
+import { lenText } from './len.js';
 import { GENRES, PHASES, genreById } from './pult-genres.js';
 import { TONES, toneById } from './pult-tones.js';
 import { styleText, POWERS, powerWord, techLabel } from './pult-card.js';
@@ -36,6 +38,9 @@ import { SHOP, shopText, shopAll, OO, ooShort, ordersText, OUT, outOf, LVL, lvlO
 import { d20, logAdd } from './luck.js';
 
 let A = null;
+/** Что в основе не трогать — с длиной из включённого пресета. */
+const keepText = () => BASE.keep.replace('{длина}', lenText());
+
 export function initPult(api) { A = api; }
 
 const esc = (v) => A.esc(v);
@@ -333,7 +338,7 @@ export function pultPrompt(type, consume = false) {
         A.saveMeta();
     }
     if (!blocks.length) return '';
-    return `[Пульт мастера — задала ${U()}; держится всю сцену, и на свайпе тоже. Основа пресета («живой пост») остаётся: ${BASE.keep}. Надстройка меняет только то, что в её карточке; где пульт и основа спорят, на эту сцену прав пульт. Порядок важности: стиль → жанр → тон → разовое.\n${blocks.join('\n')}]`;
+    return `[Пульт мастера — задала ${U()}; держится всю сцену, и на свайпе тоже. Основа пресета («живой пост») остаётся: ${keepText()}. Надстройка меняет только то, что в её карточке; где пульт и основа спорят, на эту сцену прав пульт. Порядок важности: стиль → жанр → тон → разовое.\n${blocks.join('\n')}]`;
 }
 
 /** Разовое: бросок d20, заказ сцены, «✎ в стиле». Идёт после тона. */
@@ -530,12 +535,12 @@ function stateLine() {
 async function askMaster(req) {
     const c = chat();
     const last = [];
-    for (let i = c.length - 1; i >= 0 && last.length < 2; i--) { const m = c[i]; if (m && !m.is_system) last.unshift(`${m.is_user ? `Игрок (${U()})` : m.name || 'Персонаж'}: ${A.cut(A.plainText(m.mes), 2200)}`); }
+    for (let i = c.length - 1; i >= 0 && last.length < 2; i--) { const m = c[i]; if (m && !m.is_system) last.unshift({ n: m.is_user ? `Игрок (${U()})` : m.name || 'Персонаж', t: A.plainText(m.mes) }); }
     const st = A.worldState();
     const lock = Object.keys(M().lock).filter(k => M().lock[k]);
     const usr = [`Сейчас на пульте:\n${stateLine()}`, `Под замком (не трогать): ${lock.join(', ') || 'ничего'}`,
         [st?.scene?.location ? `Место: ${st.scene.location}` : '', st?.timestamp?.story_date ? `Время: ${st.timestamp.story_date} ${st.timestamp.story_time || ''}` : '', `В сцене: ${cast().join(', ') || '—'}`].filter(Boolean).join('\n'),
-        `Последние посты:\n${last.join('\n\n')}`, `Просьба игрока: ${req || 'подстрой пульт под эту сцену'}`].join('\n\n');
+        `Последние посты:\n${postsText(last, 24000)}`, `Просьба игрока: ${req || 'подстрой пульт под эту сцену'}`].join('\n\n');
     const ask = A.askDeepJson || A.askJson;
     const j = await ask([{ role: 'system', content: MASTER_SYS() }, { role: 'user', content: usr }], 1800, { what: 'Мастер' });
     if (!j || typeof j !== 'object') throw new Error('мастер не прислал правок — попробуй ещё раз');
@@ -645,7 +650,7 @@ function styleBlock() {
     const y = (() => { try { return eraOf(storyYear()); } catch { return ''; } })();
     const hint40 = y === '40s' && !p.styles.some(x => x.id === 'lang40') && p.styles.length < MAX ? `<button class="lf-btn ghost full" data-act="pu-st-add" data-v="lang40">📻 1940-е — добавить «Язык 40-х»?</button>` : '';
     return `<section class="lf-pu-sec">${head('Стиль письма', `основа + ${p.styles.length}/${MAX}`, 'style')}
-        <details class="lf-pu-base"><summary>✒ <b>${esc(BASE.n)}</b> <small>${esc(BASE.tag)} · всегда</small></summary><div class="lf-hint">${esc(BASE.what)}</div><div class="lf-hint">Надстройка не трогает: ${esc(BASE.keep)}.</div></details>
+        <details class="lf-pu-base"><summary>✒ <b>${esc(BASE.n)}</b> <small>${esc(BASE.tag)} · всегда</small></summary><div class="lf-hint">${esc(BASE.what)}</div><div class="lf-hint">Надстройка не трогает: ${esc(keepText())}.</div></details>
         ${rows}
         ${hint40}
         ${p.styles.length < MAX ? `<button class="lf-btn full" data-act="pu-st-pick">${icon('plus')} Надстройка — ${STYLES.length} стилей</button>` : ''}

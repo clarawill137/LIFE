@@ -41,7 +41,7 @@ const traitsOf = (who) => { const k = Object.keys(M().traits).find(n => A.sameNa
 function wanted(i) {
     if (live()) return true;
     try { const n = A.moodNow?.(); if (n?.intimOn || n?.intimLevel) return true; } catch { /* */ }
-    return HOT.test(A.plainText(A.chatArr()[i]?.mes || '').slice(0, 6000));
+    return HOT.test(A.plainText(A.chatArr()[i]?.mes || ''));
 }
 
 const RULE_HOT = `

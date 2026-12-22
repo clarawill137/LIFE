@@ -118,7 +118,7 @@ function addPrefs(list, i) {
 function sceneText() {
     try {
         const chat = A.chatArr ? A.chatArr() : (A.ctx().chat || []);
-        const tail = chat.slice(-3).map(m => String(m?.mes || '').replace(/<[^>]+>/g, ' ')).join(' ').slice(-5000);
+        const tail = chat.slice(-3).map(m => (A.plainText ? A.plainText(m?.mes) : String(m?.mes || '').replace(/<[^>]+>/g, ' '))).join(' ').slice(-9000);   // проза, а не плашки под ней
         return `${A.worldState()?.scene?.location || ''} ${tail}`;
     } catch { return ''; }
 }

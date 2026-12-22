@@ -177,7 +177,7 @@ async function fixOne(i, n) {
     let to = from ? it.fix : '';
     if (from && from !== str(it.q).replace(/^[«"“„]+|[»"”]+$/g, '')) to = it.fix; // нашлась с другими пробелами — меняем её целиком
     if (!from) {
-        const out = await A.askModel([{ role: 'system', content: EDIT_SYSTEM }, { role: 'user', content: `Ляп: ${it.why}. Было примерно: «${it.q}». Как надо: «${it.fix}».\n\nТекст поста:\n${A.cut(raw, 9000)}` }], 400);
+        const out = await A.askModel([{ role: 'system', content: EDIT_SYSTEM }, { role: 'user', content: `Ляп: ${it.why}. Было примерно: «${it.q}». Как надо: «${it.fix}».\n\nТекст поста:\n${A.cut(raw, 45000)}` }], 400);
         const j = A.extractJson(out);
         from = str(j?.from);
         to = str(j?.to);

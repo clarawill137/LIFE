@@ -3,6 +3,7 @@
 // без решений за других; правишь и шлёшь сама. «Причесать» — только опечатки, орфография и запятые.
 // «↩» — как было до этого. Пишет дешёвая модель Летописца.
 
+import { wholePost } from './reply.js';
 import { personaNow } from './lore.js';
 import { knowBlind } from './know.js';
 
@@ -75,7 +76,7 @@ function samples(n = 3) {
 
 function lastAi() {
     const chat = A.chatArr();
-    for (let i = chat.length - 1; i >= 0; i--) { const m = chat[i]; if (m && !m.is_user && !m.is_system) return { name: m.name, text: A.cut(A.plainText ? A.plainText(m.mes) : m.mes, 2200) }; }
+    for (let i = chat.length - 1; i >= 0; i--) { const m = chat[i]; if (m && !m.is_user && !m.is_system) return { name: m.name, text: wholePost(A.plainText ? A.plainText(m.mes) : m.mes, 26000) }; }
     return null;
 }
 

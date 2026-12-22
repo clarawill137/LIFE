@@ -40,7 +40,7 @@ const live = () => !!M().cur;
 function wanted(i) {
     if (live()) return true;
     try { const n = A.moodNow?.(); if (n?.intimOn || n?.intimLevel) return true; } catch { /* */ }
-    return HOT.test(A.plainText(A.chatArr()[i]?.mes || '').slice(0, 6000));
+    return HOT.test(A.plainText(A.chatArr()[i]?.mes || ''));
 }
 
 const RULE_HEAT = `

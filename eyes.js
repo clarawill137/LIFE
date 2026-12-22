@@ -3,6 +3,7 @@
 // Тап по человеку — её «прочтение» одной-двумя фразами; «в черновик» — в поле ввода, дописать к своему посту.
 // Только для неё — модели ничего не уходит.
 
+import { postsText } from './reply.js';
 import { str, arr } from './hudkit.js';
 
 let A = null;
@@ -16,8 +17,8 @@ const SYS = `Ты — восприятие Хеди Барлоу в ролево
 function excerpt() {
     const chat = A.chatArr();
     const out = [];
-    for (let i = Math.max(0, chat.length - 4); i < chat.length; i++) { const m = chat[i]; if (m && !m.is_system) out.push(`${m.name}: ${String(m.mes || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 1600)}`); }
-    return out.join('\n\n');
+    for (let i = Math.max(0, chat.length - 4); i < chat.length; i++) { const m = chat[i]; if (m && !m.is_system) out.push({ n: m.name, t: A.plainText(m.mes).replace(/\s+/g, ' ') }); }
+    return postsText(out, 40000);
 }
 export async function look() {
     const ws = A.worldState() || {};

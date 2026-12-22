@@ -122,7 +122,10 @@ function promptFor(d, name, notes) {
 async function ask(prompt, chid, tokens) {
     const c = A.ctx();
     if (typeof c.generateQuietPrompt !== 'function') throw new Error('в этой таверне нет тихих запросов');
-    const out = await c.generateQuietPrompt({ quietPrompt: prompt, forceChId: chid, responseLength: tokens, removeReasoning: true });
+    // 1.9: длина ответа — её из пресета (в неё входят и мысли модели: своя, поменьше, резала ответ, а Таверна всё это время
+    // не могла сохранить настройки); своя — только если там совсем мало
+    const max = Number(c.chatCompletionSettings?.openai_max_tokens) || 0;
+    const out = await c.generateQuietPrompt({ quietPrompt: prompt, forceChId: chid, removeReasoning: true, ...(max >= Math.max(8000, tokens) ? {} : { responseLength: tokens }) });
     return String(out || '');
 }
 

@@ -2,6 +2,7 @@
 // лучшие кадры арки (картинки постов), «музыка» — что играет в Саундтреке, — и сцена после титров: умная модель
 // пишет тизер из того, что уже назревает в истории; «в историю» — он ляжет модели подсказкой на будущее.
 
+import { postsText } from './reply.js';
 import { str, arr } from './hudkit.js';
 
 let A = null;
@@ -41,8 +42,8 @@ async function ask(sys, user, tokens, what) {
 function excerpt(from, to) {
     const chat = A.chatArr();
     const out = [];
-    for (let i = Math.max(from, to - 8); i <= to; i++) { const m = chat[i]; if (m && !m.is_system) out.push(`${m.name}: ${String(m.mes || '').replace(/<[^>]+>/g, ' ').slice(0, 400)}`); }
-    return out.join('\n');
+    for (let i = Math.max(from, to - 8); i <= to; i++) { const m = chat[i]; if (m && !m.is_system) out.push({ n: m.name, t: A.plainText(m.mes).replace(/\s+/g, ' ') }); }
+    return postsText(out, 20000, 9000, 900);   // 1.9: конец арки — концом поста, а не его первыми 400 знаками
 }
 export async function roll(from, to, title = '') {
     const g = gather(from, to);

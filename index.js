@@ -25,7 +25,7 @@ import { initThreads, threadsClick } from './threads.js';
 import { initSuitcase, bagClick } from './suitcase.js';
 import { initAlbum, albumHtml, albumClick, albumSetImg } from './album.js';
 import { initEmo, emoChron, emoAfterPost, emoSrc, emoStripHtml, emoClick, emoSetImg, EMOS } from './emo.js';
-import { initReply, replyReady, replyPrompt, replyChron, replyAfterPost, paintReply, replyClick, wholePost, warm as replyWarm } from './reply.js';
+import { initReply, replyReady, replyPrompt, replyChron, replyAfterPost, paintReply, replyClick, wholePost, warm as replyWarm, endPart } from './reply.js';
 import { initRules, rulesJoin, rulesWarm, rulesReady, rulesPrompt, paintRules, rulesClick, rulesHtml, rulesRecs, rulesAdd, rulesOn } from './rules.js';
 import { initFresh, freshPrompt, freshAfterPost, freshHtml, freshClick } from './fresh.js';
 import { initFrames, framesChron, framesAfterPost, paintFrame, frameRowHtml, frameClick, FRAMES } from './frames.js';
@@ -69,7 +69,8 @@ import { initLore, coreRefresh, loreFor, cardText } from './lore.js';
 import { initSeed, seedApply } from './seed.js';
 import { makeChronMemory } from './memory.js';
 import { eraId, inEra, addEra } from './scope.js';
-import { initCare, careHtml, careClick, careInput, unloadInput, statsHtml, promptHtml, backupAuto } from './care.js';
+import { initPresetNew } from './presetnew.js';
+import { initCare, careHtml, careClick, careInput, careAuto, unloadInput, statsHtml, promptHtml, backupAuto } from './care.js';
 import { splitEvent } from './hsplit.js';
 import { crossSame } from './names.js';
 import { initOoc, oocChron, oocAfterPost, paintOoc, oocClick, oocHtml, oocInput, oocEnsure, coreOf, oocAuto } from './ooc.js';
@@ -187,7 +188,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '1.8.0';
+const VERSION = '1.9.0';
 const PROMPT_KEY = 'life_move';
 // 0.90 (SunnyMemories «якорь глубины», «Берём»): «Последние дни» — на одном месте промпта, сдвигается раз в N ответов.
 // Начало промпта до этого места не меняется — кэш Opus (claude.cachingAtDepth в config.yaml таверны) не слетает.
@@ -325,11 +326,18 @@ function toast(kind, msg, title = '✦ Life', opts = {}) {
 function locParts(loc) { return String(loc || '').split(/\s*[·・›>]\s*/).map(x => x.trim()).filter(Boolean); }
 function locTop(loc) { return locParts(loc)[0] || ''; }
 function locLeaf(loc) { const p = locParts(loc); return p[p.length - 1] || ''; }
+/** Плашка беременности из-под поста — разбору отдельно и подписанной: это состояние и планы, а не события поста. */
+function pregNote(mes) {
+    const t = plainText(String(mes || '').match(/<preg\b[^>]*>([\s\S]*?)<\/preg>/i)?.[1] || '');
+    return t ? `\n\n[Плашка беременности под постом — состояние и планы, не события этого поста]\n${cut(t, 1500)}` : '';
+}
 function placeKey(loc) { return locParts(loc).map(norm).join('·'); }
 
+// 1.9: и без <compass>, <matrix>, <preg>. «Компас» — идеи, чего ещё НЕ было («Драма: …», «Вайлд: кошка врывается в ванную»);
+// он стоит последним почти под каждым постом, и Летописец читал его как события, а «чем кончился пост» было не прозой, а им.
 function plainText(mes) {
     return String(mes || '')
-        .replace(/<(horae\w*|details|think|thinking|summary|style|script)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+        .replace(/<(horae\w*|details|think|thinking|summary|style|script|compass|matrix|preg)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
         .replace(/<[^>]+>/g, ' ')
         .replace(/```[\s\S]*?```/g, ' ')
         .replace(/[*_~`#|]/g, '')
@@ -1513,7 +1521,7 @@ async function runChron(i, { force = false } = {}) {
         const ch = chapterOf(i, list);
         const askTitle = s.chron.titles && ch && !ch.userTitled && !ch.autoTitle && ch.count >= 2;
         let prev = '';
-        for (let j = i - 1; j >= 0 && !prev; j--) if (chat[j] && !chat[j].is_system) prev = cut(plainText(chat[j].mes), 700);
+        for (let j = i - 1; j >= 0 && !prev; j--) if (chat[j] && !chat[j].is_system) prev = endPart(plainText(chat[j].mes), 900);
         const cast = castNames(st).map(n => {
             const al = aliasTable()[n];
             const hn = horaeName(n, st);
@@ -1524,7 +1532,7 @@ async function runChron(i, { force = false } = {}) {
         const ext = bridgeEach(x => x.chron?.(i), 'Летописец');
         const input = chronInput({
             cast, location: st.scene?.location, when: fmtWhen(st.timestamp?.story_date, st.timestamp?.story_time),
-            regions: regionsNow().map(r => r.name), items: st.items, post: wholePost(plainText(m.mes), 24000), speaker: duoSpeaker(m) || m.name, prev,
+            regions: regionsNow().map(r => r.name), items: st.items, post: wholePost(plainText(m.mes), 40000) + pregNote(m.mes), speaker: duoSpeaker(m) || m.name, prev,
             chapterTitle: ch?.title, sim: so?.input, extra: ext.map(x => x.input).filter(Boolean),
         });
         const askDetail = !!s.detail.on;
@@ -1561,8 +1569,8 @@ async function runChron(i, { force = false } = {}) {
         if (old?.shotUsed || old?.shotX) { store[key].shot = old.shot; store[key].shotUsed = old.shotUsed; store[key].shotX = old.shotX; }
         else if (askShot && res.shot) store[key].shot = res.shot;
         trimChron();
-        await ctx().saveChat();
-        saveMeta();
+        // 1.9: одним сохранением — секунду спустя, вместе с тем, что допишут модули ниже (раньше весь чат уходил дважды подряд)
+        if (typeof ctx().saveMetadataDebounced === 'function') saveMeta(); else await ctx().saveChat();
         invalidate();
         if (store[key].det && !store[key].detImg && s.detail.auto) queueDetail(key);
         try { simAfterPost(i, res, m); updateMovePrompt(); } catch (e) { console.warn('[Life] Жизнь после поста', e); }
@@ -1750,7 +1758,7 @@ function detPickHtml(i) {
 async function newDetail(i) {
     const m = chatArr()[i];
     const st = worldState();
-    const input = `Место: ${st.scene?.location || '—'}. Время: ${fmtWhen(st.timestamp?.story_date, st.timestamp?.story_time) || '—'}.\nПерсонажи: ${castNames(st).join(', ') || '—'}.\nПост (${m?.name || ''}):\n${cut(plainText(m?.mes || ''), 6000)}`;
+    const input = `Место: ${st.scene?.location || '—'}. Время: ${fmtWhen(st.timestamp?.story_date, st.timestamp?.story_time) || '—'}.\nПерсонажи: ${castNames(st).join(', ') || '—'}.\nПост (${m?.name || ''}):\n${wholePost(plainText(m?.mes || ''), 30000)}`;
     const out = await askModel([{ role: 'system', content: detailSystem() }, { role: 'user', content: input }], 700);
     const j = extractJson(out);
     const d = normalizeResult({ detail: j?.detail || j }).detail;
@@ -3347,6 +3355,7 @@ function renderCfg() {
         <label class="lf-switch"><input type="checkbox" data-set="risk.on" ${(s.risk || (s.risk = { on: true })).on !== false ? 'checked' : ''}><span></span>Шанс на попытку: рискованное в твоём посте (вскрыть, проскочить, соврать) — кубик бросает Life, модель получает исход; 🎲 под постом</label>
         <label class="lf-switch"><input type="checkbox" data-set="stall.on" ${(s.stall || (s.stall = { on: true, sec: 90 })).on !== false ? 'checked' : ''}><span></span>Сторож: модель молчит полторы минуты (или 45 секунд посреди ответа) — плашка «Стоп / Стоп и заново»</label>
         <label class="lf-switch"><input type="checkbox" data-set="errHelp" ${s.errHelp !== false ? 'checked' : ''}><span></span>Объяснять ошибки по-русски: что случилось и что делать</label>
+        <label class="lf-switch"><input type="checkbox" data-set="presetNew" ${s.presetNew !== false ? 'checked' : ''}><span></span>Говорить, если пресет на сервере новее включённого, — и подхватывать одной кнопкой</label>
         ${sec('Карты и картинки')}
         <div class="lf-field"><label>Новый район</label><select data-set="autoMaps">
             <option value="ask" ${s.autoMaps === 'ask' ? 'selected' : ''}>сказать мне, рисую по кнопке</option>
@@ -4670,6 +4679,7 @@ function onChatChanged() {
     setTimeout(() => { try { oocEnsure(); } catch (e) { console.warn('[Life] ядро', e); } }, 12000);
     setTimeout(() => { try { fameEnsure(); } catch (e) { console.warn('[Life] кого как узнают', e); } }, 16000);
     setTimeout(() => { try { daysAfterPost(); } catch (e) { console.warn('[Life] дни', e); } }, 20000);
+    setTimeout(() => { careAuto().catch(e => console.warn('[Life] разгрузка сама', e)); }, 11000);   // 1.9
     // 0.18.12: исключение — пост, где картинка карточки висит второй раз (см. art.js), перерисовывается он один
     setTimeout(() => { try { artTidy(); } catch (e) { console.warn('[Life] карточки', e); } }, 2500);
     // 0.18.7: на открытии чата старые посты НЕ трогаем и не перерисовываем — после 0.18.4 Safari падал,
@@ -4737,7 +4747,7 @@ const controlApi = {
 const moodApi = { chatMeta, saveMeta, chatArr, chronOf, chapters, updatePrompt: () => updateMovePrompt() };
 
 const simApi = {
-    settings, saveSettings, chatMeta, saveMeta, ctx, esc, norm, cut, cap, plural, uid, toast, ava, avatarUrl, canonName, sameName, shortName,
+    settings, saveSettings, chatMeta, saveMeta, ctx, esc, norm, cut, cap, plural, uid, toast, ava, avatarUrl, canonName, sameName, shortName, plainText,
     castNames, groupMembers, chatCards, cardOf, isOwn, worldState, parseDate, weekday, placeKey, locTop, locLeaf, locParts, placeName, getPlace, placeCover, knownLocations,
     fitAttr, placeIcon, sec, seg, openSheet, closeSheet, withBusy, render, askModel, askJson, extractJson, normalizeResult, drawPicture, refData, style, lightbox,
     lastAiIndex, chatArr, chronStore, chronOf, relationsState, relOf, triangles, secretsState, horaeEvents, ui, chapters, updatePrompt: () => updateMovePrompt(), isPost,
@@ -4897,6 +4907,7 @@ jQuery(async () => {
     try { initChrono(extApi, { shiftDays: (i, d) => shiftDates(i, d) }); } catch (e) { console.warn('[Life] хронометр', e); }
     initSeed(extApi);
     initCare({ ...extApi, version: VERSION });
+    try { initPresetNew(extApi); } catch (e) { console.warn('[Life] пресет', e); }
     hubMods.push({ pre: 'care-', click: careClick, label: 'Обслуживание' });
     hubInputs.push((el) => { if (el?.dataset?.in === 'care-file') { careInput(el); return true; } return unloadInput(el); });
     // копия настроек Life на сервер — раз в день, тихо

@@ -2,6 +2,7 @@
 // (SLAY, кадр, деталь), своя загруженная или «Снять» — Гардероб/SLAY рисует моментальный снимок с лицами пары.
 // Подпись от руки, дата истории и цитата из поста; тап по фото — во весь экран, по подписи — к посту.
 
+import { wholePost } from './reply.js';
 let A = null;
 export function initAlbum(api) { A = api; }
 
@@ -92,7 +93,7 @@ async function diary(el) {
     const m = A.chatArr()[Number(mes)];
     const old = M()[k]?.diary?.t || '';
     const date = m?.horae_meta?.timestamp?.story_date || '';
-    const post = A.cut(A.plainText(m?.mes || '').replace(/\s+/g, ' '), 1400);
+    const post = wholePost(A.plainText(m?.mes || '').replace(/\s+/g, ' '), 16000);
     const sys = `Ты пишешь за персонажа ролевой истории (русский). Короткая запись в его дневник под фотографией — от первого лица, его голосом и словами (манера речи, эпоха, привычные словечки — как в истории). 1–3 предложения, одна деталь, которую видно только ему; без пафоса и без пересказа сцены. Ответ — только текст записи, без кавычек и подписи.`;
     const usr = `Кто пишет: ${A.shortName(A.canonName(who))}. На фото: момент «${t}»${date ? ` (${date})` : ''}, рядом — ${A.shortName(A.canonName(other))}.\nПост, где это было (#${mes}): ${post}${old ? `\n\nПрошлая запись была такой — напиши другую: ${old}` : ''}`;
     const msgs = [{ role: 'system', content: sys }, { role: 'user', content: usr }];

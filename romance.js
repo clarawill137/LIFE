@@ -60,7 +60,7 @@ const intimOn = () => { try { const n = A.moodNow?.(); return !!(n?.intimOn || A
 function wanted(i) {
     if (!heartsOn()) return false;
     if (bondOn() || M().cur) return true;
-    return ROM.test(A.plainText(A.chatArr()[i]?.mes || '').slice(0, 6000));
+    return ROM.test(A.plainText(A.chatArr()[i]?.mes || ''));
 }
 
 const RULE = `

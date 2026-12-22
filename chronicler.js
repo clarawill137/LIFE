@@ -157,7 +157,7 @@ export function chronInput({ cast, location, when, regions, items, post, speaker
         chapterTitle ? `Текущее название главы: ${chapterTitle}` : '',
         `Вещи сейчас (Horae, ${list.length}):`,
         list.length ? list.map(([n, it]) => itemLine(n, it)).join('\n') : '— пусто —',
-        prev ? `\nПредыдущий пост (коротко):\n${prev}` : '',
+        prev ? `\nКонец предыдущего поста:\n${prev}` : '',
         `\nПОСЛЕДНИЙ ПОСТ (${speaker || 'персонаж'}):\n${post}`,
     ].filter(Boolean).join('\n');
 }

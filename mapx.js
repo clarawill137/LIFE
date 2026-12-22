@@ -6,6 +6,7 @@
 // пустое, а не выдуманное. Проходы — география, общие для чатов эпохи (у места в реестре); угроза и поля — у чата.
 // Ничего не стирается по счёту: у угрозы и полей — история, свайп убирает только то, что дал этот же пост.
 
+import { postsText } from './reply.js';
 import { askText } from './win.js';
 import { stemRu } from './fresh.js';
 
@@ -260,8 +261,8 @@ async function refreshPlace(loc) {
     if (!ch) throw new Error('в этом месте ещё не бывали — обновлять нечего');
     const chat = A.chatArr();
     const posts = [];
-    for (let k = Math.max(ch.start, ch.end - 5); k <= ch.end; k++) { const m = chat[k]; if (m && !m.is_system) posts.push(`${m.name}: ${A.cut(A.plainText(m.mes), 1500)}`); }
-    const j = await A.askJson([{ role: 'system', content: `Ты ведёшь карту ролевой истории. Место: «${A.placeName(loc)}». По постам ниже ответь только JSON вида {"map": {...}} по правилу:${RULE}` }, { role: 'user', content: posts.join('\n\n') }], 700, { what: 'карта' });
+    for (let k = Math.max(ch.start, ch.end - 5); k <= ch.end; k++) { const m = chat[k]; if (m && !m.is_system) posts.push({ n: m.name, t: A.plainText(m.mes) }); }
+    const j = await A.askJson([{ role: 'system', content: `Ты ведёшь карту ролевой истории. Место: «${A.placeName(loc)}». По постам ниже ответь только JSON вида {"map": {...}} по правилу:${RULE}` }, { role: 'user', content: postsText(posts, 45000) }], 700, { what: 'карта' });
     const list = mapChanges({ ...(j?.map || {}), place: loc }, loc);
     for (const x of list) apply(x, ch.end);
     A.saveMeta(); A.saveSettings();

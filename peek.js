@@ -4,6 +4,7 @@
 // «→ в „Кто что знает“»: запишется как знание этих двоих, и остальные его знать не будут.
 // Идея — «Перехваты» TavernOS HUD (alewwi), см. NOTICE-HUD.md.
 
+import { postsText } from './reply.js';
 import { storyDay, str, arr } from './hudkit.js';
 
 let A = null;
@@ -34,11 +35,11 @@ async function run() {
     try { days = A.daysBrief?.() || ''; } catch { /* */ }
     const chat = A.chatArr();
     const posts = [];
-    for (let i = chat.length - 1; i >= 0 && posts.length < 4; i--) if (A.isPost(chat[i])) posts.unshift(`${chat[i].name}: ${A.cut(A.plainText(chat[i].mes), 1200)}`);
+    for (let i = chat.length - 1; i >= 0 && posts.length < 4; i--) if (A.isPost(chat[i])) posts.unshift({ n: chat[i].name, t: A.plainText(chat[i].mes) });
     const kindList = old() ? 'talk|letter' : 'chat|talk|call';
     const kindHelp = old() ? 'talk — разговор за стеной, на кухне, в коридоре; letter — письмо, записка, телеграмма' : 'chat — переписка в мессенджере; talk — разговор вживую; call — звонок';
     const sys = `Ты пишешь для автора ролевой истории сцену «за кадром»: разговор двух людей, которых СЕЙЧАС НЕТ в сцене с ${A.shortName(user)}, о том, что недавно случилось в истории или что они затевают. ${A.shortName(user)} этого не слышит. Ответ — строго один JSON по-русски: {"kind":"${kindList}","who":["имя","имя"],"where":"где и когда, 2-8 слов","lines":[{"n":"имя","t":"реплика или сообщение"}],"fact":"что из этого разговора следует как факт истории, 5-14 слов"}. kind: ${kindHelp}. 5-9 реплик, живо и в характере каждого; они знают только то, что могли узнать сами, — не выдавай им чужих тайн и мыслей ${A.shortName(user)}. Ничего не решай за ${A.shortName(user)} и не меняй уже случившееся.`;
-    const usr = `Дата истории: ${storyDay(A) || '—'}. Сейчас в сцене: ${here.join(', ') || '—'}.\nНе в сцене из главных: ${away.join(', ') || 'все на месте — возьми кого-то из людей вокруг'}.${people ? `\nЛюди вокруг: ${people}` : ''}${state ? `\nЧто известно о делах за кадром:\n${A.cut(state, 2500)}` : ''}${days ? `\nПоследние дни:\n${A.cut(days, 2500)}` : ''}\nПоследние посты:\n${posts.join('\n\n')}`;
+    const usr = `Дата истории: ${storyDay(A) || '—'}. Сейчас в сцене: ${here.join(', ') || '—'}.\nНе в сцене из главных: ${away.join(', ') || 'все на месте — возьми кого-то из людей вокруг'}.${people ? `\nЛюди вокруг: ${people}` : ''}${state ? `\nЧто известно о делах за кадром:\n${A.cut(state, 2500)}` : ''}${days ? `\nПоследние дни:\n${A.cut(days, 2500)}` : ''}\nПоследние посты:\n${postsText(posts, 40000)}`;
     const j = await A.askJson([{ role: 'system', content: sys }, { role: 'user', content: usr }], 1300, { check: (x) => Array.isArray(x?.lines) && x.lines.length > 1, what: 'Подслушанное' });
     const it = { id: `p${++s.seq}`, kind: ['chat', 'talk', 'call', 'letter'].includes(str(j.kind)) ? str(j.kind) : 'talk', who: arr(j.who).map(n => A.canonName(str(n, 50))).filter(Boolean).slice(0, 3), where: str(j.where, 80), lines: arr(j.lines).slice(0, 10).map(l => ({ n: A.canonName(str(l?.n, 50)), t: str(l?.t, 500) })).filter(l => l.t), fact: str(j.fact, 140), day: storyDay(A), mes: chat.length - 1 };
     s.list.push(it);

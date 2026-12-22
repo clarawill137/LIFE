@@ -11,7 +11,7 @@
 // Её пост разбирается перед ответом вместе с «Не пропусти» (johariJoin), ответ — Летописцем после (johariChron).
 // Варианты, как она могла бы поступить, — не здесь: это письма Соавтора (cowriter.js), они нигде не записываются.
 
-import { userIndexFor } from './reply.js';
+import { userIndexFor, wholePost } from './reply.js';
 import { cardText, loreFor } from './lore.js';
 import { personaHidden } from './personas.js';
 import { CRAFT } from './craft.js';
@@ -242,7 +242,7 @@ johariNew — только если в посте кто-то ЯВНО откр�
 export function johariChron(i) {
     if (!A?.hasChat?.() || !johariOn()) return null;
     const u = Number.isFinite(i) ? userPostBefore(i) : -1;
-    const her = u >= 0 ? A.cut(A.plainText(A.chatArr()[u]?.mes || ''), 1100) : '';
+    const her = u >= 0 ? wholePost(A.plainText(A.chatArr()[u]?.mes || ''), 6000) : '';
     const act = chronList(i, her);
     return {
         key: '"johari": [], "johariNew": []', rule: RULE, tokens: 150 + 25 * Math.min(act.length, 10),

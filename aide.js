@@ -8,6 +8,7 @@
 // Всё, что ассистент предлагает сделать, — карточкой: сделается только по твоему тапу. «ДОГОВОРИЛИСЬ:» → режиссёру.
 // Хранится в chatMeta().aide2 (вне памяти вариантов: свайп поста разговор не откатывает); память — в настройках.
 
+import { postsText } from './reply.js';
 import { diff, revert } from './vfx.js';
 import { loreCreate, loreDelete, loreBooks, loreWrite } from './lorewrite.js';
 import { oocGet, oocPut, oocItems } from './taste.js';
@@ -81,8 +82,9 @@ function postsCtx() {
         if (!m || m.extra?.type === 'narrator') continue;
         const hidden = !!m.is_system;
         if (hidden && !m.mes) continue;
-        out.unshift(`#${i}${hidden ? ' [скрыт от модели]' : ''} ${m.name}: ${A.cut(A.plainText(m.mes || ''), 1500)}`);
+        out.unshift({ n: `#${i}${hidden ? ' [скрыт от модели]' : ''} ${m.name}`, t: A.plainText(m.mes || '') });
     }
+    if (out.length) out.splice(0, out.length, postsText(out, 45000));   // 1.9: свежие — целиком (было по 1500 знаков с начала: главного он не видел)
     // свайпы последнего ответа — другие варианты
     const li = A.lastAiIndex();
     const lm = chat[li];

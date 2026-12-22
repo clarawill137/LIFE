@@ -127,9 +127,12 @@ async function rewriteLine(i, line, how, custom = '', whoArg = '') {
         const core = A.coreOf?.(who) || '';
         task = `Здесь ${who} звучит не как он${custom ? ` (${custom})` : ''}. Перепиши его реплики и поведение в абзаце так, чтобы это был он — его словарь, ритм, манера${vs ? `; его голос (образцы, не вставлять дословно): ${vs}` : ''}${core ? `\nЯдро характера:\n${A.cut(core, 1200)}` : ''}\nСмысл сцены и действия других — те же.`;
     }
-    const ctxText = A.cut(A.plainText ? A.plainText(m.mes) : plain(m.mes), 3500);
+    // 1.9: не «первые 3500 знаков», а кусок вокруг этого абзаца — у длинного поста он сюда просто не попадал
+    const all = A.plainText ? A.plainText(m.mes) : plain(m.mes), mine = A.plainText ? A.plainText(line) : plain(line);
+    const at = Math.max(0, all.indexOf(mine.trim().slice(0, 60)));
+    const ctxText = `${at > 5000 ? '…' : ''}${all.slice(Math.max(0, at - 5000), at + mine.length + 3000).trim()}${at + mine.length + 3000 < all.length ? '…' : ''}`;
     const out = await ask(`${RULES(user())}\nПерепиши ТОЛЬКО один абзац по указанию. Длина — примерно та же, если не сказано иначе. Ответь только новым абзацем, без пояснений и кавычек вокруг.`,
-        `Пост целиком (для контекста):\n${ctxText}\n\nАбзац, который надо переписать:\n${line}\n\nУказание: ${task}`, 700);
+        `Пост вокруг этого места (для контекста):\n${ctxText}\n\nАбзац, который надо переписать:\n${line}\n\nУказание: ${task}`, 700);
     const nl = out.split('\n').map(x => x.trim()).filter(Boolean).join(' ');
     if (!nl || nl.length < 2) throw new Error('модель вернула пустоту');
     const lead = line.match(/^\s*/)[0];
@@ -249,7 +252,7 @@ async function restFrom(i, line, sent, hint) {
     const who = A.canonName(speakerOf(i));
     const out = await ask(`${RULES(user())}
 Перепиши продолжение поста с указанного места: начало остаётся как есть, а дальше напиши заново — по-другому, от лица ${who}, в том же голосе, стиле и разметке, примерно той же длины. Не повторяй начало и не закрывай сцену. Ответь только новым продолжением.`,
-        `Начало поста (остаётся):\n${endOf(head.slice(bar), 8000)}\n\nСтарое продолжение (заменить; удачное можно оставить):\n${A.cut(oldRest, 14000)}${hint ? `\n\nКак должно пойти дальше: ${hint}` : ''}`, Math.max(2600, Math.min(16000, Math.ceil(oldRest.length * 0.8))));
+        `Начало поста (остаётся):\n${endOf(head.slice(bar), 8000)}\n\nСтарое продолжение (заменить; удачное можно оставить):\n${A.cut(oldRest, 36000)}${hint ? `\n\nКак должно пойти дальше: ${hint}` : ''}`, Math.max(2600, Math.min(26000, Math.ceil(oldRest.length * 0.8))));
     const rest = splitPost(out).body;
     if (rest.length < 20) throw new Error('модель вернула слишком мало — не меняю');
     const joiner = cut === li ? (head ? '\n\n' : '') : ' ';
@@ -271,7 +274,7 @@ async function slow(i, line, hint) {
     const out = await ask(`${RULES(U)}
 Пост пробежал сцену галопом: перескочил время, свернул в пару фраз момент, который надо прожить. ${at >= 0 ? `Спешка — с абзаца [${at + 1}]: перепиши кусок с него` : 'Найди абзац, с которого началась спешка, и перепиши кусок с него'} МЕДЛЕННЕЕ — тот же момент, но раскрытый: действия по шагам, взгляды, паузы, детали, реплики; без новых событий и без прыжков во времени. Остановись там, где нужна реакция ${U} — её слова, решение или действие, — и закончи на этом, не пиши за неё. Всё, что в старом тексте шло дальше этой точки, — выбрось.
 Ответ: первая строка «С: N» — номер абзаца, с которого переписываешь (всё до него остаётся как есть); дальше — новый текст от лица ${who}, в том же голосе, стиле и разметке, без номеров абзацев.`,
-        `Пост по абзацам:\n${A.cut(numbered, 24000)}${hint ? `\n\nГде притормозить, что раскрыть: ${hint}` : ''}`, Math.max(4000, Math.min(16000, Math.ceil(prose.length * 0.8)), Number(A.settings().chron?.tokens) || 0));
+        `Пост по абзацам:\n${A.cut(numbered, 42000)}${hint ? `\n\nГде притормозить, что раскрыть: ${hint}` : ''}`, Math.max(4000, Math.min(26000, Math.ceil(prose.length * 0.8)), Number(A.settings().chron?.tokens) || 0));
     const mm = out.match(/^\s*[СсCc]\s*[:：.]?\s*(\d{1,3})\s*\n+([\s\S]+)$/);
     let n = at >= 0 ? at : mm ? Number(mm[1]) - 1 : 0;
     n = Math.max(0, Math.min(lines.length - 1, n));
@@ -352,7 +355,7 @@ async function regenPlaque(i, k, hint) {
     const world = [[st.timestamp?.story_date, st.timestamp?.story_time].filter(Boolean).join(' '), st.scene?.location, st.scene?.atmosphere, (st.scene?.characters_present || []).join(', ')].filter(Boolean).join(' · ');
     const prev = prevPlaque(i, b);
     const out = await ask(`Ты — служебная часть длинной ролевой на русском (пресет God Complex): пишешь плашки к постам. Перепиши ОДНУ плашку заново. Её разметка — образец формата: те же теги и атрибуты, те же маркеры-эмодзи, строки, порядок и язык. Содержание — по посту, к которому она относится, и по прошлой версии этой плашки (если есть — для преемственности чисел, дат и фактов), с учётом подсказки. Картинки <img …> внутри оставь тем же тегом целиком, если подсказка не просит другую картинку. Пост не пересказывай и не меняй. Не пиши за ${user()} её мысли и чувства. Ответь только плашкой — от открывающего тега до закрывающего, без пояснений.`,
-        `Плашка «${b.label}» (написать заново):\n${b.full}\n\nПост (текст без плашек):\n${wholePost(prose, 16000)}${prev ? `\n\nЭта же плашка в прошлом ответе:\n${A.cut(prev, 2500)}` : ''}${world ? `\n\nМир сейчас: ${world}` : ''}${hint ? `\n\nЧто поправить: ${hint}` : ''}`,
+        `Плашка «${b.label}» (написать заново):\n${b.full}\n\nПост (текст без плашек):\n${wholePost(prose, 30000)}${prev ? `\n\nЭта же плашка в прошлом ответе:\n${A.cut(prev, 2500)}` : ''}${world ? `\n\nМир сейчас: ${world}` : ''}${hint ? `\n\nЧто поправить: ${hint}` : ''}`,
         Math.max(2500, Math.ceil(b.full.length / 2) + 1200, Number(A.settings().chron?.tokens) || 0));
     const got = plaqueBlocks(out);
     const nb = got.find(x => x.kind === b.kind && (b.kind !== 'details' || A.norm(x.label) === A.norm(b.label))) || got.find(x => x.kind === b.kind);
@@ -570,7 +573,7 @@ function proseOf(mes) {
 function noteArm(i, t, o = {}) {
     const m = A.chatArr()[i];
     const src = o.src === 'cam' ? 'cam' : '';
-    M().note = { i, t: String(t).slice(0, src ? 1500 : 600), old: A.cut(proseOf(m.mes), 12000), len: (m.swipes || [m.mes]).length, at: Date.now(), who: speakerOf(i), src };
+    M().note = { i, t: String(t).slice(0, src ? 1500 : 600), old: A.cut(proseOf(m.mes), 36000), len: (m.swipes || [m.mes]).length, at: Date.now(), who: speakerOf(i), src };
     A.saveMeta();
 }
 
@@ -652,7 +655,9 @@ async function noteRevise(i, t) {
 Ответь только новым текстом поста: без шапки, без «В сцене», без заметок автора и плашек, без пояснений до и после.
 Пост:
 ${mid.trim()}]`;
-    const out = await c.generateQuietPrompt({ quietPrompt: prompt, forceChId: chidOf(m), responseLength: Math.max(3000, Math.min(12000, Math.ceil(mid.length / 2))), removeReasoning: true });
+    // 1.9: длина ответа — её из пресета (см. mend.js): 12 000 токенов вместе с мыслями не хватало на пост в 3000 слов
+    const need = Math.max(6000, Math.min(24000, Math.ceil(mid.length * 0.6))), max = Number(c.chatCompletionSettings?.openai_max_tokens) || 0;
+    const out = await c.generateQuietPrompt({ quietPrompt: prompt, forceChId: chidOf(m), removeReasoning: true, ...(max >= Math.max(8000, need) ? {} : { responseLength: need }) });
     let text = String(out || '').replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, '').replace(/^[\s\S]*?<\/think(?:ing)?>/i, '');
     text = text.replace(/^\s*```[a-z]*\s*\n?/i, '').replace(/\n?```\s*$/i, '').replace(new RegExp(`^\\s*${who.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:\\s*`), '');
     text = text.replace(/<div\b[^>]*data-gc=["']top["'][\s\S]*?<\/div>\s*/gi, '').replace(/<details\b[\s\S]*?<\/details>\s*/gi, '').trim();

@@ -5,6 +5,7 @@
 // Мем привязан к варианту ответа, как ачивка: свайп прячет, вернёшься — вернётся. Снятое не стирается.
 // По мотивам «Внутреннего мира» (sloppyvrush/SillyTavern-InnerWorld, блок «Мемы») — форматы и вёрстка свои.
 
+import { endPart, wholePost } from './reply.js';
 import { str, arr } from './hudkit.js';
 import { eraOf, storyYear } from './era.js';
 
@@ -238,12 +239,12 @@ async function makeFor(i, { not = '', only = '' } = {}) {
     const m = chat[i];
     if (!m) throw new Error('нет поста');
     let prev = '';
-    for (let k = i - 1; k >= 0 && !prev; k--) if (chat[k] && !chat[k].is_system) prev = A.cut(A.plainText(chat[k].mes), 700);
+    for (let k = i - 1; k >= 0 && !prev; k--) if (chat[k] && !chat[k].is_system) prev = endPart(A.plainText(chat[k].mes), 900);
     let cast = [];
     try { cast = (A.castNames?.(A.worldState()) || []).slice(0, 8); } catch { /* */ }
     const era = eraNow();
     const pick = only && FMT[only] ? `Формат — строго ${only}.` : not ? `Не формат ${not} — возьми другой.` : '';
-    const user = `Эпоха истории: ${ERA_WORD[era] || ERA_WORD.now}.${cast.length ? ` Герои: ${cast.join(', ')}.` : ''}${pick ? ` ${pick}` : ''}\n\n${prev ? `Перед этим:\n${prev}\n\n` : ''}Пост:\n${A.cut(A.plainText(m.mes), 3500)}`;
+    const user = `Эпоха истории: ${ERA_WORD[era] || ERA_WORD.now}.${cast.length ? ` Герои: ${cast.join(', ')}.` : ''}${pick ? ` ${pick}` : ''}\n\n${prev ? `Перед этим:\n${prev}\n\n` : ''}Пост:\n${wholePost(A.plainText(m.mes), 24000)}`;
     const ask = cfg().smart && A.askDeepJson ? A.askDeepJson : A.askJson;
     const j = await ask([{ role: 'system', content: SYS + fmtList() }, { role: 'user', content: user }], 900, { check: (x) => !!normMeme(x), what: 'Мем' });
     return normMeme(j);

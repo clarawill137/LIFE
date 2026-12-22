@@ -65,6 +65,7 @@ export async function seedApply() {
         const cm = A.chatMeta();
         const doneG = new Set(Array.isArray(s.seedDone) ? s.seedDone : []);
         const doneC = new Set(Array.isArray(cm.seedDone) ? cm.seedDone : []);
+        const was = doneC.size + doneG.size;
         const chatId = String(A.ctx().chatId || A.ctx().getCurrentChatId?.() || '');
         const res = { days: 0, feats: 0, dates: 0, life: 0, money: 0 };
         for (const { id, p } of list) {
@@ -107,6 +108,8 @@ export async function seedApply() {
         }
         cm.seedDone = [...doneC].slice(-50);
         s.seedDone = [...doneG].slice(-50);
+        // 1.9: сеять нечего — и сохранять нечего (раньше каждое открытие чата гнало на сервер весь чат, 60+ МБ, просто так)
+        if (doneC.size + doneG.size === was) return null;
         A.saveMeta();
         A.saveSettings();
         if (!res.days && !res.feats && !res.dates && !res.life && !res.money) return null;

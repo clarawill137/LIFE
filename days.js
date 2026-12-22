@@ -3,6 +3,7 @@
 // Модель каждый ответ видит последние N дней и «сегодня, раньше в этот день» — чтобы не забывала недавнее.
 // Вид — Мир → Дни: карточки по дням, правка руками, пересобрать.
 
+import { endPart } from './reply.js';
 import { bagHtml, bagPut } from './suitcase.js';
 import { splitSummary } from './hsplit.js';
 import { chronoOn, nowLine, nowStamp, todayLine, mealsLine, dayWords, relDay, wdOf, chronoHtml } from './chrono.js';
@@ -167,11 +168,11 @@ function dayInput(d, upto = Infinity) {
     const chips = spread(d.chips.filter(c => c.i <= upto), 3000).map(c => c.t);
     const chat = A.chatArr();
     let tail = '';
-    for (let i = Math.min(d.to, upto); i >= d.from && !tail; i--) if (isPost(chat[i]) && !chat[i].is_user) tail = A.cut(A.plainText(chat[i].mes), 900);
+    for (let i = Math.min(d.to, upto); i >= d.from && !tail; i--) if (isPost(chat[i]) && !chat[i].is_user) tail = endPart(A.plainText(chat[i].mes), 2500);
     const fl = (d.flash || []).filter(f => f.from <= upto).map(f => `Флешбек (${dayLabel(f.key, f.raw, true)}): ${f.frags.join('; ') || 'без записанных событий'}`);
     return [`Дата: ${dayLabel(d.key, d.raw, true)}`, d.locs.length ? `Места: ${d.locs.join(', ')}` : '',
         frags.length ? `События (трекер):\n${A.cut(frags.join('\n'), 5000)}` : '', fl.length ? fl.join('\n') : '', chips.length ? `После постов:\n${A.cut(chips.join('\n'), 3000)}` : '',
-        tail ? `Конец дня (последний пост, начало):\n${tail}` : ''].filter(Boolean).join('\n\n');
+        tail ? `Чем кончился день (конец последнего поста):\n${tail}` : ''].filter(Boolean).join('\n\n');
 }
 
 let busy = false;

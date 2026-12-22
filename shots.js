@@ -473,7 +473,7 @@ export async function shoot(i, { kind = 'frame', at = '', caption = '', sug = fa
             hint,
             fix ? `Player's correction for the picture: ${fix}` : '',
             '',
-            `POST by ${m.name}:\n${A.cut(numbered, 7000)}`,
+            `POST by ${m.name}:\n${A.cut(numbered, 36000)}`,
         ].filter(x => x !== '').join('\n');
         const raw = await A.askModel([{ role: 'system', content: SHOT_SYSTEM(kind) }, { role: 'user', content: user }], 1800);
         const j = A.extractJson(raw);

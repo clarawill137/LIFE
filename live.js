@@ -211,8 +211,15 @@ people or objects; no cuts; no text. Camera: static, or a barely noticeable slow
 lighting of the image. If she says what should move, build around that.
 One short paragraph in English, under 60 words. Return only JSON: {"motion": "..."}`;
 
+/** Текст поста вокруг картинки (1.9: было — первые 1400 знаков, какой бы по счёту картинка ни была). */
+function postAround(m, t) {
+    const raw = String(m?.mes || ''), at = Math.max(0, raw.indexOf(t?.full || '\u0000'));
+    const clean = (t) => (A.plainText ? A.plainText(t) : postText({ mes: t })).replace(/\s+/g, ' ').trim();
+    const before = clean(raw.slice(0, at)), after = clean(raw.slice(at));
+    return `${before.length > 1600 ? `…${before.slice(-1600)}` : before} ${A.cut(after, 700)}`.trim();
+}
 function postText(m) {
-    return String(m?.mes || '').replace(/<img\b[^>]*>/gi, ' ').replace(/<video\b[^>]*>[\s\S]*?<\/video>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    return String(m?.mes || '').replace(/<!--[\s\S]*?-->/g, ' ').replace(/<img\b[^>]*>/gi, ' ').replace(/<video\b[^>]*>[\s\S]*?<\/video>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 }
 /** Движение для этой картинки: агент Летописца по сцене, посту и промту картинки; не ответил — спокойное по умолчанию. */
 export async function motionFor(i, k, request = '', dur = 5) {
@@ -223,7 +230,7 @@ export async function motionFor(i, k, request = '', dur = 5) {
     const user = [
         scene ? `Scene: ${scene}` : '',
         `The still (its image prompt): ${A.cut(String(t?.data?.prompt || ''), 900)}`,
-        `The post (what happens): ${A.cut(postText(m), 1400)}`,
+        `The post around it (what happens): ${postAround(m, t)}`,
         request ? `She asks: ${request}` : '',
         `Clip length: ${dur} seconds.`,
     ].filter(Boolean).join('\n\n');
