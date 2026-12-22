@@ -38,6 +38,7 @@ function S() {
 export function modelNow() { try { return String(A.ctx().getChatCompletionModel?.() || '').toLowerCase(); } catch { return ''; } }
 export const isClaude = (m = modelNow()) => /claude|anthropic/.test(m);
 export const isGemini = (m = modelNow()) => /gemini|gemma/.test(m);
+export const isGpt = (m = modelNow()) => /(?:^|\/)(?:chat)?gpt|(?:^|\/)o[134](?:-|$)|^openai\//.test(m);
 /** '' — молчу; 'light' — только состояние и Пульт (Gemini и так пишет изнутри много); 'full' — весь заказ. */
 export function nutroLevel(m = modelNow()) {
     if (!A || A.settings().enabled === false) return '';

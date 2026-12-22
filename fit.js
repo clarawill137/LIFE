@@ -7,10 +7,12 @@
 //    последние дни, всё непокрытое и старые строки, которые перекликаются с нынешней сценой;
 //  · на освободившееся место возвращаются прошлые ответы (по умолчанию видно два) — чистой прозой, без вёрстки карточек;
 //  · на время запроса поднимается лимит контекста — чтобы её пост и прошлый ответ влезли всегда.
-// Итог не дороже прежнего: возвращаем не больше, чем убрали. Само — только у Claude; у остальных как было.
+// Итог не дороже прежнего: возвращаем не больше, чем убрали. Само — у Claude и (с 1.10.1) у GPT: с OpenRouter таверна считает его
+// старым словарём gpt-3.5, русский и там весит почти как у Claude, и с книгой голосов из переписки оставался один прошлый ответ.
+// Gemini не трогаем: у него влезает три-четыре, и летопись ему не мешает.
 // Чистые функции (fitCore, splitTimeline, trimTimeline, estTok) гоняются в node.
 
-import { innerProse, isClaude } from './nutro.js';
+import { innerProse, isClaude, isGpt } from './nutro.js';
 
 let A = null;
 let pend = null;      // посты этого хода, как их увидит модель (после глухих стен), — ждут готового запроса
@@ -30,8 +32,11 @@ function S() {
     if (![0, 2, 3, 5].includes(c.past)) c.past = 2;
     return c;
 }
-const claudeNow = () => { try { return !!A && A.settings().enabled !== false && isClaude(); } catch { return false; } };
-export const fitOn = () => { try { return claudeNow() && S().mode !== 'off'; } catch { return false; } };
+/** Кому подгоняем: тем, у кого русский текст в счёте таверны тяжёлый. */
+const mineNow = () => { try { return !!A && A.settings().enabled !== false && (isClaude() || isGpt()); } catch { return false; } };
+/** Во сколько раз счёт таверны у этой модели легче, чем у Claude (у GPT — словарь gpt-3.5: около 0,83 на её запросе). */
+const weight = () => { try { return isClaude() ? 1 : 0.83; } catch { return 1; } };
+export const fitOn = () => { try { return mineNow() && S().mode !== 'off'; } catch { return false; } };
 
 export function initFit(api) {
     A = api;
@@ -149,13 +154,16 @@ const isAi = (x) => !x.user && !x.sys;
 /**
  * Подогнать готовый запрос на месте. msgs — [{ role, content }]; o: { items: [{ user, sys, name, mes }] от старых к новым,
  *   covers, limit, days, past (сколько прошлых ответов видно; 0 — не добавлять), clean (проза поста), tl (false — летопись
- *   не трогать), budget (прежний лимит промпта: выше него история не растёт — кроме того, что освободилось) }.
+ *   не трогать), budget (прежний лимит промпта: выше него история не растёт — кроме того, что освободилось),
+ *   k (во сколько раз счёт таверны у этой модели легче, чем у Claude: лимит и отчёт — в её токенах) }.
  * → отчёт или null, если это не тот запрос.
  */
 export function fitCore(msgs, o = {}) {
     const items = o.items || [];
     const clean = o.clean || ((t) => t);
     const want = Number(o.past) || 0;
+    const kf = Number(o.k) > 0 ? Number(o.k) : 1;
+    const est = kf === 1 ? estTok : (t) => Math.round(estTok(t) * kf);
     // какие посты уже в запросе: от новых к старым, номера только убывают
     const at = new Map();
     let top = msgs.length, miss = 0;
@@ -171,8 +179,8 @@ export function fitCore(msgs, o = {}) {
     }
     const lastUser = items.reduce((a, x, k) => (x.user && !x.sys ? k : a), -1);
     if (!at.size || (lastUser >= 0 && !at.has(lastUser))) return null;
-    const total0 = msgs.reduce((a, m) => a + estTok(textOf(m)), 0);
-    const outside = msgs.filter(m => /\[Horae Memory System\]/.test(textOf(m)) || splitTimeline(textOf(m))?.rows.length >= 12).reduce((a, m) => a + estTok(textOf(m)), 0);   // Хорай вставляет себя мимо лимита
+    const total0 = msgs.reduce((a, m) => a + est(textOf(m)), 0);
+    const outside = msgs.filter(m => /\[Horae Memory System\]/.test(textOf(m)) || splitTimeline(textOf(m))?.rows.length >= 12).reduce((a, m) => a + est(textOf(m)), 0);   // Хорай вставляет себя мимо лимита
     const rep = { cut: 0, cutTok: 0, kin: 0, kept: 0, moved: false, cleaned: 0, added: 0, trimmed: 0, seen: 0, was: total0, now: 0 };
     const firstMsg = () => { let b = null, bi = Infinity; for (const m of at.values()) { const i = msgs.indexOf(m); if (i >= 0 && i < bi) { bi = i; b = m; } } return b; };
     let saved = 0;
@@ -187,7 +195,7 @@ export function fitCore(msgs, o = {}) {
         const r = trimTimeline(tl.rows, { covers: o.covers, limit: o.limit, days: o.days || 3, query: newest });
         const hint = r.cut.length || r.brief ? `(Более ранние дни — в записях памяти выше или коротко. Подробно — последние дни${r.kin.length ? ' и то старое, что перекликается с этой минутой' : ''}. Это сводка фактов, а не образец прозы.)` : '';
         const text = [tl.head, hint, ...r.rows.map(x => x.t)].filter(Boolean).join('\n');
-        const was = estTok(m.content);
+        const was = est(m.content);
         const fm = firstMsg();
         const late = i > msgs.indexOf(fm);
         if (!r.cut.length && !r.brief && !late) { rep.kept = r.rows.length; break; }
@@ -198,7 +206,7 @@ export function fitCore(msgs, o = {}) {
             rep.moved = true;
         } else m.content = [tl.before, text, tl.after].filter(x => x.trim()).join('\n\n');
         rep.cut = r.cut.length; rep.kin = r.kin.length; rep.kept = r.rows.length;
-        rep.cutTok = Math.max(0, was - estTok(text) - (rest ? estTok(rest) : 0));
+        rep.cutTok = Math.max(0, was - est(text) - (rest ? est(rest) : 0));
         saved += rep.cutTok;
         break;
     }
@@ -214,9 +222,9 @@ export function fitCore(msgs, o = {}) {
         const p = pr(k), mes = String(items[k].mes || '');
         const j = m.content.indexOf(mes);
         if (p.length < 200 || p.length > mes.length * 0.9 || j < 0) continue;
-        const was = estTok(m.content);
+        const was = est(m.content);
         m.content = m.content.slice(0, j) + p + m.content.slice(j + mes.length);
-        saved += Math.max(0, was - estTok(m.content));
+        saved += Math.max(0, was - est(m.content));
         rep.cleaned++;
     }
     // ── лимит подняли, а убрать было нечего (чат без записей памяти) — лишнюю историю отдать назад: дороже прежнего не будет
@@ -226,7 +234,7 @@ export function fitCore(msgs, o = {}) {
             const k0 = ks[0];
             if (k0 >= lastUser || (isAi(items[k0]) && ai.length <= Math.max(1, want))) break;
             const m = at.get(k0);
-            over -= estTok(textOf(m));
+            over -= est(textOf(m));
             msgs.splice(msgs.indexOf(m), 1);
             at.delete(k0); ks = ks.slice(1); ai = ai.filter(k => k !== k0); rep.trimmed++;
         }
@@ -248,7 +256,7 @@ export function fitCore(msgs, o = {}) {
             const t = isAi(x) ? pr(k) : String(x.mes);
             if (t.trim().length < 2) continue;
             const c = `${(isAi(x) ? nameAi : nameUser) ? `${x.name}: ` : ''}${t}`;
-            const n = estTok(c);
+            const n = est(c);
             if (spent + n > room) break;
             spent += n;
             add.unshift({ role: isAi(x) ? 'assistant' : 'user', content: c });
@@ -267,7 +275,7 @@ export function fitCore(msgs, o = {}) {
         msgs.splice(msgs.indexOf(anchor), 0, { role: 'system', content: '[Ниже — последние посты истории. У ранних ответов шапка, карточки и служебные блоки убраны для экономии места; в новом ответе формат прежний, как в самом последнем.]' });
     }
     delete rep.firstAdded;
-    rep.now = msgs.reduce((a, m) => a + estTok(textOf(m)), 0);
+    rep.now = msgs.reduce((a, m) => a + est(textOf(m)), 0);
     return rep;
 }
 
@@ -289,7 +297,7 @@ export function fitStash(chat, type) {
     restore();
     pend = null;
     dropStale();
-    if (!claudeNow() || !Array.isArray(chat) || !A.hasChat?.()) return;
+    if (!mineNow() || !Array.isArray(chat) || !A.hasChat?.()) return;
     // место — всегда, даже если подгонка выключена: с книгой голосов обязательная часть запроса почти равна старому лимиту,
     // и без запаса выпал бы сам её пост. Лишнюю историю fitCore потом отдаёт назад
     raise();
@@ -325,7 +333,8 @@ export function fitReady(data) {
     if (Date.now() - pend.at > 10 * 60e3) { pend = null; restore(); return; }
     try {
         const budget = held ? held.cur - (Number(held.o.openai_max_tokens) || 0) : 0;
-        const rep = fitCore(data.chat, fitOn() ? { items: pend.items, budget, covers, limit: memLimit(), days: 3, past: S().past, clean: innerProse } : { items: pend.items, budget, tl: false });
+        const k = weight();
+        const rep = fitCore(data.chat, fitOn() ? { items: pend.items, budget, covers, limit: memLimit(), days: 3, past: S().past, clean: innerProse, k } : { items: pend.items, budget, tl: false, k });
         if (!rep) return;            // чужой запрос (картинка, разбор) — ждём свой
         pend = null;
         restore();
@@ -350,10 +359,10 @@ export function fitHtml() {
     const c = S();
     const on = c.mode !== 'off';
     const opt = [[0, 'как влезет'], [2, '2'], [3, '3'], [5, '5']];
-    return `<div class="lf-pu-sub">Запрос для Claude</div>
+    return `<div class="lf-pu-sub">Запрос для Claude и GPT</div>
         <div class="lf-chips wrap"><button class="lf-chip${on ? ' on' : ''}" data-act="nu-fit">без повторов, с прошлыми ответами</button></div>
         ${on ? `<div class="lf-hint">Сколько прошлых ответов видно</div><div class="lf-seg">${opt.map(([v, l]) => `<button class="${c.past === v ? 'on' : ''}" data-act="nu-past" data-v="${v}">${l}</button>`).join('')}</div>` : ''}
-        <div class="lf-hint">${on ? 'Дни, которые уже есть в записях памяти, из летописи Хорая на время запроса уходят; вместо них — прошлые ответы, чтобы Claude держал манеру. Сам Хорай не меняется.' : 'Выключено: Claude читает всю летопись сразу после твоего поста, прошлых ответов — сколько влезет.'}${last ? `<br>В прошлый раз: ${A.esc(fitLine())}.` : ''}</div>`;
+        <div class="lf-hint">${on ? 'Дни, которые уже есть в записях памяти, из летописи Хорая на время запроса уходят; вместо них — прошлые ответы, чтобы модель держала манеру. Gemini это не нужно: у него ответы влезают и так. Сам Хорай не меняется.' : 'Выключено: Claude читает всю летопись сразу после твоего поста, прошлых ответов — сколько влезет.'}${last ? `<br>В прошлый раз: ${A.esc(fitLine())}.` : ''}</div>`;
 }
 export function fitClick(act, el) {
     const c = S();

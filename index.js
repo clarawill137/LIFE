@@ -190,7 +190,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt, duoLiveFor } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '1.10.0';
+const VERSION = '1.10.1';
 const PROMPT_KEY = 'life_move';
 // 0.90 (SunnyMemories «якорь глубины», «Берём»): «Последние дни» — на одном месте промпта, сдвигается раз в N ответов.
 // Начало промпта до этого места не меняется — кэш Opus (claude.cachingAtDepth в config.yaml таверны) не слетает.
@@ -1230,7 +1230,7 @@ globalThis.life_intercept = async function (_chat, _size, _abort, type) {
     try { fmtStrip(_chat); } catch (e) { console.warn('[Life] оформление', e); }
     // 1.7: метки настроения ⟦LF:…⟧ модели не уходят (если где-то осталась)
     try { instTagStrip(_chat); } catch (e) { console.warn('[Life] метка настроения', e); }
-    // 1.10: подгонка запроса для Claude — запомнить посты этого хода (после глухих стен) и дать место
+    // 1.10: подгонка запроса (Claude, с 1.10.1 и GPT) — запомнить посты этого хода (после глухих стен) и дать место
     try { if (type !== 'quiet' || moreActive()) fitStash(_chat, type === 'quiet' ? 'continue' : type); } catch (e) { console.warn('[Life] подгонка запроса', e); }
 };
 
