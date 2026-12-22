@@ -546,7 +546,7 @@ export function cameraJoin(u) {
 
 /** Слов прозы в посте (с памятью: длинные посты с плашками не разбирать заново на каждой отрисовке). */
 const wordsMemo = new Map();
-function wordsOf(mes) {
+export function wordsOf(mes) {
     const t = String(mes || '');
     const k = `${t.length}:${A.hash(t)}`;
     if (wordsMemo.has(k)) return wordsMemo.get(k);
@@ -573,7 +573,7 @@ export function usualFor(who = '') {
             if (mine && who && !A.sameName(A.canonName(m.name || ''), who)) continue;
             const r = res[`${i}:${m.swipe_id ?? 0}`];
             if (r && r.depth && r.depth !== 'normal') continue;
-            const w = wordsOf(m.mes);
+            const w = A.moreBase?.(i) || wordsOf(m.mes);   // 1.8: дописанное кнопкой «⤓ продолжить» — не «обычный объём»
             if (w >= 40) out.push(w);
         }
         return out;
@@ -645,6 +645,20 @@ export function camVerdict(i, type = 'normal') {
     for (const k of keys.slice(0, Math.max(0, keys.length - 40))) delete R[k];
     A.saveMeta();
     return v;
+}
+/** 1.8: ответ дописан («⤓ Продолжить») или продолжение убрано — проверить заново целиком; «слишком длинно» — не про него. */
+export function camAgain(i) {
+    const r = camOn() && A.hasChat() ? resOf(i) : null;
+    const m = A.chatArr()[i];
+    if (!r || !m) return;
+    const u = userBefore(i), sent = M().sent;
+    const same = !!sent && (u >= 0 ? sent.u === u && sent.key === keyOf(u) : sent.u === -1);
+    const v = camCheckCore(m.mes, { depth: r.depth, beats: same ? sent.beats : [], lim: r.lim, check: S().check, names: namesNow(m) });
+    if (!same) v.fails.push(...arr(r.fails).filter(f => f.id === 'beat' || f.id === 'skim'));
+    if (A.moreBase?.(i)) v.fails = v.fails.filter(f => f.id !== 'long');
+    const ok = !v.fails.length;
+    M().res[varKey(i)] = { ...r, ok, fails: v.fails, m: { ...v.m, beats: same ? v.m.beats : arr(r.m?.beats) }, short: shortOf(v.fails, r.depth), remark: ok ? '' : camRemarkText(v, { U: userShort(), S: A.shortName(A.canonName(m.name || '') || ''), lim: r.lim || {} }), at: Date.now() };
+    A.saveMeta();
 }
 /** Этот вариант отправлен на переписку сам. */
 export function camMarkAuto(i) { const r = M().res[varKey(i)]; if (r) { r.auto = true; A.saveMeta(); } }
@@ -807,6 +821,11 @@ function barGo() {
 // ───────────── под ответом ─────────────
 
 const resOf = (i) => M().res[varKey(i)] || null;
+
+/** 1.8: что проверка нашла нераскрытым в этом варианте ответа — для «⤓ Продолжить»: [{ s, what, id: beat | skim }]. */
+export function camOpen(i) {
+    try { return camOn() && A.hasChat() ? arr(resOf(i)?.fails).filter(f => f.id === 'beat' || f.id === 'skim').map(f => ({ s: f.s, what: f.what, id: f.id })) : []; } catch { return []; }
+}
 
 function resParts(r) {
     const out = [];

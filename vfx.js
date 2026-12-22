@@ -20,7 +20,7 @@ export function initVfx(api) { A = api; }
 export const STORES = ['life', 'klinika', 'angar', 'dom', 'artur', 'zernyshko', 'brain', 'hearth', 'hpower', 'power', 'buduar', 'shkaf', 'backstage'];
 // своё у Life, что не «записанное из поста»: память Летописца (она и так по вариантам), служебное, её правки и пульты;
 // деньги — у них свой учёт свайпов и сверка с Телефоном (0.71), не вмешиваюсь
-const SKIP_LIFE = new Set(['chron', 'vfx', 'trace', 'led', 'pm', 'taste', 'fix', 'cuts', 'reply', 'see',
+const SKIP_LIFE = new Set(['chron', 'vfx', 'trace', 'led', 'pm', 'taste', 'fix', 'more', 'cuts', 'reply', 'see',
     'wallet', 'manual', 'modes', 'pult', 'camera', 'rules', 'radio',
     // 1.6: её руки — корзина, разрешённые ступени, закрытая сцена, порядки мест, ассистент, свой вид чата
     'trash', 'trust2', 'closed', 'placelaw', 'aide2', 'look',

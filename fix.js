@@ -8,6 +8,7 @@
 //  • «что где» — гайд по Life.
 //  • 1.2.1 соседи у абзаца: кнопки из моста (`register({ line: { ico, label, sub, run(i, line, sent, who) } })`) —
 //    «🌹 В Будуар»: абзац образцом к фетишу или жесту.
+//  • 1.8 «⤓ продолжить» рядом с «✎ править» и рядом в панели — more.js: ещё столько же прозы, если ответ вышел коротким;
 //  • 0.82 «💬 по замечанию» (по мотивам inSTead): замечание ко всему посту — пост переписывается с ним новым свайпом,
 //    старый вариант остаётся; замечание подписью под этим свайпом и в обучение «Вкуса». Последний ответ — обычным свайпом
 //    основной моделью (весь промпт, плашки заново), старый пост — тихим запросом той же модели, плашки и картинки на месте.
@@ -17,6 +18,8 @@ import { setMesText, chidOf } from './mend.js';
 import { whyLearn, reroll } from './taste.js';
 import { linesOf } from './voice.js';
 import { locate } from './slip.js';
+import { wholePost } from './reply.js';
+import { splitPost, topBlocks } from './postcut.js';
 
 let A = null;
 export function initFix(api) { A = api; }
@@ -156,8 +159,13 @@ async function apply(i, text, label) {
     const old = m.mes;
     const ok = await setMesText(i, text);
     if (!ok) throw new Error('пост не поменялся');
+    undoPut(i, old, label);
+}
+
+/** «↩ Вернуть» в панели правки: каким пост был до последней правки (своей или соседа — more.js). */
+export function undoPut(i, text, label) {
     const u = M().undo;
-    u[i] = { text: old, label, at: Date.now() };
+    u[i] = { text, label, at: Date.now() };
     const keys = Object.keys(u);
     if (keys.length > 6) for (const k of keys.sort((a, b) => u[a].at - u[b].at).slice(0, keys.length - 6)) delete u[k];
     A.saveMeta();
@@ -168,27 +176,53 @@ async function apply(i, text, label) {
 async function mine(i) {
     const m = A.chatArr()[i];
     const U = user();
+    // 1.8: в модель идёт только проза, карточки и картинки внутри — метками; шапка и служебный хвост остаются как есть.
+    // Раньше ездил весь пост с плашками и ответом до 6000 токенов — у длинного поста мог потеряться конец
+    const p = splitPost(m.mes);
+    const mk = withMarks(p.body);
     const out = await ask(`${RULES(U)}
-Модель написала в посте за ${U}: её реплики, действия, мысли, ощущения. Убери это, а нужные моменты передай через восприятие других персонажей — что они видят и слышат со стороны, коротко. Всё остальное оставь как есть, слово в слово, и разметку тоже (блоки <details>, <art>, <img …> — не трогать). Ответь только постом целиком.`, String(m.mes), 6000);
-    if (out.length < String(m.mes).length * 0.4) throw new Error('модель вернула слишком мало — не меняю');
-    await apply(i, out, `«${A.shortName(U)} — моя»`);
+Модель написала в посте за ${U}: её реплики, действия, мысли, ощущения. Убери это, а нужные моменты передай через восприятие других персонажей — что они видят и слышат со стороны, коротко. Всё остальное оставь как есть, слово в слово, и разметку тоже${mk.n ? ' (строки вида ⟦1⟧ — места карточек и картинок: каждую оставь на своём месте)' : ''}. Ответь только текстом поста целиком.`, mk.text, Math.max(6000, Math.min(24000, Math.ceil(mk.text.length * 0.75))));
+    const body = splitPost(out).body;
+    if (plain(body).length < plain(mk.text).length * 0.55) throw new Error('модель вернула слишком мало — не меняю');
+    await apply(i, joinPost(p, mk.back(body)), `«${A.shortName(U)} — моя»`);
 }
 
-/** Куда дописывать: перед хвостом из блоков плашек (<details>, <art>, <div data-gc>), если он есть. */
+/** Куда дописывать: перед служебным хвостом. → [шапка и проза, хвост] (postcut.js: у постов GC первым свёрнутым
+ *  блоком идёт «В сцене», и до 1.8 «хвостом» оказывалась вся проза). */
 function splitTail(mes) {
-    const s = String(mes || '');
-    const m = s.match(/\n\s*(<(?:details|div|art|table)\b[\s\S]*)$/i);
-    if (!m) return [s.replace(/\s+$/, ''), s.slice(s.replace(/\s+$/, '').length)];
-    const k = s.length - m[1].length;
-    return [s.slice(0, k).replace(/\s+$/, ''), `\n\n${s.slice(k)}`];
+    const { head, tail } = splitPost(mes);
+    return [head, tail ? `\n\n${tail}` : ''];
 }
+const joinPost = (p, body) => [p.bar.replace(/\s+$/, ''), String(body || '').trim(), p.tail].filter(Boolean).join('\n\n');
+
+/** Карточки и картинки посреди прозы — метками ⟦1⟧, ⟦2⟧…; back(ответ) ставит их обратно, потерянные — в конец прозы. */
+function withMarks(body) {
+    const keep = [];
+    const mark = (x) => { keep.push(x); return `\n⟦${keep.length}⟧\n`; };
+    let text = '', last = 0;
+    for (const b of topBlocks(body)) { text += body.slice(last, b.at) + mark(body.slice(b.at, b.end)); last = b.end; }
+    text = (text + body.slice(last)).replace(/<img\b[^>]*>/gi, mark).replace(/\n{3,}/g, '\n\n').trim();
+    return {
+        text, n: keep.length,
+        back: (out) => {
+            const used = new Set();
+            let t = String(out || '').replace(/\n?[ \t]*⟦(\d+)⟧[ \t]*\n?/g, (all, n) => { const k = Number(n) - 1; if (!keep[k] || used.has(k)) return '\n'; used.add(k); return `\n${keep[k]}\n`; });
+            const lost = keep.filter((x, k) => !used.has(k));
+            if (lost.length) t = `${t.replace(/\s+$/, '')}\n\n${lost.join('\n')}`;
+            return t.replace(/\n{3,}/g, '\n\n').trim();
+        },
+    };
+}
+/** Конец текста — на него и отвечает то, что дописывается. */
+const endOf = (t, n) => { t = String(t || '').trim(); return t.length <= n ? t : `…${t.slice(-n).replace(/^\S*\s/, '')}`; };
 
 async function beat(i, hint) {
     const m = A.chatArr()[i];
     const who = A.canonName(speakerOf(i));
     const [body, tail] = splitTail(m.mes);
+    const prose = splitPost(m.mes).body;
     const out = await ask(`${RULES(user())}\nДопиши к посту ОДИН абзац — продолжение момента от лица ${who}, в том же голосе и стиле. Не закрывай сцену и не пиши за ${user()}. Ответь только новым абзацем.`,
-        `Пост:\n${A.cut(body, 5000)}\n\n${hint ? `Что должно случиться в новом абзаце: ${hint}` : 'Добавь ещё один живой бит: действие, деталь, реплику.'}`, 600);
+        `Пост:\n${endOf(prose, 8000)}\n\n${hint ? `Что должно случиться в новом абзаце: ${hint}` : 'Добавь ещё один живой бит: действие, деталь, реплику.'}`, 600);
     const nl = out.split('\n').map(x => x.trim()).filter(Boolean).join(' ');
     if (!nl) throw new Error('модель вернула пустоту');
     await apply(i, `${body}\n\n${nl}${tail}`, 'ещё бит');
@@ -208,14 +242,15 @@ async function restFrom(i, line, sent, hint) {
         if (k > 0) cut = li + k;
     }
     const [body, tail] = splitTail(raw);
+    const bar = splitPost(raw).bar.length;
     if (cut >= body.length) throw new Error('дальше переписывать нечего');
     const head = raw.slice(0, cut).replace(/\s+$/, '');
     const oldRest = body.slice(cut).trim();
     const who = A.canonName(speakerOf(i));
     const out = await ask(`${RULES(user())}
 Перепиши продолжение поста с указанного места: начало остаётся как есть, а дальше напиши заново — по-другому, от лица ${who}, в том же голосе, стиле и разметке, примерно той же длины. Не повторяй начало и не закрывай сцену. Ответь только новым продолжением.`,
-        `Начало поста (остаётся):\n${A.cut(head, 4000)}\n\nСтарое продолжение (заменить; удачное можно оставить):\n${A.cut(oldRest, 3500)}${hint ? `\n\nКак должно пойти дальше: ${hint}` : ''}`, 2600);
-    const rest = out.trim();
+        `Начало поста (остаётся):\n${endOf(head.slice(bar), 8000)}\n\nСтарое продолжение (заменить; удачное можно оставить):\n${A.cut(oldRest, 14000)}${hint ? `\n\nКак должно пойти дальше: ${hint}` : ''}`, Math.max(2600, Math.min(16000, Math.ceil(oldRest.length * 0.8))));
+    const rest = splitPost(out).body;
     if (rest.length < 20) throw new Error('модель вернула слишком мало — не меняю');
     const joiner = cut === li ? (head ? '\n\n' : '') : ' ';
     await apply(i, `${head}${joiner}${rest}${tail}`, 'отсюда заново');
@@ -226,7 +261,8 @@ async function slow(i, line, hint) {
     const m = A.chatArr()[i];
     const raw = String(m?.mes || '');
     const [body, tail] = splitTail(raw);
-    const lines = rawLines(body);
+    const { bar, body: prose } = splitPost(raw);
+    const lines = rawLines(prose);
     if (!lines.length) throw new Error('в посте нечего замедлять');
     const U = user();
     const who = A.canonName(speakerOf(i));
@@ -235,13 +271,13 @@ async function slow(i, line, hint) {
     const out = await ask(`${RULES(U)}
 Пост пробежал сцену галопом: перескочил время, свернул в пару фраз момент, который надо прожить. ${at >= 0 ? `Спешка — с абзаца [${at + 1}]: перепиши кусок с него` : 'Найди абзац, с которого началась спешка, и перепиши кусок с него'} МЕДЛЕННЕЕ — тот же момент, но раскрытый: действия по шагам, взгляды, паузы, детали, реплики; без новых событий и без прыжков во времени. Остановись там, где нужна реакция ${U} — её слова, решение или действие, — и закончи на этом, не пиши за неё. Всё, что в старом тексте шло дальше этой точки, — выбрось.
 Ответ: первая строка «С: N» — номер абзаца, с которого переписываешь (всё до него остаётся как есть); дальше — новый текст от лица ${who}, в том же голосе, стиле и разметке, без номеров абзацев.`,
-        `Пост по абзацам:\n${A.cut(numbered, 7000)}${hint ? `\n\nГде притормозить, что раскрыть: ${hint}` : ''}`, Math.max(4000, Number(A.settings().chron?.tokens) || 0));
+        `Пост по абзацам:\n${A.cut(numbered, 24000)}${hint ? `\n\nГде притормозить, что раскрыть: ${hint}` : ''}`, Math.max(4000, Math.min(16000, Math.ceil(prose.length * 0.8)), Number(A.settings().chron?.tokens) || 0));
     const mm = out.match(/^\s*[СсCc]\s*[:：.]?\s*(\d{1,3})\s*\n+([\s\S]+)$/);
     let n = at >= 0 ? at : mm ? Number(mm[1]) - 1 : 0;
     n = Math.max(0, Math.min(lines.length - 1, n));
     const text = (mm ? mm[2] : out).replace(/^\s*\[\d{1,3}\]\s*/gm, '').trim();
     if (text.length < 60) throw new Error('модель вернула слишком мало — не меняю');
-    const cutAt = body.indexOf(lines[n]);
+    const cutAt = body.indexOf(lines[n], bar.length);
     if (cutAt < 0) throw new Error('пост уже поменялся — открой правку заново');
     const head = body.slice(0, cutAt).replace(/\s+$/, '');
     await apply(i, `${head}${head ? '\n\n' : ''}${text}${tail}`, 'притормози');
@@ -316,7 +352,7 @@ async function regenPlaque(i, k, hint) {
     const world = [[st.timestamp?.story_date, st.timestamp?.story_time].filter(Boolean).join(' '), st.scene?.location, st.scene?.atmosphere, (st.scene?.characters_present || []).join(', ')].filter(Boolean).join(' · ');
     const prev = prevPlaque(i, b);
     const out = await ask(`Ты — служебная часть длинной ролевой на русском (пресет God Complex): пишешь плашки к постам. Перепиши ОДНУ плашку заново. Её разметка — образец формата: те же теги и атрибуты, те же маркеры-эмодзи, строки, порядок и язык. Содержание — по посту, к которому она относится, и по прошлой версии этой плашки (если есть — для преемственности чисел, дат и фактов), с учётом подсказки. Картинки <img …> внутри оставь тем же тегом целиком, если подсказка не просит другую картинку. Пост не пересказывай и не меняй. Не пиши за ${user()} её мысли и чувства. Ответь только плашкой — от открывающего тега до закрывающего, без пояснений.`,
-        `Плашка «${b.label}» (написать заново):\n${b.full}\n\nПост (текст без плашек):\n${A.cut(prose, 5000)}${prev ? `\n\nЭта же плашка в прошлом ответе:\n${A.cut(prev, 2500)}` : ''}${world ? `\n\nМир сейчас: ${world}` : ''}${hint ? `\n\nЧто поправить: ${hint}` : ''}`,
+        `Плашка «${b.label}» (написать заново):\n${b.full}\n\nПост (текст без плашек):\n${wholePost(prose, 16000)}${prev ? `\n\nЭта же плашка в прошлом ответе:\n${A.cut(prev, 2500)}` : ''}${world ? `\n\nМир сейчас: ${world}` : ''}${hint ? `\n\nЧто поправить: ${hint}` : ''}`,
         Math.max(2500, Math.ceil(b.full.length / 2) + 1200, Number(A.settings().chron?.tokens) || 0));
     const got = plaqueBlocks(out);
     const nb = got.find(x => x.kind === b.kind && (b.kind !== 'details' || A.norm(x.label) === A.norm(b.label))) || got.find(x => x.kind === b.kind);
@@ -434,8 +470,10 @@ const liveSwipes = (m) => (m?.swipes || []).filter(t => String(t || '').trim()).
 function swipeParas(m) {
     const out = [];
     (m?.swipes || []).forEach((sw, si) => {
-        const [body] = splitTail(sw);
-        String(body || '').split(/\n{2,}/).map(x => x.trim()).filter(x => plain(x).length > 1).forEach((p, pi) => out.push({ si, pi, t: p }));
+        const { body } = splitPost(sw);
+        let t = '', last = 0;
+        for (const b of topBlocks(body)) { t += `${body.slice(last, b.at)}\n\n`; last = b.end; }   // карточки и фото — не абзацы
+        (t + body.slice(last)).split(/\n{2,}/).map(x => x.trim()).filter(x => plain(x).length > 1).forEach((p, pi) => out.push({ si, pi, t: p }));
     });
     return out;
 }
@@ -459,10 +497,9 @@ async function merge(i) {
     const parts = mg.order.map(k => list.find(x => `${x.si}:${x.pi}` === k)).filter(Boolean);
     if (parts.length < 2) throw new Error('выбери хотя бы два абзаца');
     const out = await ask(`${RULES(user())}\nСклей эти куски из разных вариантов ответа в один пост, в данном порядке. Сгладь стыки: переходы, повторы, противоречия на стыке, — но сами куски меняй как можно меньше. Ответь только постом.`,
-        parts.map((x, n) => `### Кусок ${n + 1} (вариант ${x.si + 1})\n${x.t}`).join('\n\n'), 4000);
+        parts.map((x, n) => `### Кусок ${n + 1} (вариант ${x.si + 1})\n${x.t}`).join('\n\n'), Math.max(4000, Math.min(20000, Math.ceil(parts.reduce((a, x) => a + x.t.length, 0) * 0.8))));
     if (!out) throw new Error('модель вернула пустоту');
-    const [, tail] = splitTail(m.swipes?.[m.swipe_id] || m.mes);
-    await addSwipe(i, `${out}${tail}`);
+    await addSwipe(i, joinPost(splitPost(m.swipes?.[m.swipe_id] || m.mes), splitPost(out).body));
 }
 
 /** Новым свайпом: старые варианты целы. extra — что положить в extra нового варианта (замечание и т.п.). */
@@ -653,8 +690,9 @@ export function paintFix(el, id) {
     const U = esc(A.shortName(user()));
     const owner = esc(A.shortName(A.canonName(sel?.who || speakerOf(id))));
     const cap = noteCap(m, id);
+    const more = !!A.moreOk?.(id);   // 1.8: последний ответ — можно продолжить (more.js)
     const html = !open
-        ? `<div class="lf-fix lf-own">${cap}<button class="lf-fix-btn" data-act="fx-open" data-mes="${id}" title="Правка поста вместо реролла">✎ <span>править</span></button></div>`
+        ? `<div class="lf-fix lf-own">${cap}<button class="lf-fix-btn" data-act="fx-open" data-mes="${id}" title="Правка поста вместо реролла">✎ <span>править</span></button>${A.moreBtn?.(id) || ''}</div>`
         : `<div class="lf-fix lf-own open${busy.has(id) ? ' busy' : ''}">${cap}
             <div class="lf-fix-top"><b>✎ Правка поста</b>${busy.has(id) ? '<span class="lf-fix-wait">правлю…</span>' : ''}<button data-act="fx-guide" data-mes="${id}">что где</button><button data-act="fx-open" data-mes="${id}" title="закрыть">✕</button></div>
             <div class="lf-fix-sec">
@@ -678,8 +716,9 @@ export function paintFix(el, id) {
                 <div class="lf-fix-h">Весь пост</div>
                 <div class="lf-fix-own note"><input type="text" class="lf-fix-note" placeholder="замечание ко всему посту: что не так"><button data-act="fx-note" data-mes="${id}" title="переписать весь пост по замечанию — новым свайпом, старый останется">💬</button></div>
                 <div class="lf-fix-hint">💬 — перепишу весь пост с этим замечанием ${id === A.chatArr().length - 1 ? 'новым свайпом основной моделью (с плашками заново)' : 'новым свайпом основной моделью; плашки и картинки останутся'}. Старый вариант — свайпом влево.</div>
-                <input type="text" class="lf-fix-in beat" placeholder="подсказка для «+ бит» и «притормози» (необязательно)">
+                <input type="text" class="lf-fix-in beat" placeholder="подсказка для ${more ? '«продолжить», ' : ''}«+ бит» и «притормози» (необязательно)">
                 <div class="lf-fix-grid">
+                    ${more ? row('mr-go', id, '⤓ Продолжить', 'ещё минимум столько же: сперва то, на что не ответил, потом дальше; куда вести — в поле выше') : ''}
                     ${row('fx-mine', id, `${U} — моя`, `убрать всё, что модель написала за ${U}`)}
                     ${row('fx-beat', id, '+ бит', 'дописать абзац в конец, по подсказке или сам')}
                     ${row('fx-slow', id, '🐢 Притормози', sel ? 'с выбранного абзаца — медленнее, до твоей реакции' : 'пробежал момент галопом — раскрыть медленнее и встать там, где нужна твоя реакция')}

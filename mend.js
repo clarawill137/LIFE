@@ -9,6 +9,7 @@
 // Чат сохраняется один раз, в конце починки (он ~40 МБ — каждое сохранение на айфоне ощутимо).
 
 import { cutTail, tidyMessage, tidyHold } from './tidy.js';
+import { topBlocks } from './postcut.js';
 
 let A = null;
 let stoppedAt = 0;
@@ -125,12 +126,21 @@ async function ask(prompt, chid, tokens) {
     return String(out || '');
 }
 
-function clean(out, name) {
+/** Ответ модели без мыслей, ограды кода, шапки GC и «Имя:» в начале. top — модель начала новый пост (шапкой). */
+export function cleanOut(out, name) {
     let t = String(out || '');
     t = t.replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/^[\s\S]*?<\/think>/i, '');
     t = t.replace(/^\s*```[a-z]*\s*\n?/i, '').replace(/\n?```\s*$/i, '');
-    const top = /<div\b[^>]*data-gc=["']top["'][\s\S]*?<\/div>/i.test(t);
-    t = t.replace(/<div\b[^>]*data-gc=["']top["'][\s\S]*?<\/div>\s*/gi, '').replace(/<details\b[^>]*data-gc=["']scene["'][\s\S]*?<\/details>\s*/gi, '');
+    // шапка и «В сцене» — со всем вложенным (1.8: раньше резалось по первому «</div>», и от шапки GC оставались огрызки)
+    let top = false, rest = '', last = 0;
+    for (const b of topBlocks(t)) {
+        const isTop = b.tag === 'div' && /data-gc\s*=\s*["']top["']/i.test(b.open);
+        if (b.cut || !(isTop || (b.tag === 'details' && /data-gc\s*=\s*["']scene["']/i.test(b.open)))) continue;
+        if (isTop) top = true;
+        rest += t.slice(last, b.at);
+        last = b.end + t.slice(b.end).match(/^\s*/)[0].length;
+    }
+    t = rest + t.slice(last);
     if (name) t = t.replace(new RegExp(`^\\s*${escRe(name)}\\s*:\\s*`), '');
     return { text: t.replace(/^\s*\n/, '').replace(/\s+$/, ''), top };
 }
@@ -168,13 +178,13 @@ const rendered = (i) => !!document.querySelector(`#chat .mes[mesid="${i}"]`);
 export async function setMesText(i, text) {
     const m = A?.ctx?.().chat?.[i];
     if (!m || typeof text !== 'string' || !text.trim()) return false;
-    const ok = await apply(i, m, text);
+    const ok = await applyMes(i, m, text);
     if (ok) { try { await A.ctx().saveChat(); } catch (e) { console.warn('[Life] сохранить пост', e); } }
     return ok;
 }
 
 /** Поменять текст поста в памяти и на экране. Чат НЕ сохраняет — сохранение одно, в конце (чат ~40 МБ). */
-async function apply(i, m, text) {
+export async function applyMes(i, m, text) {
     const c = A.ctx();
     const old = m.mes;
     if (old === text) return false;
@@ -192,7 +202,8 @@ async function apply(i, m, text) {
     return true;
 }
 
-function generating() {
+/** Таверна сейчас что-то пишет (видна её кнопка «Стоп»). */
+export function generating() {
     const stop = document.getElementById('mes_stop');
     return !!stop && getComputedStyle(stop).display !== 'none';
 }
@@ -241,7 +252,7 @@ export async function mendPost(i, { auto = false, after = null } = {}) {
         const prose = d.kind === 'prose';
         const done = prose ? 'Дописала пост.' : (d.wasNotes || d.kind === 'notes') ? 'Дописала заметки.' : 'Дописала конец поста.';
         // огрызок блока убрать сразу — чтобы не глотал блоки ExtBlocks, пока ждём ответ
-        if (d.base !== m.mes.replace(/\s+$/, '')) await apply(i, m, d.base);
+        if (d.base !== m.mes.replace(/\s+$/, '')) await applyMes(i, m, d.base);
         if (d.kind === 'trim') { ok = true; return true; }
         const what = d.kind === 'prose' ? 'пост оборвался на полуслове — дописываю' : `оборвались ${d.label && !d.wasNotes ? `«${d.label}»` : 'заметки'} — дописываю`;
         A.toast('info', what + '…', '✦ Life', { timeOut: 5000 });
@@ -251,7 +262,7 @@ export async function mendPost(i, { auto = false, after = null } = {}) {
             const snap = m.mes;
             const out = await ask(promptFor(d, name, notes), chid, d.kind === 'prose' ? 12000 : 6000);
             if (A.ctx().chat !== chat || chat[i] !== m || m.mes !== snap) return false;
-            const { text: t, top } = clean(out, name);
+            const { text: t, top } = cleanOut(out, name);
             if (d.kind === 'prose') {
                 const st = stitch(text, t);
                 if (!t || (top && !st.seam)) { console.warn('[Life] дописать: вместо продолжения пришёл новый пост — не беру'); break; }
@@ -265,7 +276,7 @@ export async function mendPost(i, { auto = false, after = null } = {}) {
             // вдруг и продолжение оборвалось — срезать огрызок и ещё круг (модель увидит уже сшитый пост)
             const nd = diagnose(text, { expectNotes: notes });
             if (nd && (nd.kind === 'trim' || nd.kind === 'block')) text = nd.base;
-            if (text !== m.mes) await apply(i, m, text);
+            if (text !== m.mes) await applyMes(i, m, text);
             d = nd && nd.kind !== 'trim' ? { ...nd, base: text } : null;
         }
         ok = !d;

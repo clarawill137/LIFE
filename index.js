@@ -25,7 +25,7 @@ import { initThreads, threadsClick } from './threads.js';
 import { initSuitcase, bagClick } from './suitcase.js';
 import { initAlbum, albumHtml, albumClick, albumSetImg } from './album.js';
 import { initEmo, emoChron, emoAfterPost, emoSrc, emoStripHtml, emoClick, emoSetImg, EMOS } from './emo.js';
-import { initReply, replyReady, replyPrompt, replyChron, replyAfterPost, paintReply, replyClick, warm as replyWarm } from './reply.js';
+import { initReply, replyReady, replyPrompt, replyChron, replyAfterPost, paintReply, replyClick, wholePost, warm as replyWarm } from './reply.js';
 import { initRules, rulesJoin, rulesWarm, rulesReady, rulesPrompt, paintRules, rulesClick, rulesHtml, rulesRecs, rulesAdd, rulesOn } from './rules.js';
 import { initFresh, freshPrompt, freshAfterPost, freshHtml, freshClick } from './fresh.js';
 import { initFrames, framesChron, framesAfterPost, paintFrame, frameRowHtml, frameClick, FRAMES } from './frames.js';
@@ -110,6 +110,7 @@ import { initCast, castPrompt } from './cast.js';
 import { initKnock, knockClick, paintKnock, knockSceneHtml } from './knock.js';
 import { initTidy, tidyMessage, tidyEnt } from './tidy.js';
 import { initMend, mendWanted, mendPost, mendLast, setMesText } from './mend.js';
+import { initMore, moreOk, moreBtn, moreBase, moreActive, moreIntercept, moreLast, moreClick, paintMore } from './more.js';
 import { initTaste, tastePrompt, tasteOnce, tasteChron, tasteAfterPost, paintTaste, tasteClick, tasteHtml, polish, tasteSnap, tasteEdited, tasteGenEnd, paintOocBar, oocFor, oocPrompt, junkOf } from './taste.js';
 import { initArt, onArtClick, artOnReceived, artTidy, paintArt, onArtPick } from './art.js';
 import { initShots, paintShots, onShotClick, shoot as shootShot, styleChips, chatStyle, styleText, styleName, shotAct, SHOT_STYLES, shotsHeal } from './shots.js';
@@ -186,7 +187,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '1.7.1';
+const VERSION = '1.8.0';
 const PROMPT_KEY = 'life_move';
 // 0.90 (SunnyMemories «якорь глубины», «Берём»): «Последние дни» — на одном месте промпта, сдвигается раз в N ответов.
 // Начало промпта до этого места не меняется — кэш Opus (claude.cachingAtDepth в config.yaml таверны) не слетает.
@@ -238,6 +239,7 @@ const DEFAULTS = {
     cast: { on: true },
     tidy: true,
     mend: { on: true, tries: 2 },
+    more: { on: true, tail: true },   // 1.8: «⤓ продолжить» — ещё столько же к короткому ответу
     wit: { on: true, eye: true, back: true, scene: true, gap: true, hearText: 'Bucky, Баки, Winter Soldier, Зимний, Steve, Стив' },
     pick: { on: true, empty: true, scene: false },
 };
@@ -262,6 +264,7 @@ function settings() {
     if (!s.plates || typeof s.plates !== 'object') s.plates = clone(DEFAULTS.plates);
     if (!s.cast || typeof s.cast !== 'object') s.cast = clone(DEFAULTS.cast);
     if (!s.mend || typeof s.mend !== 'object') s.mend = clone(DEFAULTS.mend);
+    if (!s.more || typeof s.more !== 'object') s.more = clone(DEFAULTS.more);
     for (const k of ['wit', 'pick']) {
         if (!s[k] || typeof s[k] !== 'object') s[k] = clone(DEFAULTS[k]);
         for (const [kk, v] of Object.entries(DEFAULTS[k])) if (s[k][kk] === undefined) s[k][kk] = v;
@@ -1141,6 +1144,12 @@ globalThis.life_intercept = async function (_chat, _size, _abort, type) {
     try { if (type !== 'quiet') updateMovePrompt(type, true); } catch (e) { console.warn('[Life] перехват', e); }
     // 0.70: глухие стены — посты, которых говорящий не видел, модели на его ход не уходят
     try { if (type !== 'quiet' && settings().enabled) wallsFilter(_chat, type); } catch (e) { console.warn('[Life] глухие стены', e); }
+    // 1.8: «⤓ продолжить» идёт тихим запросом, но заметки, стены и сам пост — как у продолжения
+    if (type === 'quiet' && moreActive()) {
+        try { updateMovePrompt('continue', false); } catch (e) { console.warn('[Life] продолжить: заметки', e); }
+        try { if (settings().enabled) wallsFilter(_chat, 'continue'); } catch (e) { console.warn('[Life] продолжить: глухие стены', e); }
+        try { moreIntercept(_chat); } catch (e) { console.warn('[Life] продолжить: последний ответ', e); }
+    }
     // 0.87: метки оформления (<whisper>, <thought>, <memory>) — только для экрана; модели — обычный текст
     try { fmtStrip(_chat); } catch (e) { console.warn('[Life] оформление', e); }
     // 1.7: метки настроения ⟦LF:…⟧ модели не уходят (если где-то осталась)
@@ -1418,6 +1427,13 @@ function cancelChron(i) { const t = chronTimers.get(i); if (t) { clearTimeout(t)
 function cancelChronAll() { for (const t of chronTimers.values()) clearTimeout(t); chronTimers.clear(); }
 /** Она ответила — всё, что ждало паузу (в группе это могут быть ответы нескольких персонажей), читать сейчас, по порядку. */
 function flushChron() { const ids = [...chronTimers.keys()].sort((a, b) => a - b); for (const i of ids) { cancelChron(i); queueChron(i); } return ids.length; }
+/** 1.8: пост дописан — прочесть заново целиком. Летописец как раз читает его прежний текст — дождаться (тот разбор выбросится). */
+async function rereadChron(i) {
+    const m = chatArr()[i];
+    if (!shouldChron(i)) return;
+    for (const t = Date.now(); chronBusy.has(i) && Date.now() - t < 180e3;) await new Promise(r => setTimeout(r, 400));
+    if (chatArr()[i] === m) queueChron(i, { force: true });
+}
 const polishing = new Set();   // посты у редактора «Вкуса» — Летописец читает после него
 const chronPending = () => chronTimers.size > 0 || chronBusy.size > 0 || chronQueue.length > 0 || polishing.size > 0;
 /** Перед ответом модели на пост игрока: дочитать последний ответ (если ещё не) и подождать — не дольше chron.waitSec. */
@@ -1508,7 +1524,7 @@ async function runChron(i, { force = false } = {}) {
         const ext = bridgeEach(x => x.chron?.(i), 'Летописец');
         const input = chronInput({
             cast, location: st.scene?.location, when: fmtWhen(st.timestamp?.story_date, st.timestamp?.story_time),
-            regions: regionsNow().map(r => r.name), items: st.items, post: cut(plainText(m.mes), 9000), speaker: duoSpeaker(m) || m.name, prev,
+            regions: regionsNow().map(r => r.name), items: st.items, post: wholePost(plainText(m.mes), 24000), speaker: duoSpeaker(m) || m.name, prev,
             chapterTitle: ch?.title, sim: so?.input, extra: ext.map(x => x.input).filter(Boolean),
         });
         const askDetail = !!s.detail.on;
@@ -3278,6 +3294,8 @@ function renderCfg() {
         ${sw('empty', 'Пустая отправка в группе — отвечает тот, кто в сцене (а не случайный из всей группы)', s.pick, 'pick.empty')}
         ${sw('scene', 'Отправка с текстом — сразу отвечает тот, кто в сцене (иначе только пост, как в ручном режиме группы)', s.pick, 'pick.scene')}
         ${sw('on', 'Дописывать оборванный пост: модель оборвала заметки или текст на полуслове — Life допишет тихим запросом тем же подключением (вручную — /life fix)', s.mend, 'mend.on')}
+        ${sw('on', '«⤓ продолжить» под последним ответом: ответ вышел коротким или не на всё ответил — дописать ещё минимум столько же той же моделью (или /life дальше)', s.more, 'more.on')}
+        ${sw('tail', 'После продолжения обновить плашки в конце поста: время и сцену Horae, матрицу, срок, «Заметки автора» — моделью Летописца', s.more, 'more.tail')}
         ${sw('tidy', 'Срезать обрезанный блок в конце поста, если дописать не вышло (иначе он глотает блоки ExtBlocks в «Подробнее»)', s, 'tidy')}
         ${sw('on', 'Плашки газет и писем в постах (старая бумага, сургуч)', s.plates, 'plates.on')}
         <div class="lf-hint">${s.plates.found ? 'Плашки на сервере есть: модель вставляет газету после громких событий и письмо, когда кто-то пишет. Старые посты перерисуются после обновления страницы.' : 'Файла плашек на сервере нет (user/files/life-plates.json) — его кладёт команда из чата с Claude.'}</div>
@@ -4569,8 +4587,8 @@ function registerSlash() {
         const { SlashCommandParser, SlashCommand, SlashCommandArgument, ARGUMENT_TYPE } = ctx();
         SlashCommandParser.addCommandObject(SlashCommand.fromProps({
             name: 'life',
-            helpString: 'Life: без аргумента — открыть хаб; cc — пульт; map / person / people / world — вкладка; chron — Летописец по последнему посту; fix — дописать оборванный последний пост; pm — окно промта последней картинки (pm log — журнал кнопок картинок); redraw — перерисовать её; reshoot — оператор переснимет её кадр и нарисует; twist [past|danger|work|guest|secret|drama|body|home|strange|luck|chaos|off] — твист на следующий ответ; theme [graphite|paper|moon|off] — тема; on / off — включить или выключить.',
-            unnamedArgumentList: [SlashCommandArgument.fromProps({ description: 'cc | nav | pm | redraw | reshoot | live | personas | books | exts | link | map | person | world | chron | theme | on | off', typeList: [ARGUMENT_TYPE.STRING], isRequired: false })],
+            helpString: 'Life: без аргумента — открыть хаб; cc — пульт; map / person / people / world — вкладка; chron — Летописец по последнему посту; fix — дописать оборванный последний пост; more [подсказка] (или «дальше») — продолжить последний ответ: ещё минимум столько же; pm — окно промта последней картинки (pm log — журнал кнопок картинок); redraw — перерисовать её; reshoot — оператор переснимет её кадр и нарисует; twist [past|danger|work|guest|secret|drama|body|home|strange|luck|chaos|off] — твист на следующий ответ; theme [graphite|paper|moon|off] — тема; on / off — включить или выключить.',
+            unnamedArgumentList: [SlashCommandArgument.fromProps({ description: 'cc | nav | more | pm | redraw | reshoot | live | personas | books | exts | link | map | person | world | chron | theme | on | off', typeList: [ARGUMENT_TYPE.STRING], isRequired: false })],
             callback: async (_a, value) => {
                 const v = String(value || '').trim().toLowerCase();
                 if (v === 'on' || v === 'off') { setEnabled(v === 'on'); toast('info', v === 'on' ? 'Life включён' : 'Life выключен — чат как обычно'); return ''; }
@@ -4590,6 +4608,8 @@ function registerSlash() {
                     return '';
                 }
                 if (v === 'fix' || v === 'дописать' || v === 'mend') { mendLast(); return ''; }
+                // 1.8: ещё столько же к последнему ответу; после слова — подсказка, куда вести
+                if (/^(?:more|дальше|продолжить|продолжи)(?:\s|$)/.test(v)) { if (!moreLast(String(value || '').trim().replace(/^\S+\s*/, ''))) toast('info', 'Продолжать нечего: последний пост — не ответ персонажа.', '⤓ Продолжить'); return ''; }
                 if (v === 'recap' || v === 'ранее') { openRecap({}); return ''; }
                 if (v === 'guide' || v === 'гайд' || v === 'что где') { guideSheet(); return ''; }
                 if (v === 'twist' || v.startsWith('twist ') || v.startsWith('твист')) {
@@ -4674,7 +4694,7 @@ const controlApi = {
     chatPalette: () => { try { return chatPalette(); } catch { return ''; } },
     clearChatPalette: () => { try { clearChatPalette(); } catch { /* */ } },
     tavernPaint: () => { try { tavernPaint(); } catch { /* */ } },
-    settings, saveSettings, esc, toast, worldState, chapters, focusChapter, chapterCover,
+    settings, saveSettings, esc, toast, worldState, chapters, focusChapter, chapterCover, moreLast,
     weekday, weatherWord, placeName, locTop, openHub, directorSheet, newChapterSheet, version: VERSION,
     balance: () => { const v = moneyView(); return v ? v.balanceText : ''; },
     openMoney: () => { ui.who = canonName(ctx().name1); ui.pTab = 'money'; openHub('person'); },
@@ -4883,7 +4903,7 @@ jQuery(async () => {
     setTimeout(() => { backupAuto().then(ok => { if (ok) console.info('[Life] копия настроек — на сервере'); }).catch(e => console.warn('[Life] копия настроек', e)); }, 30000);
     // 1.3: «🎥 Камера» — крупный план, глубина, контроль кодом; уточняется тем же разбором её поста, что «Не пропусти»
     try {
-        initCamera({ ...extApi, genActive: () => genActive, camRewrite: (i, t) => noteRewrite(i, t, { src: 'cam' }) });
+        initCamera({ ...extApi, genActive: () => genActive, moreBase, camRewrite: (i, t) => noteRewrite(i, t, { src: 'cam' }) });
         painters.push((el, id) => paintCam(el, id));
         chatClicks.push((act, el) => camClick(act, el));
         hubMods.push({ pre: 'cam-', click: camClick, label: 'Камера' });
@@ -5031,7 +5051,7 @@ jQuery(async () => {
     addRecs((i) => coreRecs(i), calRecs, stanceRecs, ritualRecs, stepsRecs, shardsRecs, johariRecs, trigRecs, hurtRecs, simRecs, innerRecs, replyRecs, echoRecs);
     addRecs(rulesRecs);
     hubMods.push({ pre: 'rec-', click: recsClick, label: 'Что записал пост' });
-    initFix({ ...extApi, openHub, closeHub, queueChron: (i) => queueChron(i), shootPost: (i, kind, at) => shootShot(i, { kind, at }), recsSheet: (i) => recsSheet(i), guideSheet: (k) => guideSheet(k), coreOf: (w) => coreOf(w),
+    initFix({ ...extApi, moreOk, moreBtn, openHub, closeHub, queueChron: (i) => queueChron(i), shootPost: (i, kind, at) => shootShot(i, { kind, at }), recsSheet: (i) => recsSheet(i), guideSheet: (k) => guideSheet(k), coreOf: (w) => coreOf(w),
         // 1.2.1: кнопки соседей у абзаца (мост: line) — «🌹 В Будуар»
         lineActs: () => bridgeMods.filter(m => m.line && typeof m.line.run === 'function').map(m => ({ id: m.id, ico: m.line.ico || '✦', label: m.line.label || m.id, sub: m.line.sub || '' })),
         lineRun: (id, i, line, sent, who) => bridgeMods.find(m => m.id === id)?.line?.run?.(i, line, sent, who),
@@ -5076,7 +5096,7 @@ jQuery(async () => {
     hubMods.push({ pre: 'oc-', click: oocClick, label: 'Не он' }, { pre: 'lg-', click: langClick, label: 'Языки' });
     hubInputs.push(oocInput, langInput);
     setTimeout(() => { try { oocEnsure(); } catch (e) { console.warn('[Life] ядро', e); } }, 14000);
-    painters.push((el, id) => paintFix(el, id), (el, id) => paintArt(el, id));
+    painters.push((el, id) => paintFix(el, id), (el, id) => paintMore(el, id), (el, id) => paintArt(el, id));
     // «Промты» (0.59): ✎ у картинок — промт, правка словами, версии, источники SLAY
     try {
         initDp({ ...extApi });   // «Оператор» (0.63): кадр как у фотографа — до окна промта, оно им пользуется
@@ -5318,6 +5338,13 @@ jQuery(async () => {
     } catch (e) { console.warn('[Life] 0.70: глухие стены', e); }
     initTidy(simApi);
     initMend(simApi);
+    // 1.8: «⤓ продолжить» — ещё столько же к ответу, который вышел коротким (more.js)
+    try {
+        initMore({ ...extApi, genActive: () => genActive, cancelChron: (i) => cancelChron(i), scheduleChron: (i) => scheduleChron(i), rereadChron: (i) => rereadChron(i),
+            polishing: (i) => polishing.has(i), hold: (i, v) => { if (v) polishing.add(i); else polishing.delete(i); } });
+        chatClicks.push((act, el) => moreClick(act, el));
+        hubMods.push({ pre: 'mr-', click: moreClick, label: 'Продолжить' });
+    } catch (e) { console.warn('[Life] продолжить', e); }
     initArt({ ...simApi, icon, faceRef, namesInText, artImage: (info) => bridgeEach(m => m.artImage?.(info), 'картинка в карточке')[0] || null });
     // «Вкус» — после ляп-фикса и «не он»: их находки он применяет сам
     try {

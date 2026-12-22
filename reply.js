@@ -180,6 +180,26 @@ export function replyAfterPost(i, j) {
     A.saveMeta();
 }
 
+/**
+ * 1.8: на что ответ i ещё не отозвался — для «⤓ Продолжить» (more.js). sure — Летописец прочёл именно этот вариант ответа:
+ * в списке только пропущенное; иначе (ещё не читал, вернулась к старому свайпу; trust = false — читал пост с продолжением,
+ * которое убирают) — всё, что ждало, пусть модель сверит сама.
+ */
+export function replyOpen(i, trust = true) {
+    const none = { list: [], sure: false };
+    if (!A || !replyOn() || !A.hasChat()) return none;
+    const u = userIndexBefore(i);
+    const rec = u >= 0 ? M().list[keyOf(u)] : null;
+    if (!rec?.items?.length) return none;
+    const st = A.chronStore?.() || {};
+    const mine = Number(A.chronOf?.(i)?.at) || 0;
+    const last = Math.max(0, ...Object.keys(st).filter(k => k.startsWith(`${i}:`)).map(k => Number(st[k]?.at) || 0));
+    const sure = trust && rec.ans === i && mine > 0 && mine >= last;
+    const list = rec.items.map((x, n) => ({ t: x.t, to: x.to || '', st: rec.state[n] || '' }))
+        .filter(x => x.st !== 'off' && !(sure && x.st === 'ok')).map(({ t, to }) => ({ t, to }));
+    return { list, sure };
+}
+
 // ───────────── чипы под постом игрока ─────────────
 
 export function paintReply(el, id) {

@@ -7,7 +7,7 @@
 
 import { eraId } from './scope.js';
 import { junkCheck, JUNK, JUNK_HINT, junkProse, median } from './junk.js';
-import { camVerdict, camOn, camAutoOn, camOwnsLength, camMarkAuto, camHtml, paintCamBar } from './camera.js';
+import { camVerdict, camOn, camAutoOn, camOwnsLength, depthNow, camMarkAuto, camHtml, paintCamBar } from './camera.js';
 
 let A = null;
 export function initTaste(api) {
@@ -426,9 +426,13 @@ function tempoLine() {
     if (mode === 'slow') return `Темп: медленно. Один момент сцены, подробно — жест, взгляд, реплика; время не перескакивает. ${stop}`;
     if (mode === 'fast') return `Темп: живее. Можно сдвинуть сцену вперёд на шаг, без долгих описаний. ${stop}`;
     if (mode === 'norm' || !L) return `Темп: один-два момента сцены, без перескока времени. ${stop}`;
+    // 1.8: длинный ход игрока — без «один-два момента» и без числа. Потолок ориентира был 2400 знаков (~370 слов) и при её
+    // постах по 10 000 спорил с пресетом (1300–2500 СЛОВ): Опус слушался и ставил точку, не дойдя до конца её хода.
+    // «Хлёстко» у Камеры — её выбор: коротко и есть коротко
+    if (L * 1.4 > 2400 && !(camOwnsLength() && depthNow() === 'brief')) return `Темп: ход игрока длинный — сперва ответь на него целиком, по порядку, до самой последней строки, потом — шаг дальше по той же сцене; не сокращай ответ ради темпа${camOwnsLength() ? '' : ' (длина — как в правилах выше)'}, время не перескакивает. ${stop}`;
     // 1.3: объём ведёт «🎥 Камера» (Хлёстко / Подробно / Максимум) — свой ориентир длины не ставим, чтобы не спорить
     if (camOwnsLength()) return `Темп: ${L < 350 ? 'один момент сцены' : 'один-два момента сцены'}, время не перескакивает. ${stop}`;
-    const n = Math.round(Math.max(500, Math.min(2400, L * 1.4)) / 100) * 100;
+    const n = Math.round(Math.max(500, L * 1.4) / 100) * 100;
     return `Темп: пост игрока — около ${Math.round(L / 50) * 50 || 50} знаков; ответ — соразмерный, ориентир ~${n} знаков текста (плашки не в счёт), ${L < 350 ? 'один момент сцены' : 'один-два момента сцены'}, время не перескакивает. ${stop}`;
 }
 
@@ -618,7 +622,8 @@ export function tastePrompt(type) {
         const gold = goldFor(S);
         if (gold.length) out.push(`Образцы — посты ${A.shortName(S)}, которые игроку понравились. Слова и ситуации не копируй — держи этот уровень, ритм и манеру:\n${gold.map(g => `«${g.text}»`).join('\n—\n')}`);
     }
-    const tempo = tempoLine();
+    // 1.8: продолжение поста (и «Продолжить» таверны) — ориентир длины «на ответ» ему только мешает
+    const tempo = type === 'continue' ? '' : tempoLine();
     if (tempo) out.push(tempo);
     return out.join('\n');
 }
@@ -674,6 +679,44 @@ const EDIT_SYSTEM = (S, P) => `Ты — редактор ответа в рол�
 Отдельно оцени ответ целиком — grave: "gallop" — перескочил время, свернул или закрыл сцену, не оставив места реакции игрока; "deaf" — не ответил на главное из поста игрока; "god" — за игрока написано много нового, чего она не писала (больше трети ответа); иначе "". Ставь grave только когда провал грубый и очевидный.
 Ответь только JSON: {"fixes":[{"q":"точная цитата из ответа, слово в слово, как есть","fix":"чем заменить","kind":"god|slop|rule"}],"grave":"","why":"если grave — одной фразой, что именно не так"}`;
 
+/** Запрос редактору: ход игрока, что было раньше, штампы, правила, кубик — и текст на проверку. → { j, u } */
+async function askEditor(i, body, { part = false } = {}) {
+    const t = T(), chat = A.chatArr();
+    const turn = turnBefore(i);
+    const u = turn.mine.length ? turn.mine[turn.mine.length - 1] : -1;
+    const S = speakerOf(i) || 'персонаж', P = user();
+    const hits = slopHits(body);
+    const rules = t.rules.filter(r => !r.off).map(r => r.t);
+    const mineText = cutMid(turn.mine.map(k => A.plainText(chat[k].mes)).join('\n\n'), 12000);
+    // 0.93: что на этот ход решил кубик — попадание в неё по кубику не «за игрока»
+    let dice = '';
+    try { dice = u >= 0 ? String(A.luckFor?.(u) || '') : ''; } catch { /* */ }
+    const j = await A.askJson([{ role: 'system', content: EDIT_SYSTEM(S, P) }, {
+        role: 'user', content: [turn.earlier.length ? `Раньше в сцене (это уже было — упоминать и откликаться можно):\n${turn.earlier.map(k => `[${A.shortName(A.canonName(chat[k].name) || chat[k].name || '?')}] ${cutMid(A.plainText(chat[k].mes), 4000)}`).join('\n—\n')}` : '',
+            mineText ? `Ход игрока (${P}) — всё, что она написала перед ответом:\n${mineText}` : 'Поста игрока перед ответом нет.',
+            hits.length ? `Штампы, найденные в ответе:\n${hits.map(h => `- «${h.q}» (${h.t}${h.fix ? ` → ${h.fix}` : ''})`).join('\n')}` : '',
+            rules.length ? `Правила игрока:\n${rules.map(r => `- ${r}`).join('\n')}` : '',
+            dice ? `Кубик Life решил на этот ход (это НЕ «за игрока» — не убирай и не смягчай, «god» на это не ставь): ${dice}` : '',
+            part ? `Ответ модели (${S}) — только его вторая половина, первая уже проверена; grave не ставь:\n${A.cut(body, 18000)}` : `Ответ модели (${S}):\n${A.cut(body, 9000)}`].filter(Boolean).join('\n\n'),
+    }], 1800, { what: 'Редактор', check: (x) => Array.isArray(x?.fixes) });
+    return { j, u };
+}
+
+/** Правки редактора — в текст, по точной цитате. → { text, list: [{ from, to, kind }] } */
+function applyFixes(text, fixes, max = 6) {
+    const list = [];
+    for (const f of arr(fixes).slice(0, max)) {
+        const q = str(f?.q), fix = typeof f?.fix === 'string' ? f.fix.trim() : null;
+        if (q.length < 4 || fix == null || fix === q) continue;
+        const hit = A.locate(text, q);
+        if (!hit?.exact || !text.includes(hit.from)) continue;
+        text = text.replace(hit.from, () => fix);
+        list.push({ from: hit.from, to: fix, kind: ['god', 'slop', 'rule'].includes(str(f?.kind)) ? str(f.kind) : 'rule' });
+    }
+    return { text, list };
+}
+const tidySpaces = (t) => t.replace(/[ \t]{2,}/g, ' ').replace(/ +([.,!?…])/g, '$1').replace(/\n{3,}/g, '\n\n');
+
 /**
  * Редактор: сразу после ответа. Вернёт { fixed, grave, why, rerolled }.
  * Правки — точечные, по цитате; исходные фразы лежат в чате (↩ под постом). Грубый провал — один прицельный реролл на её пост.
@@ -712,23 +755,7 @@ async function polishRun(i, type = 'normal') {
     holdPhase(i);
     A.paintSoon?.();
     try {
-        const turn = turnBefore(i);
-        const u = turn.mine.length ? turn.mine[turn.mine.length - 1] : -1;
-        const S = speakerOf(i) || 'персонаж', P = user();
-        const hits = slopHits(m.mes);
-        const rules = t.rules.filter(r => !r.off).map(r => r.t);
-        const mineText = cutMid(turn.mine.map(k => A.plainText(chat[k].mes)).join('\n\n'), 12000);
-        // 0.93: что на этот ход решил кубик — попадание в неё по кубику не «за игрока»
-        let dice = '';
-        try { dice = u >= 0 ? String(A.luckFor?.(u) || '') : ''; } catch { /* */ }
-        const j = await A.askJson([{ role: 'system', content: EDIT_SYSTEM(S, P) }, {
-            role: 'user', content: [turn.earlier.length ? `Раньше в сцене (это уже было — упоминать и откликаться можно):\n${turn.earlier.map(k => `[${A.shortName(A.canonName(chat[k].name) || chat[k].name || '?')}] ${cutMid(A.plainText(chat[k].mes), 4000)}`).join('\n—\n')}` : '',
-                mineText ? `Ход игрока (${P}) — всё, что она написала перед ответом:\n${mineText}` : 'Поста игрока перед ответом нет.',
-                hits.length ? `Штампы, найденные в ответе:\n${hits.map(h => `- «${h.q}» (${h.t}${h.fix ? ` → ${h.fix}` : ''})`).join('\n')}` : '',
-                rules.length ? `Правила игрока:\n${rules.map(r => `- ${r}`).join('\n')}` : '',
-                dice ? `Кубик Life решил на этот ход (это НЕ «за игрока» — не убирай и не смягчай, «god» на это не ставь): ${dice}` : '',
-                `Ответ модели (${S}):\n${A.cut(body, 9000)}`].filter(Boolean).join('\n\n'),
-        }], 1800, { what: 'Редактор', check: (x) => Array.isArray(x?.fixes) });
+        const { j, u } = await askEditor(i, body);
         if (A.chatArr()[i] !== m || pkey(i) !== key || A.chatArr().length - 1 !== i) return res;   // свайпнула или уже ответила
         const grave = ['gallop', 'deaf', 'god'].includes(str(j.grave)) ? str(j.grave) : '';
         const why = str(j.why).slice(0, 200);
@@ -747,19 +774,11 @@ async function polishRun(i, type = 'normal') {
         }
         const list = [];
         if (t.auto.fix) {
-            let text = m.mes;
-            for (const f of arr(j.fixes).slice(0, 6)) {
-                const q = str(f?.q), fix = typeof f?.fix === 'string' ? f.fix.trim() : null;
-                if (q.length < 4 || fix == null || fix === q) continue;
-                const hit = A.locate(text, q);
-                if (!hit?.exact || !text.includes(hit.from)) continue;
-                const to = fix || '';
-                text = text.replace(hit.from, to);
-                list.push({ from: hit.from, to, kind: ['god', 'slop', 'rule'].includes(str(f?.kind)) ? str(f.kind) : 'rule' });
-            }
+            const r = applyFixes(m.mes, j.fixes);
+            let text = r.text;
+            list.push(...r.list);
             if (list.length) {
-                text = text.replace(/[ \t]{2,}/g, ' ').replace(/ +([.,!?…])/g, '$1').replace(/\n{3,}/g, '\n\n');
-                const ok = await A.setMesText(i, text);
+                const ok = await A.setMesText(i, tidySpaces(text));
                 if (!ok) list.length = 0;
             }
         }
@@ -774,6 +793,35 @@ async function polishRun(i, type = 'normal') {
         busy.delete(key);
         A.paintSoon?.();
     }
+}
+
+// ───────────── 1.8: дописанная часть («⤓ Продолжить», more.js) ─────────────
+
+/** Дописанное — тем же редактором (за игрока, штампы, правила), без реролла. → { text, list }; в пост кладёт more.js. */
+export async function polishPart(i, part) {
+    const none = { text: part, list: [] };
+    if (!tasteOn() || !A.hasChat() || !T().auto.fix || String(part || '').length < 120) return none;
+    if (CM().polish[pkey(i)]?.off) return none;   // вернула правки редактора — этот пост сам не трогаю
+    const { j } = await askEditor(i, part, { part: true });
+    const r = applyFixes(part, j.fixes);
+    return r.list.length ? { text: tidySpaces(r.text).trim(), list: r.list } : none;
+}
+/** Правки дописанного — к записи редактора у этого варианта («✨ причесано», «что», «↩ вернуть» — общие); «не ответил на
+ *  главное» снимается: продолжение писалось ровно про это. */
+export function polishAdd(i, list) {
+    const P = CM().polish, k = pkey(i), r = P[k];
+    const deaf = r?.grave === 'deaf' && !r.rerolled;
+    if (!arr(list).length && !deaf) return;
+    P[k] = { ...(r || { why: '' }), list: [...arr(r?.list), ...arr(list)], grave: deaf ? '' : r?.grave || '' };
+    A.saveMeta();
+}
+/** Контролёр решил, что ответ не отозвался на главное, — чем именно ('' — не решал). */
+export function deafWhy(i) {
+    try { const r = tasteOn() && A.hasChat() ? CM().polish[pkey(i)] : null; return r?.grave === 'deaf' ? str(r.why) : ''; } catch { return ''; }
+}
+/** Брак ли дописанное: отказ, повтор по кругу, каша… → { id, t, q } или null. */
+export function junkText(text) {
+    try { return junkCheck(text, { on: { ...T().junk, short: false } }); } catch { return null; }
 }
 
 /** Вернуть, как было до редактора (и больше этот пост сам не трогать). */

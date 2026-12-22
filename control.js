@@ -686,6 +686,8 @@ async function onCCClick(ev) {
         case 'chat': {
             const id = el.dataset.v;
             closeCC();
+            // 1.8: «Дальше» после ответа персонажа — «⤓ Продолжить» Life (ещё столько же прозы); таверновское заново гоняло блоки и шапку
+            if (id === 'option_continue' && api.moreLast?.()) break;
             setTimeout(() => { const $ = window.jQuery; if ($) $(`#${id}`).trigger('click'); else document.getElementById(id)?.click(); }, 260);
             break;
         }
