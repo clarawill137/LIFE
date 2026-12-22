@@ -15,6 +15,8 @@ import { pregnancies } from './zr.js';
 import { hasShards } from './shards.js';
 import { whereAll } from './whois.js';
 import { eraId } from './scope.js';
+import { toneGet } from './modes.js';
+import { moodBrief } from './mood.js';
 
 let A = null;
 export function initLuck(api) { A = api; }
@@ -327,13 +329,33 @@ function callRoll(u, who) {
     logAdd(u, 'call', `${A.shortName(who)}${doing ? ` (${doing.slice(0, 40)})` : ''}: ${nat} — ${CALL_OUT[lvl]}`);
     return { who, nat, lvl, t: CALL_OUT[lvl] };
 }
-export const BEAT_OUT = { later: 'сдержался — внешне почти ничего, прорвётся позже', low: 'тише, чем ждёшь', mid: 'как в характере', high: 'сильнее, чем ждёшь', burst: 'прорвало — то, что обычно прячет' };
+export const BEAT_OUT = { later: 'вслух почти ничего — внутри сносит, прорвётся позже', low: 'вслух тише, чем ждёшь, — внутри в полный рост', mid: 'как в характере', high: 'сильнее, чем ждёшь', burst: 'прорвало — то, что обычно прячет' };
+// 1.10: кубик решает, сколько видно снаружи. Раньше модели уходило «сдержался — внешне почти ничего» и «тише, чем ждёшь» —
+// и она выключала чувство совсем: так сухо вышла почти половина сильных моментов. Теперь прямо: внутри — в полный размер.
+const BEAT_SAY = {
+    later: 'вслух почти ничего, слова застряли, а внутри сносит: разверни это в мыслях на абзац-два, в руках и взгляде видно; вслух прорвётся позже',
+    low: 'отвечает тише, чем ждёшь: руками и взглядом больше, чем словами; внутри — в полный рост, на абзац-два мыслей',
+    mid: 'как в характере и в полную силу — и вслух, и в голове',
+    high: 'сильнее, чем ждёшь, — вслух, телом и в голове',
+    burst: 'прорвало: вслух выходит то, что обычно прячет, — целиком, не одной фразой',
+};
+/** Нежнятинка, огонь или близость в сцене — отмалчиваться не с чего: сдвиг вверх, «почти ничего» не выпадает. */
+function warmShift() {
+    try {
+        if (toneGet('tender') >= 40 || toneGet('passion') >= 40) return 5;
+        const b = moodBrief();
+        if (b.intim || (b.bond && b.bond.tone?.id !== 'apart')) return 5;
+    } catch { /* */ }
+    return 0;
+}
 function beatRoll(u, who, what) {
     const nat = d20();
-    const k = nat <= 3 ? 'later' : nat <= 8 ? 'low' : nat <= 15 ? 'mid' : nat <= 19 ? 'high' : 'burst';
+    const up = warmShift();
+    const t = Math.min(nat + up, nat === 20 ? 20 : 19);
+    const k = t <= 3 ? 'later' : t <= 8 ? 'low' : t <= 15 ? 'mid' : t <= 19 ? 'high' : 'burst';
     if (k === 'later') M().later.push({ who, what, from: A.chatArr().length, n: 2 + (nat % 3) });
-    logAdd(u, 'beat', `${A.shortName(who)} на «${what}»: ${nat} — ${BEAT_OUT[k]}`);
-    return { who, what, nat, k, t: BEAT_OUT[k] };
+    logAdd(u, 'beat', `${A.shortName(who)} на «${what}»: ${nat}${up ? ` +${up}` : ''} — ${BEAT_OUT[k]}`);
+    return { who, what, nat, k, t: BEAT_OUT[k], ...(up ? { up } : {}) };
 }
 export const CUE_OUT = ['ничего не всплыло — пусто, только тень знакомого', 'смутный обрывок — ощущение, запах или звук', 'ясный кусок — короткая сцена из прошлого', 'яркое воспоминание целиком'];
 function cueRoll(u, who, what) {
@@ -347,7 +369,7 @@ function joinNote(rec) {
     if (!rec) return [];
     const out = [];
     if (rec.call) out.push(`[Дозвон — кубик Life: ${A.shortName(rec.call.who)} — ${rec.call.t}.${rec.call.lvl < 2 ? ' В этом ответе от него ни слова: гудки, сброс или «абонент недоступен» — по эпохе.' : ''}]`);
-    if (rec.beat) out.push(`[Реакция — кубик Life: ${A.shortName(rec.beat.who)} на «${rec.beat.what}» — ${rec.beat.t}. Направление — по характеру; кубик решает только силу и время.]`);
+    if (rec.beat) out.push(`[Реакция — кубик Life: ${A.shortName(rec.beat.who)} на «${rec.beat.what}» — ${BEAT_SAY[rec.beat.k] || rec.beat.t}. Что именно чувствует — по характеру; кубик решает только, сколько видно снаружи и когда.]`);
     if (rec.cue) out.push(`[Память — кубик Life: у ${A.shortName(rec.cue.who)} зацепка «${rec.cue.what}» — ${rec.cue.t}. Что именно — реши по его прошлому и тому, что он уже помнит; не больше, чем выпало.]`);
     return out;
 }

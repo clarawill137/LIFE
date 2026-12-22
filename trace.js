@@ -30,7 +30,7 @@ export function initTrace(api) {
     if (E.GENERATION_STARTED) eventSource.on(E.GENERATION_STARTED, (type, _o, dry) => { if (!dry && type !== 'quiet') { armed = true; last = []; } });
     if (E.WORLD_INFO_ACTIVATED) eventSource.on(E.WORLD_INFO_ACTIVATED, (entries) => {
         if (!armed || !Array.isArray(entries)) return;
-        last = entries.slice(0, 80).map(e => ({ w: String(e?.world || ''), c: String(e?.comment || (Array.isArray(e?.key) ? e.key.slice(0, 3).join(', ') : '') || `#${e?.uid ?? '?'}`).slice(0, 80), k: e?.constant ? 'c' : '' }));
+        last = entries.slice(0, 140).map(e => ({ w: String(e?.world || ''), c: String(e?.comment || (Array.isArray(e?.key) ? e.key.slice(0, 3).join(', ') : '') || `#${e?.uid ?? '?'}`).slice(0, 80), k: e?.constant ? 'c' : '' }));
     });
     const got = (id) => {
         const i = Number(id);

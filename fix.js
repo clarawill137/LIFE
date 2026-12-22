@@ -558,6 +558,7 @@ function noteCap(m, id) {
     if (!n) return '';
     const full = on.has(`cap${id}`);
     const cam = n.src === 'cam';
+    if (n.src === 'nut') return `<div class="lf-fix-cap"><span class="lf-fix-cap-t" title="тот же ответ, но мыслей и чувств больше">🫀 <b>толще</b> — переписан изнутри</span></div>`;
     const t = cam ? String(n.t).replace(/^Проверка кодом[^\n]*\n/, '').replace(/\nПерепиши этот ответ[\s\S]*$/, '') : n.t;
     return `<div class="lf-fix-cap${full ? ' open' : ''}"><button class="lf-fix-cap-t" data-act="fx-cap" data-mes="${id}" title="замечание, по которому переписан этот вариант">${cam ? '🎥 <b>по замечанию камеры:</b>' : '💬 <b>по замечанию:</b>'} «${esc(full ? t : A.cut(t, 70))}»</button>${full ? `<button data-act="fx-cap-copy" data-mes="${id}" title="скопировать">⧉</button>` : ''}</div>`;
 }
@@ -572,7 +573,7 @@ function proseOf(mes) {
 /** Последний ответ: замечание ждёт свайпа (index.js вклеит noteOnce в конец промпта). */
 function noteArm(i, t, o = {}) {
     const m = A.chatArr()[i];
-    const src = o.src === 'cam' ? 'cam' : '';
+    const src = ['cam', 'nut'].includes(o.src) ? o.src : '';   // 'nut' — «↻ толще» (1.10, nutro.js)
     M().note = { i, t: String(t).slice(0, src ? 1500 : 600), old: A.cut(proseOf(m.mes), 36000), len: (m.swipes || [m.mes]).length, at: Date.now(), who: speakerOf(i), src };
     A.saveMeta();
 }
@@ -598,6 +599,10 @@ ${n.t}
 Ниже — прошлый вариант этого ответа. Напиши его заново: всё, чего замечание не касается, сохрани (ход сцены, события, удачные реплики и детали можно оставить почти дословно); то, о чём замечание, — исправь по-настоящему. Стиль и оформление — как обычно, плашки — как всегда; объём — как сказано в замечании и в «Камере». Само замечание в тексте не упоминай.
 Прошлый вариант:
 «${n.old}»]`;
+    if (n.src === 'nut') return `[Правка игрока «↻ толще» — это тот же ответ, переписанный, а не новый ход: ${n.t}
+Ниже — прошлый вариант. Он — скелет: события, порядок и реплики вслух оставь почти дословно, а между ними допиши то, чего в нём нет, — голову и тело персонажа. Объём станет больше — так и надо. Шапка, карточки и плашки — как всегда. Об этой правке в тексте не упоминай.
+Прошлый вариант:
+«${n.old}»]`;
     return `[Правка по замечанию игрока — это тот же ответ, переписанный, а не новый ход.
 Замечание: «${n.t}»
 Ниже — прошлый вариант этого ответа. Напиши его заново с учётом замечания: всё, чего замечание не касается, сохрани (ход сцены, события, удачные реплики и детали можно оставить почти дословно); то, о чём замечание, — исправь по-настоящему, а не косметически. Длина, стиль и оформление — как обычно; плашки — как всегда. Само замечание в тексте не упоминай.
@@ -619,7 +624,7 @@ export function noteGenEnd() {
     m.extra.life_note = note;
     try { if (Array.isArray(m.swipe_info) && m.swipe_info[m.swipe_id]) m.swipe_info[m.swipe_id].extra = { ...(m.swipe_info[m.swipe_id].extra || {}), life_note: note }; } catch { /* */ }
     // замечание камеры — про этот пост (деталь, вода, объём), а не привычка игрока: «Вкусу» не в обучение
-    if (n.src !== 'cam') { try { whyLearn(n.who || speakerOf(n.i), n.t); } catch (e) { console.warn('[Life] по замечанию: вкус', e); } }
+    if (!n.src) { try { whyLearn(n.who || speakerOf(n.i), n.t); } catch (e) { console.warn('[Life] по замечанию: вкус', e); } }
     A.saveMeta();
     try { A.ctx().saveChat?.(); } catch { /* */ }
     A.paintSoon?.();

@@ -44,10 +44,16 @@ export function ledParse(modes) {
     }).filter(([l, t]) => l || t).slice(0, 20);
 }
 
+const NUTRO = /\[ГЛАВНОЕ В ЭТОМ ОТВЕТЕ[\s\S]*?Потом пиши\.\]/;
 /** Перехват (consume): что вело этот ответ. modes — конец промпта; named — разделы заметки [{ label }]. */
 export function ledCapture(type, modes, named = []) {
     if (!A?.hasChat?.() || ['quiet', 'impersonate', 'continue'].includes(type)) return;
-    pending = { type, list: ledParse(modes).map(([l, t]) => [l, A.cut(t, 260)]), note: named.map(x => x?.label).filter(Boolean).slice(0, 24), at: Date.now() };
+    // 1.10: «Нутро» — одной строкой (что внутри сейчас), а не шестью кусками; разделов заметки — до 48: на 24-м обрезалось,
+    // и Мозга в «Что вело ответ» не было видно, хотя в модель он уходил
+    const nut = String(modes || '').match(NUTRO)?.[0] || '';
+    const list = ledParse(nut ? String(modes).replace(NUTRO, '') : modes).map(([l, t]) => [l, A.cut(t, 260)]);
+    if (nut) list.push(['🫀 Нутро', A.cut((nut.match(/◆ СЕЙЧАС В [^\n]*/)?.[0] || '').replace(/^◆ СЕЙЧАС В \S+\s*/, '').replace(/ Всё это идёт в мысли[\s\S]*$/, '') || 'мысли, Пульт и образец', 260)]);
+    pending = { type, list, note: named.map(x => x?.label).filter(Boolean).slice(0, 48), at: Date.now() };
 }
 
 function ledReceived(i) {

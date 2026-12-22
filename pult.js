@@ -342,6 +342,16 @@ export function pultPrompt(type, consume = false) {
 }
 
 /** Разовое: бросок d20, заказ сцены, «✎ в стиле». Идёт после тона. */
+/** 1.10 — для «Нутра»: что заказано на этот ответ и какие указания в силе, одними названиями (сюрприз не называю). */
+export function pultAsk(type) {
+    if (!pultOn() || !A?.hasChat?.() || ['quiet', 'impersonate', 'continue'].includes(type)) return { orders: [], temp: [] };
+    const name = (o) => (o.hid ? 'сюрприз' : A.cut(String(o.title || '').replace(/^[^\p{L}\d«]+/u, '').trim() || 'своя сцена', 60));
+    let orders = [];
+    try { orders = ordersFor(targetOf(type), false).map(name); } catch { /* */ }
+    const uc = userCount();
+    return { orders, temp: M().temp.filter(x => tempLeft(x, uc) > 0).map(x => A.cut(x.text, 90)) };
+}
+
 export function pultOnce(type, consume = false, mask = false) {
     if (!pultOn() || !A?.hasChat?.() || type === 'quiet' || type === 'impersonate' || type === 'continue') return '';
     const p = M();
@@ -921,6 +931,7 @@ export function pultHtml() {
         ${nowRow()}
         ${sentHtml()}
         ${holdHtml()}
+        ${(() => { try { return A.nutroHtml?.() || ''; } catch (e) { console.warn('[Life] нутро: блок', e); return ''; } })()}
         ${styleBlock()}
         ${genreBlock()}
         ${toneBlock()}

@@ -111,6 +111,8 @@ import { initCast, castPrompt } from './cast.js';
 import { initKnock, knockClick, paintKnock, knockSceneHtml } from './knock.js';
 import { initTidy, tidyMessage, tidyEnt } from './tidy.js';
 import { initMend, mendWanted, mendPost, mendLast, setMesText } from './mend.js';
+import { initNutro, nutroPrompt, nutroClick, nutroHtml, paintNutro } from './nutro.js';
+import { initFit, fitStash, fitLine, fitHtml, fitClick } from './fit.js';
 import { initMore, moreOk, moreBtn, moreBase, moreActive, moreIntercept, moreLast, moreClick, paintMore } from './more.js';
 import { initTaste, tastePrompt, tasteOnce, tasteChron, tasteAfterPost, paintTaste, tasteClick, tasteHtml, polish, tasteSnap, tasteEdited, tasteGenEnd, paintOocBar, oocFor, oocPrompt, junkOf } from './taste.js';
 import { initArt, onArtClick, artOnReceived, artTidy, paintArt, onArtPick } from './art.js';
@@ -185,10 +187,10 @@ import { initNav, navSync, navKey, navHomeHtml, navAfter, navClick, navCfgHtml, 
 import { initWalls, wallsFilter, wallsReady, wallsPrompt, wallsChron, wallsAfterPost, wallsSceneHtml, wallsClick, paintWalls, wallsSees, wallsWho, wallsAway, wallsDrop } from './walls.js';
 import { initCut, paintCut, cutClick, isCutMsg } from './cut.js';
 import { initPick, pickCCHtml, pickCC } from './pick.js';
-import { duoCardPrompt } from './duo.js';
+import { duoCardPrompt, duoLiveFor } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '1.9.0';
+const VERSION = '1.10.0';
 const PROMPT_KEY = 'life_move';
 // 0.90 (SunnyMemories «якорь глубины», «Берём»): «Последние дни» — на одном месте промпта, сдвигается раз в N ответов.
 // Начало промпта до этого места не меняется — кэш Opus (claude.cachingAtDepth в config.yaml таверны) не слетает.
@@ -1188,6 +1190,8 @@ function updateMovePrompt(type, consume = false) {
     try { const qp = settings().enabled && hasChat() ? cuePrompt(type) : ''; if (qp) modes = [modes, qp].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] команды', e); }
     // 1.7: настроение ставит сама модель — служебная метка ⟦LF:…⟧ в конце ответа (Инстинкты → ⚙)
     try { const tp = settings().enabled && hasChat() ? instTagPrompt(type) : ''; if (tp) modes = [modes, tp].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] метка настроения', e); }
+    // 1.10: 🫀 Нутро — главный заказ ответа: изнутри, что с ним сейчас, Пульт и образец; последним, после него — только её OOC
+    try { const nu = settings().enabled && hasChat() ? nutroPrompt(type) : ''; if (nu) modes = [modes, nu].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] нутро', e); }
     // 1.6: ✎ OOC — «📌 Всегда» и «✎ Сейчас» — последним блоком, ближе всего к ответу (её просьба 15.12)
     try { const op = settings().enabled && hasChat() ? oocPrompt(type) : ''; if (op) modes = [modes, op].filter(Boolean).join('\n'); } catch (e) { console.warn('[Life] OOC', e); }
     try { paintKnock(); } catch (e) { console.warn('[Life] стук', e); }
@@ -1226,6 +1230,8 @@ globalThis.life_intercept = async function (_chat, _size, _abort, type) {
     try { fmtStrip(_chat); } catch (e) { console.warn('[Life] оформление', e); }
     // 1.7: метки настроения ⟦LF:…⟧ модели не уходят (если где-то осталась)
     try { instTagStrip(_chat); } catch (e) { console.warn('[Life] метка настроения', e); }
+    // 1.10: подгонка запроса для Claude — запомнить посты этого хода (после глухих стен) и дать место
+    try { if (type !== 'quiet' || moreActive()) fitStash(_chat, type === 'quiet' ? 'continue' : type); } catch (e) { console.warn('[Life] подгонка запроса', e); }
 };
 
 async function removeMarker(id) {
@@ -1530,12 +1536,30 @@ async function rereadChron(i) {
 const polishing = new Set();   // посты у редактора «Вкуса» — Летописец читает после него
 const chronPending = () => chronTimers.size > 0 || chronBusy.size > 0 || chronQueue.length > 0 || polishing.size > 0;
 /** Перед ответом модели на пост игрока: дочитать последний ответ (если ещё не) и подождать — не дольше chron.waitSec. */
+/** 1.10: ответы, которые Летописец так и не прочёл: вкладку закрыли или обновили, пока он ждал свою паузу. В её чате так
+ *  пропало 8 из последних 21 — Мозг, раны и «Внутри» про них не знали. Дочитываю последние (не больше двух подряд) — когда
+ *  она отвечает и при открытии чата. Чат, где Летописец ещё не работал, не трогаю. */
+function chronMissed(max = 2) {
+    const chat = chatArr();
+    const out = [];
+    for (let i = chat.length - 1; i >= 0 && i > chat.length - 12 && out.length < max; i--) {
+        if (!shouldChron(i)) continue;
+        if (chronOf(i)) return out.reverse();
+        if (!chronBusy.has(i) && !chronTimers.has(i) && !chronQueue.some(([x]) => x === i)) out.push(i);
+    }
+    const near = Object.keys(chronStore() || {}).some(k => Number(k.split(':')[0]) > chat.length - 40);
+    return near ? out.reverse() : [];
+}
+function chronCatch() {
+    try { const list = chronMissed(); for (const i of list) queueChron(i); if (list.length) console.info(`[Life] Летописец: дочитываю #${list.join(', #')}`); return list.length; } catch (e) { console.warn('[Life] Летописец: дочитать', e); return 0; }
+}
 async function chronReady(type) {
     if (['quiet', 'swipe', 'regenerate', 'continue', 'impersonate'].includes(type)) return;
     const s = settings();
     if (!s.enabled || !s.chron.on || !hasChat()) return;
     const chat = chatArr();
     if (!chat[chat.length - 1]?.is_user) return;   // в группе отвечают подряд — следующего не задерживать
+    chronCatch();
     flushChron();
     const until = Date.now() + Math.max(0, Math.min(90, Number(s.chron.waitSec ?? 25) || 0)) * 1000;
     while (chronPending() && Date.now() < until) await new Promise(r => setTimeout(r, 250));
@@ -2118,7 +2142,7 @@ function relPrompt() {
             if (!body && !last) return '';
             return `${body || `${A} и ${B}`}${last ? `. Недавно: ${last}` : ''}`;
         }).filter(Boolean);
-        if (lines.length) out.push(`[Отношения сейчас — чувства не всегда взаимны (→ — кто к кому), играй их в поведении, не называя: ${lines.join('. ')}.]`);
+        if (lines.length) out.push(`[Отношения сейчас — чувства не всегда взаимны (→ — кто к кому), это видно в поступках, словах и мыслях; названий шкал и цифр не пиши: ${lines.join('. ')}.]`);
     }
     try { const t = triPrompt(here); if (t) out.push(t); } catch (e) { console.warn('[Life] треугольники: заметка', e); }
     return out.join('\n');
@@ -4806,6 +4830,7 @@ function onChatChanged() {
     setTimeout(() => { careAuto().catch(e => console.warn('[Life] разгрузка сама', e)); }, 11000);   // 1.9
     // 0.18.12: исключение — пост, где картинка карточки висит второй раз (см. art.js), перерисовывается он один
     setTimeout(() => { try { artTidy(); } catch (e) { console.warn('[Life] карточки', e); } }, 2500);
+    { const c0 = ctx().chatId; setTimeout(() => { if (hasChat() && ctx().chatId === c0 && !genActive) chronCatch(); }, 14000); }   // 1.10
     // 0.18.7: на открытии чата старые посты НЕ трогаем и не перерисовываем — после 0.18.4 Safari падал,
     // как только долистывали до конца чата (перерисованный последний пост). Огрызок чинится только у нового поста.
 }
@@ -5043,6 +5068,15 @@ jQuery(async () => {
         chatClicks.push((act, el) => camClick(act, el));
         hubMods.push({ pre: 'cam-', click: camClick, label: 'Камера' });
     } catch (e) { console.warn('[Life] камера', e); }
+    // 1.10: «🫀 Нутро» — толще изнутри (последний заказ и мерка под ответом) и «🧵 подгонка запроса» для Claude
+    try {
+        initFit(extApi);
+        initNutro({ ...extApi, genActive: () => genActive, openPult: () => openPult(), sceneBrief: () => sceneBrief(-1), fightNow: () => fightNow(), duoWith: (S) => duoLiveFor(S), thick: (i, t) => noteRewrite(i, t, { src: 'nut' }),
+            fitLine: () => fitLine(), fitHtml: () => fitHtml(), fitClick: (a, el) => fitClick(a, el) });
+        painters.push((el, id) => paintNutro(el, id));
+        chatClicks.push((act, el) => nutroClick(act, el));
+        hubMods.push({ pre: 'nu-', click: nutroClick, label: 'Нутро' });
+    } catch (e) { console.warn('[Life] нутро', e); }
     initReply({ ...extApi, onChoice: (u, c) => echoAdd(u, c), rulesJoin: (u) => rulesJoin(u), johariJoin: (u) => johariJoin(u), riskJoin: (u) => riskJoin(u), luckJoin: (u) => luckJoin(u), cameraJoin: (u) => cameraJoin(u) });
     // 0.88: шанс на попытку — кубик кодом, разбор тем же запросом «Не пропусти»
     try {
@@ -5096,7 +5130,7 @@ jQuery(async () => {
     chatClicks.push((act, el) => chronoClick(act, el));
     hubMods.push({ pre: 'clk-', click: chronoClick, label: 'Хронометр' });
     // 0.80: Пульт мастера
-    try { initPult({ ...extApi, openPult, groupMembers: () => groupMembers?.() || [], peopleList }); } catch (e) { console.warn('[Life] пульт', e); }
+    try { initPult({ ...extApi, openPult, groupMembers: () => groupMembers?.() || [], peopleList, nutroHtml: () => nutroHtml() }); } catch (e) { console.warn('[Life] пульт', e); }
     painters.push((el, id) => paintPult(el, id));
     chatClicks.push((act, el) => pultChatClick(act, el));
     hubMods.push({ pre: 'pu-', click: pultClick, label: 'Пульт мастера' });

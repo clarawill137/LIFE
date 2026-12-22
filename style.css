@@ -6421,3 +6421,18 @@ body.lf-easy #chat .lf-more-live { font-size: calc(var(--mainFontSize, 15px) + 1
 /* 1.5.1 — Ангар в инвентаре: где вещь — строкой под названием */
 .lf-tile-s { display: block; margin-top: 2px; font-size: 10px; line-height: 1.15; opacity: .72; }
 .lf-tile-ang .lf-tile-ico { font-size: 30px; }
+
+/* 1.10 — 🫀 Нутро: чип под ответом и блок в Пульте */
+.mes .lf-nu { margin: 6px 6px 2px 0; display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; vertical-align: top; }
+.mes .lf-nu.open { display: block; }
+.lf-nu-t, .lf-nu-go { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; border: 1px solid rgba(217, 138, 150, .4); background: rgba(217, 138, 150, .08); color: inherit; font-size: 12.5px; line-height: 1.35; opacity: .85; cursor: pointer; text-align: left; }
+.lf-nu.dry .lf-nu-t { border-style: dashed; }
+.lf-nu-go { opacity: 1; background: rgba(217, 138, 150, .2); }
+.lf-nu-box { margin-top: 8px; padding: 10px 12px; border-radius: 14px; border: 1px solid rgba(217, 138, 150, .3); background: rgba(217, 138, 150, .06); font-size: 12.5px; line-height: 1.5; text-align: left; }
+.lf-nu-r { display: flex; gap: 8px; align-items: baseline; margin-bottom: 5px; overflow-wrap: anywhere; }
+.lf-nu-r small { flex: 0 0 52px; opacity: .6; font-size: 11px; }
+.lf-nu-b { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 6px; }
+.lf-nu-b button { padding: 6px 12px; border-radius: 999px; border: 1px solid rgba(217, 138, 150, .45); background: rgba(217, 138, 150, .14); color: inherit; font-size: 12.5px; cursor: pointer; }
+.lf-nu-n { display: block; opacity: .6; font-size: 11px; line-height: 1.4; }
+.lf-nu-sec .lf-seg { margin: 8px 0; }
+.lf-nu-peek { max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 ui-monospace, Menlo, monospace; padding: 10px 12px; margin: 8px 0 0; border-radius: 12px; border: 1px solid var(--lf-line2); background: rgba(0, 0, 0, .18); color: inherit; }

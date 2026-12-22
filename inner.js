@@ -352,14 +352,14 @@ export function innerPrompt(type) {
         const st = stateById(x.state?.id);
         // состояние поставил код-мозг и он на связи — играть его будет его заметка (кассета), вторую не шлём
         const byBrain = x.state?.src === 'brain' && !!globalThis.LifeBrain?.owns?.(who);
-        if (st && st[0] !== 'calm' && !byBrain && !(intim && st[0] === 'aroused')) out.push(`[Состояние ${W}: ${st[4]}${x.state.why ? ` — ${x.state.why}` : ''}. Играй в поведении, не называя.]`);
+        if (st && st[0] !== 'calm' && !byBrain && !(intim && st[0] === 'aroused')) out.push(`[Состояние ${W}: ${st[4]}${x.state.why ? ` — ${x.state.why}` : ''}. Оно идёт в мысли, в тело и в то, что ${g(f, 'он', 'она')} замечает; само название не пиши.]`);
         const sl = !intim && !mn.bondOn ? nowSlot(who) : null;
         if (sl && !SLEEP_RE.test(sl.what)) out.push(`[По распорядку у ${W} сейчас: ${sl.what}${sl.from ? ` (${sl.from}–${sl.to})` : ''}. ${g(f, 'Он', 'Она')} живёт своим днём: может заняться этим, позвать ${U} с собой или отложить ради того, что происходит, — но помнит.]`);
         const b = bodyState(who);
         // 1.6: жажда, хмель, холод и жара — и частота с паузами (bodyx.js): самое сильное первым, не каждый ответ
         let body = b.urgent;
         try { body = bodyxPace(who, [...b.urgent, ...bodyxExtra(who, f)], type, heavy); } catch (e) { console.warn('[Life] живые детали', e); }
-        if (body.length) out.push(`[Тело ${W}: ${body.join('; ')}. Пусть это проявится само, мелкой приметой в ${his} манере — полезет в холодильник, зевнёт, потянется к воде, поёжится, засмеётся громче обычного; без цифр, без нытья и не называя.]`);
+        if (body.length) out.push(`[Тело ${W}: ${body.join('; ')}. Пусть это проявится само, мелкой приметой в ${his} манере — полезет в холодильник, зевнёт, потянется к воде, поёжится, засмеётся громче обычного; без цифр и без нытья.]`);
         const sp = x.spark && (!x.spark.used || redo(x.spark.used)) ? x.spark : null;
         if (sp && !intim && !heavy) out.push(`[${W} только что зацепило: ${sp.t}. Пусть желание прорвётся в поведении — задержанный взгляд, комплимент, касание, поцелуй мимоходом или провокационная фраза; первого шага от ${U} не ждёт.]`);
         const arm = x.armed || (swipe && x.last && redo(x.last.mes) ? x.last : null);
