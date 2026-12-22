@@ -334,7 +334,18 @@ function pad2(n) { return String(n).padStart(2, '0'); }
 function absUrl(u) { try { return new URL(u, location.href).href; } catch { return u; } }
 /** картинка целиком, по краям — размытая она же (вместо обрезки) */
 function fitAttr(src) { return src ? ` style="--img:url('${esc(absUrl(src))}')"` : ''; }
-function hash(t) { let h = 0; t = String(t || ''); for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
+// посты по 17–30 тысяч знаков, и отпечаток одного и того же поста за раз спрашивает десяток модулей — считаем однажды
+const hashMemo = new Map();
+function hash(t) {
+    t = String(t || '');
+    const hit = t.length > 1500 ? hashMemo.get(t) : undefined;
+    if (hit !== undefined) return hit;
+    let h = 0;
+    for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0;
+    const r = (h >>> 0).toString(36);
+    if (t.length > 1500) { if (hashMemo.size > 400) hashMemo.clear(); hashMemo.set(t, r); }
+    return r;
+}
 function plural(n, one, few, many) {
     const a = Math.abs(n) % 100, b = a % 10;
     if (a > 10 && a < 20) return many;
@@ -358,14 +369,19 @@ function placeKey(loc) { return locParts(loc).map(norm).join('·'); }
 
 // 1.9: и без <compass>, <matrix>, <preg>. «Компас» — идеи, чего ещё НЕ было («Драма: …», «Вайлд: …»);
 // он стоит последним почти под каждым постом, и Летописец читал его как события, а «чем кончился пост» было не прозой, а им.
+const plainMemo = new Map();   // чистый текст поста — тоже один на всех, кто его просит
 function plainText(mes) {
-    return String(mes || '')
+    const src = String(mes || ''), hit = src.length > 1500 ? plainMemo.get(src) : undefined;
+    if (hit !== undefined) return hit;
+    const r = src
         .replace(/<(horae\w*|details|think|thinking|summary|style|script|compass|matrix|preg)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
         .replace(/<[^>]+>/g, ' ')
         .replace(/```[\s\S]*?```/g, ' ')
         .replace(/[*_~`#|]/g, '')
         .replace(/[ \t]+/g, ' ')
         .trim();
+    if (src.length > 1500) { if (plainMemo.size > 200) plainMemo.clear(); plainMemo.set(src, r); }
+    return r;
 }
 
 // даты: «20.11.2024», «2024/11/20», «20 ноября 2024»
@@ -1267,7 +1283,7 @@ function countCall(label, messages, out) {
 async function askStream(messages, maxTokens, onText, label = '') {
     const c = ctx();
     const s = settings();
-    const name = chronProfile();
+    const name = chronProfile(), was = chatIdNow();
     const p = name ? profiles().find(x => x.name === name) || profiles().find(x => x.id === name) : null;
     const send = (t) => { try { onText?.(t); } catch { /* */ } };
     if (p && c.ConnectionManagerRequestService?.sendRequest) {
@@ -1279,17 +1295,28 @@ async function askStream(messages, maxTokens, onText, label = '') {
             if (it) { for await (const ch of it) { const t = typeof ch === 'string' ? text + ch : String(ch?.text ?? text); if (t !== text) { text = t; send(text); } } }
             else text = String(typeof r === 'string' ? r : (r?.content ?? ''));
             countCall(label || callerLabel(), messages, text);
+            sameChat(was);
             if (text.trim()) { send(text); return text; }
-        } catch (e) { console.warn('[Life] поток: без потока', e); }
+        } catch (e) { if (e?.stale) throw e; console.warn('[Life] поток: без потока', e); }
     }
     const t = await askModel(messages, maxTokens, label);
     send(t);
     return t;
 }
 
+// Пока модель думала, она открыла другой чат — ответ не про него. Проверка была у половины тех, кто спрашивает, а у остальных
+// чужое ложилось в открытый чат: итог дня 2024-го — в сороковые (поймано на стенде 22.12). Теперь — здесь, одна на всех, и для
+// соседних расширок тоже: ошибка с пометкой stale, ничего не пишется и не переспрашивается. Чата не было (главная) — не судим.
+const chatIdNow = () => { try { return String(ctx().getCurrentChatId?.() || ''); } catch { return ''; } };
+function sameChat(was) {
+    if (!was || chatIdNow() === was) return;
+    throw Object.assign(new Error('Пока модель думала, открылся другой чат — сюда не записала. Вернись и нажми ещё раз'), { stale: true });
+}
+
 async function askModel(messages, maxTokens, label = '') {
     const c = ctx();
     const s = settings();
+    const was = chatIdNow();
     const who = label || callerLabel();
     if (!c.ConnectionManagerRequestService?.sendRequest) throw new Error('в таверне нет Connection Manager');
     const find = (name) => (name ? profiles().find(x => x.name === name) || profiles().find(x => x.id === name) : null);
@@ -1319,13 +1346,16 @@ async function askModel(messages, maxTokens, label = '') {
         console.warn(`[Life] Летописец: «${p.name}» — ${why}`);
         if (alt === p) throw new Error(`${why} — профиль «${p.name}»: проверь баланс и модель, или задай запасной профиль (Мир → ⚙)`);
         await new Promise(res => setTimeout(res, 1200));
+        sameChat(was);
         try { a = await once(alt, base); } catch (e2) { throw new Error(`${why} — и запасной «${alt.name}»: ${String(e2?.message || e2)}`); }
     }
+    sameChat(was);
     if (a.text.trim()) return a.text;
     // Пусто — обычно фильтр модели или мысли съели токены. Один раз переспросить сами: с запасом токенов и запасным профилем, если он задан.
     console.warn(`[Life] Летописец: пустой ответ${a.thought ? ' (одни размышления)' : ''} — переспрашиваю${alt !== p ? ` через «${alt.name}»` : ''}`);
     await new Promise(res => setTimeout(res, 1200));
     const b = await once(alt, Math.min(Math.round(base * 1.5), 16000));
+    sameChat(was);
     if (b.text.trim()) return b.text;
     if (a.thought || b.thought) throw new Error('пустой ответ Летописца: всё ушло в размышления — прибавь токенов (Мир → ⚙)');
     throw new Error(alt !== p ? 'пустой ответ Летописца — и у запасного профиля' : 'пустой ответ Летописца дважды — похоже, фильтр модели; помогает запасной профиль (Мир → ⚙)');
@@ -1341,6 +1371,7 @@ async function askDeep(messages, maxTokens, label = '') {
     const s = settings();
     const ch = s.chron;
     if (!ch.deepProfile && !ch.deepModel) return askModel(messages, maxTokens, label);
+    const was = chatIdNow();
     const who = label || callerLabel();
     if (!c.ConnectionManagerRequestService?.sendRequest) throw new Error('в таверне нет Connection Manager');
     const find = (name) => (name ? profiles().find(x => x.name === name) || profiles().find(x => x.id === name) : null);
@@ -1366,9 +1397,11 @@ async function askDeep(messages, maxTokens, label = '') {
     try { text = await once(base); } catch (e) {
         throw new Error(`умная модель («${p.name}»${ch.deepModel ? `, ${ch.deepModel}` : ''}): ${String(e?.message || e)} — проверь имя модели и баланс (Мир → ⚙)`);
     }
+    sameChat(was);
     if (text.trim()) return text;
     await new Promise(res => setTimeout(res, 1200));
     text = await once(Math.min(Math.round(base * 1.5), 32000));
+    sameChat(was);
     if (text.trim()) return text;
     throw new Error('умная модель дважды ответила пусто — похоже, фильтр или мысли съели токены');
 }
@@ -1633,7 +1666,7 @@ async function runChron(i, { force = false } = {}) {
         updateMovePrompt();
     } catch (e) {
         console.warn('[Life] Летописец:', e);
-        toast('warning', `${esc(String(e?.message || e))}<br><small>Тапни сюда — перечитает пост #${i}</small>`, '✦ Летописец', { timeOut: 12000, escapeHtml: false, onclick: () => { queueChron(i, { force: true }); toast('info', `Летописец перечитывает #${i}…`); } });
+        if (!e?.stale) toast('warning', `${esc(String(e?.message || e))}<br><small>Тапни сюда — перечитает пост #${i}</small>`, '✦ Летописец', { timeOut: 12000, escapeHtml: false, onclick: () => { queueChron(i, { force: true }); toast('info', `Летописец перечитывает #${i}…`); } });
     } finally {
         // упало посреди записи — что успело записаться, всё равно этого варианта (повторный конец — пустой)
         try { vfxEnd(vx); } catch { /* */ }

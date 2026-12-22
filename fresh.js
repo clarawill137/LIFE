@@ -58,10 +58,16 @@ export function stemRu(w) {
  * Не через границу фразы и не через имя; 3–6 слов, в них хотя бы два не служебных; трижды и в двух постах.
  * Кусок длинного оборота с тем же счётом выбрасывается — остаётся оборот целиком.
  */
-export function countWorn(posts, names = [], { min = 3, top = 30 } = {}) {
+export function countWorn(posts, names = [], o = {}) {
+    const c = wornCounter(names);
+    for (const p of posts) c.add(p);
+    return c.done(o);
+}
+/** Тот же счёт по одному посту: сорок ответов по 20 000 знаков — это почти секунда, и считать их можно кусками между делом. */
+function wornCounter(names = []) {
     const nameSet = new Set(names.flatMap(n => String(n || '').toLowerCase().replace(/ё/g, 'е').split(/[\s.-]+/)).filter(x => x.length > 1).map(stemRu));
     const grams = new Map();   // ключ основ → { n, posts:Set, first, last, form, at:[] }
-    for (const p of posts) {
+    const add = (p) => {
         const segs = String(p.text || '').replace(/ё/g, 'е').split(/[.!?…;:()«»"“”„\n]+|\s[—–-]\s/);
         const seen = new Set();
         for (const seg of segs) {
@@ -87,18 +93,21 @@ export function countWorn(posts, names = [], { min = 3, top = 30 } = {}) {
                 }
             }
         }
-    }
-    const cand = [...grams.entries()].filter(([, g]) => g.n >= min && g.posts.size >= 2);
-    // кусок длинного оборота — вон, если длинный встречается почти так же часто
-    // 1.9: у каждого длинного — счёт его кускам, а не сравнение всех со всеми (на 40 постах по 20 000 знаков — секунда на заметку)
-    const longer = new Map();
-    for (const [k2, g2] of cand) {
-        const w = k2.split(' ');
-        for (let len = 3; len < w.length; len++) for (let k = 0; k + len <= w.length; k++) { const sub = w.slice(k, k + len).join(' '); if ((longer.get(sub) || 0) < g2.n) longer.set(sub, g2.n); }
-    }
-    const keep = cand.filter(([k, g]) => !((longer.get(k) || 0) >= g.n * 0.8));
-    return keep.map(([key, g]) => ({ key, t: g.form, n: g.n, posts: g.posts.size, first: g.first, last: g.last, at: g.at }))
-        .sort((a, b) => b.n * (1 + a.t.split(' ').length / 6) - a.n * (1 + b.t.split(' ').length / 6) || b.n - a.n).slice(0, top);
+    };
+    const done = ({ min = 3, top = 30 } = {}) => {
+        const cand = [...grams.entries()].filter(([, g]) => g.n >= min && g.posts.size >= 2);
+        // кусок длинного оборота — вон, если длинный встречается почти так же часто
+        // 1.9: у каждого длинного — счёт его кускам, а не сравнение всех со всеми (на 40 постах по 20 000 знаков — секунда на заметку)
+        const longer = new Map();
+        for (const [k2, g2] of cand) {
+            const w = k2.split(' ');
+            for (let len = 3; len < w.length; len++) for (let k = 0; k + len <= w.length; k++) { const sub = w.slice(k, k + len).join(' '); if ((longer.get(sub) || 0) < g2.n) longer.set(sub, g2.n); }
+        }
+        const keep = cand.filter(([k, g]) => !((longer.get(k) || 0) >= g.n * 0.8));
+        return keep.map(([key, g]) => ({ key, t: g.form, n: g.n, posts: g.posts.size, first: g.first, last: g.last, at: g.at }))
+            .sort((a, b) => b.n * (1 + a.t.split(' ').length / 6) - a.n * (1 + b.t.split(' ').length / 6) || b.n - a.n).slice(0, top);
+    };
+    return { add, done };
 }
 
 /** Затих: тишина после последнего раза вдвое длиннее его обычного шага (как у anti-slop). */
@@ -109,13 +118,46 @@ export function cooled(x, nowIdx) {
 }
 
 let wornCache = null;   // { sig, chat, list, src }
-let wornT = 0, wornForce = false;
+let wornT = 0, wornRun = 0, wornGoing = '';
+
+/** Что считать: последние 40 ответов и имена — через них оборот не перешагивает. */
+function wornInput() {
+    const chat = A.chatArr(), posts = [];
+    for (let i = chat.length - 1; i >= 0 && posts.length < 40; i--) { const m = chat[i]; if (m && !m.is_user && !m.is_system) posts.push({ i, text: A.plainText(m.mes) }); }
+    posts.reverse();
+    let names = [];
+    try { names = [...A.groupMembers(), A.ctx().name1, A.ctx().name2].filter(Boolean); } catch { /* */ }
+    return { posts, names };
+}
+/** Пересчёт между делом: по посту за раз, страница не замирает. Открыла другой чат или начался новый счёт — бросаем. */
+async function recount(sig) {
+    if (wornCache?.sig === sig || wornGoing === sig) return;   // уже посчитано или считается
+    wornGoing = sig;
+    try { await recountSlices(sig); } finally { if (wornGoing === sig) wornGoing = ''; }
+}
+async function recountSlices(sig) {
+    const run = ++wornRun, id = A.ctx().getCurrentChatId?.(), first = wornCache?.chat !== id;
+    const { posts, names } = wornInput(), c = wornCounter(names);
+    let t = performance.now();
+    for (const p of posts) {
+        c.add(p);
+        if (performance.now() - t < 20) continue;
+        await new Promise(r => setTimeout(r, 12));
+        if (run !== wornRun || A.ctx().getCurrentChatId?.() !== id) return;
+        t = performance.now();
+    }
+    wornCache = { sig, chat: id, list: c.done(), src: 'Life' };
+    if (first) A.updatePrompt?.();
+}
 
 /** Затёртое по счёту: anti-slop, если стоит и посчитал этот чат; иначе свой счётчик по последним 40 ответам. */
-export function wornNow() {
+export function wornNow(need = false) {
     if (!A?.hasChat?.()) return { list: [], src: '' };
     const chat = A.chatArr();
-    const sig = `${A.ctx().getCurrentChatId?.() || ''}:${chat.length}:${A.hash(String(chat[chat.length - 1]?.mes || '').slice(-400))}`;
+    // считаются только ответы: её новый пост ничего в счёте не меняет — и пересчитывать из-за него сорок ответов незачем (1.9)
+    let li = chat.length - 1;
+    while (li >= 0 && (!chat[li] || chat[li].is_user || chat[li].is_system)) li--;
+    const sig = `${A.ctx().getCurrentChatId?.() || ''}:${li}:${String(chat[li]?.mes || '').length}:${A.hash(String(chat[li]?.mes || '').slice(-400))}`;
     const as = globalThis.antislop;
     const r = as?.state?.result;
     if (r && Array.isArray(r.top) && as.state.hasChat !== false) {
@@ -125,17 +167,16 @@ export function wornNow() {
         return { list, src: 'anti-slop', index: Number.isFinite(r.index) ? r.index : null };
     }
     if (wornCache?.sig === sig) return wornCache;
-    // 1.9: счёт этого же чата уже есть — заметка перед ответом не ждёт нового: прежний отстал на один пост, досчитаю в паузе
-    if (wornCache && wornCache.chat === A.ctx().getCurrentChatId?.() && !wornForce) {
+    // 1.9: заметка перед ответом счёта не ждёт: прежний отстал на один пост — досчитаю в паузе; счёта ещё не было — появится через
+    // пару секунд. Ждут только те, кому он нужен прямо сейчас (need): панель «Свежесть» и проверка моделью.
+    const mine = wornCache && wornCache.chat === A.ctx().getCurrentChatId?.();
+    if (mine || !need) {
         clearTimeout(wornT);
-        wornT = setTimeout(() => { wornForce = true; try { wornNow(); } catch { /* */ } finally { wornForce = false; } }, 2500);
-        return wornCache;
+        wornT = setTimeout(() => { recount(sig).catch(e => console.warn('[Life] свежесть: счёт', e)); }, 2500);
+        return mine ? wornCache : { list: [], src: '' };
     }
-    const posts = [];
-    for (let i = chat.length - 1; i >= 0 && posts.length < 40; i--) { const m = chat[i]; if (m && !m.is_user && !m.is_system) posts.push({ i, text: A.plainText(m.mes) }); }
-    posts.reverse();
-    let names = [];
-    try { names = [...A.groupMembers(), A.ctx().name1, A.ctx().name2].filter(Boolean); } catch { /* */ }
+    wornRun++;
+    const { posts, names } = wornInput();
     let list = [];
     try { list = countWorn(posts, names); } catch (e) { console.warn('[Life] свежесть: счёт', e); }
     wornCache = { sig, chat: A.ctx().getCurrentChatId?.(), list, src: 'Life' };
@@ -168,7 +209,7 @@ export async function runFresh({ force = false } = {}) {
         await A.genIdle?.();
         const posts = ai.reverse().map(i => `### ${chat[i].name || ''} (#${i})\n${wholePost(A.plainText(chat[i].mes), 6000)}`).join('\n\n');
         const have = Object.entries(f.list).map(([k, v]) => `${k === PROSE ? 'проза' : k}: ${v.map(x => x.t).join('; ')}`).join('\n');
-        const w = wornNow();
+        const w = wornNow(true);
         const lastI = chat.length - 1;
         const counted = w.list.filter(x => !cooled(x, lastI) && !f.ban.some(b => same(b, x.t))).slice(0, 20);
         const cnt = counted.length ? `Посчитано по тексту (${w.src === 'anti-slop' ? 'anti-slop' : 'кодом'}, без модели) — эти обороты правда повторяются: ${counted.map(x => `«${x.t}» ×${x.n}${Number.isFinite(x.first) ? ` (#${x.first}–#${x.last})` : ''}`).join('; ')}.\nРазнеси их по персонажам и прозе в своём ответе; что из этого нормальная речь, имя или нужная деталь, а не затёртость, — пропусти.\n\n` : '';
@@ -264,7 +305,7 @@ export function freshHtml() {
 }
 
 function wornHtml() {
-    const w = wornNow();
+    const w = wornNow(true);
     const f = M();
     const lastI = A.chatArr().length - 1;
     const list = w.list.filter(x => !f.ban.some(b => same(b, x.t))).slice(0, 18);

@@ -238,6 +238,7 @@ export async function runDays({ all = false, onStep } = {}) {
             if (A.chatMeta() !== cm) break;
             try {
                 const r = await summarize(w.d, w.today ? w.upto : Infinity);
+                if (A.chatMeta() !== cm) break;
                 putSum(w.d.key, { ...r, from: w.d.from, to: w.today ? w.upto : w.d.to, today: !!w.today, at: Date.now(), src: w.today ? '' : srcOf(w.d) }, sumStale(M().sum[w.d.key], w.d) ? 'посты дня правили' : 'день вырос');
                 if (M().fail) delete M().fail[w.d.key];
                 A.saveMeta();
@@ -245,6 +246,7 @@ export async function runDays({ all = false, onStep } = {}) {
                 onStep?.(n);
             } catch (e) {
                 console.warn('[Life] дни', e);
+                if (e?.stale || A.chatMeta() !== cm) break;   // открыт другой чат — отметка «не вышло» не его
                 last.err = String(e?.message || e);
                 const m = M(); m.fail = { ...(m.fail || {}), [w.d.key]: Date.now() }; A.saveMeta();
                 break;
