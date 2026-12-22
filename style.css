@@ -6416,3 +6416,7 @@ body.lf-easy #chat .lf-more-live { font-size: calc(var(--mainFontSize, 15px) + 1
 .lf-pnew-r small{opacity:.7}
 .lf-pnew-r summary{font-size:12.5px;opacity:.75;padding:4px 0;cursor:pointer}
 .lf-pnew-r pre{white-space:pre-wrap;word-break:break-word;max-height:34vh;overflow:auto;margin:2px 0 8px;padding:8px 10px;border-radius:8px;background:rgba(128,128,128,.14);font-size:12px;line-height:1.45}
+
+/* 1.5.1 — Ангар в инвентаре: где вещь — строкой под названием */
+.lf-tile-s { display: block; margin-top: 2px; font-size: 10px; line-height: 1.15; opacity: .72; }
+.lf-tile-ang .lf-tile-ico { font-size: 30px; }

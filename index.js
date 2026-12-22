@@ -2843,18 +2843,46 @@ function onPerson(name, it, who) {
     return CARRY_RE.test(it.location || '') || !STAY_RE.test(`${name} ${it.description || ''}`.slice(0, 160));
 }
 
+// 1.5.1: Ангар в инвентаре (её просьба 15.12 — «чтоб оружие, изобретения и костюмы шли в инвентарь»). Хозяин этих вещей —
+// Ангар (патроны, где лежит, кто держит, сумки и что в них): Life только показывает их плитками, тап — карточка в Ангаре.
+// То же самое, что Horae записал из текста, прячется (одно название — одна вещь). Нужен Ангар 0.6+ (Angar.inventory).
+function angarInv(who) {
+    try { const r = globalThis.Angar?.inventory?.(who); return r && Array.isArray(r.items) ? r : null; } catch (e) { console.warn('[Life] Ангар', e); return null; }
+}
+const thingKey = (n) => String(n || '').toLowerCase().replace(/ё/g, 'е').replace(/[«»"“”„'`()[\]]/g, '').replace(/\s+/g, ' ').trim();
+function angarDup(name, keys) {
+    const k = thingKey(name);
+    if (!k) return false;
+    return keys.some(a => a === k || (a.length >= 6 && k.includes(a)) || (k.length >= 6 && a.includes(k)));
+}
+function angarTile(x) {
+    // свои линейные значки Life (эмодзи 🔫 на айфоне — водяной пистолет)
+    const ico = icon(x.gun ? 'target' : x.kind === 'suit' ? 'shield' : x.kind === 'bag' ? 'briefcase' : x.ico === 'knife' ? 'scissors' : x.ico === 'chip' ? 'zap' : x.ico === 'vest' ? 'shield' : x.ico === 'passport' ? 'idcard' : x.line ? (/jet|plane/.test(x.ico) ? 'plane' : x.ico === 'bike' ? 'bike' : 'car') : 'box');
+    const sub = x.kind === 'bag' && x.bag ? `${x.where} · ${x.bag.n ? `${x.bag.n} внутри · ` : ''}место ${x.bag.used}/${x.bag.cap}` : x.line ? [x.where, x.line].filter(Boolean).join(' · ') : x.where;
+    return `<button class="lf-tile lf-tile-ang" data-act="ang-thing" data-id="${esc(x.id)}" title="${esc([x.name, x.sub].filter(Boolean).join(' · '))}">
+        ${x.img ? `<img src="${esc(x.img)}" alt="" loading="lazy">` : `<span class="lf-tile-ico">${ico}</span>`}
+        <span class="lf-tile-n">${esc(cut(x.name, 30))}${sub ? `<small class="lf-tile-s">${esc(cut(sub, 34))}</small>` : ''}</span>
+    </button>`;
+}
+const angarSec = (list) => (list.length ? `${sec(`${icon('box')} Из Ангара`, String(list.length))}<div class="lf-grid">${list.slice(0, 60).map(angarTile).join('')}</div>` : '');
+
 function renderItems(who, st) {
-    const items = Object.entries(st.items || {}).filter(([n, it]) => !isVehicle(n, it));
+    const ang = angarInv(who)?.items || [];
+    const keys = ang.map(x => thingKey(x.name));
+    const items = Object.entries(st.items || {}).filter(([n, it]) => !isVehicle(n, it) && !angarDup(n, keys));
     const mine = items.filter(([n, it]) => onPerson(n, it, who));
     const away = items.filter(([n, it]) => !onPerson(n, it, who) && sameName(ownerOf(it), who));
     const list = ui.itemsTab === 'with' ? mine : ui.itemsTab === 'home' ? away : items;
+    const angOn = ang.filter(x => x.on), angOff = ang.filter(x => !x.on);
+    const angList = ui.itemsTab === 'with' ? angOn : ui.itemsTab === 'home' ? angOff : ang;
     if (!list.some(([n]) => n === ui.item)) ui.item = list[0]?.[0] || '';
-    const tabs = seg([['with', `При себе (${mine.length})`], ['home', `Дома и не при себе (${away.length})`], ['all', `Всё (${items.length})`]], ui.itemsTab, 'items-tab');
+    const tabs = seg([['with', `При себе (${mine.length + angOn.length})`], ['home', `Дома и не при себе (${away.length + angOff.length})`], ['all', `Всё (${items.length + ang.length})`]], ui.itemsTab, 'items-tab');
     const sel = ui.item ? st.items[ui.item] : null;
     return `<div class="lf-pagehead"><h1>Инвентарь</h1><span class="lf-subtitle">Вещи, детали, следы истории</span></div>
     ${tabs}
-    ${list.length ? `<div class="lf-grid">${list.slice(0, 60).map(([n, it]) => itemTile(n, it, n === ui.item)).join('')}</div>` : `<div class="lf-empty small">${ui.itemsTab === 'with' ? `У ${esc(shortName(who))} при себе ничего не записано.` : 'Пусто.'}</div>`}
+    ${list.length ? `<div class="lf-grid">${list.slice(0, 60).map(([n, it]) => itemTile(n, it, n === ui.item)).join('')}</div>` : angList.length ? '' : `<div class="lf-empty small">${ui.itemsTab === 'with' ? `У ${esc(shortName(who))} при себе ничего не записано.` : 'Пусто.'}</div>`}
     ${sel ? itemCard(ui.item, sel) : ''}
+    ${angarSec(angList)}
     <div class="lf-actions">
         <button class="lf-btn" data-act="item-add">${icon('plus')} Вещь</button>
         <button class="lf-btn" data-act="inv-clean">${icon('sparkles')} Почистить инвентарь</button>
@@ -2896,10 +2924,13 @@ function itemCard(name, it) {
 }
 
 function renderGarage(who, st) {
-    const cars = Object.entries(st.items || {}).filter(([n, it]) => isVehicle(n, it));
+    const ang = angarInv(who)?.vehicles || [];
+    const keys = ang.map(x => thingKey(x.name));
+    const angBlock = angarSec(ang);
+    const cars = Object.entries(st.items || {}).filter(([n, it]) => isVehicle(n, it) && !angarDup(n, keys));
     if (!cars.length) {
         return `<div class="lf-pagehead"><h1>${icon('car', 'h')} Гараж</h1></div>
-        <div class="lf-empty small">Машин в истории пока нет. Как только в посте появится тачка, Летописец запишет её сюда — или добавь сама.</div>
+        ${angBlock || '<div class="lf-empty small">Машин в истории пока нет. Как только в посте появится тачка, Летописец запишет её сюда — или добавь сама.</div>'}
         <button class="lf-btn ghost full" data-act="item-add" data-kind="транспорт">${icon('plus')} Добавить машину</button>`;
     }
     if (!cars.some(([n]) => n === ui.car)) ui.car = cars.find(([, it]) => sameName(it.holder, who))?.[0] || cars[0][0];
@@ -2924,7 +2955,8 @@ function renderGarage(who, st) {
         <button class="lf-btn primary serif big" data-act="drive" data-name="${esc(ui.car)}">${icon('car')} Поехать</button>
         <button class="lf-btn big" data-act="car-scene" data-name="${esc(ui.car)}">Сцена в машине</button>
     </div>
-    <div class="lf-hint-i center">Разговор продолжится в дороге.</div>`;
+    <div class="lf-hint-i center">Разговор продолжится в дороге.</div>
+    ${angBlock}`;
 }
 
 function renderRelations(who, st) {
@@ -4180,6 +4212,7 @@ async function onClick(ev) {
 
         // вещи
         case 'item': ui.item = el.dataset.name; render(); document.querySelector('#lf-app .lf-itemcard')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); break;
+        case 'ang-thing': try { globalThis.Angar?.openThing?.(el.dataset.id); } catch (e) { console.warn('[Life] Ангар', e); } break;
         case 'item-pic': picSheet('item', el.dataset.name); break;
         case 'draw-item': await withBusy(el, async () => { const n = el.dataset.name; setItemInfo(n, { img: await drawPicture(itemPrompt(n, worldState().items?.[n]), { aspect: '1:1', max: 900, prefix: 'life_item' }) }); closeSheet(); render(); }); break;
         case 'item-give': {
