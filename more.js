@@ -104,6 +104,9 @@ export function planOf(words, hi = 3500) {
     return { need, aim: r50(need * 1.25) };
 }
 
+/** Доля от «столько же», с которой ещё один запрос не нужен: недобор в пятую часть не стоит второго промпта целиком (1.9). */
+const ENOUGH = 0.8;
+
 /** Последние слова прозы — место, откуда писать дальше. */
 function lastWords(head, n = 420) {
     const t = splitPost(head).body.replace(/<!--[\s\S]*?-->/g, ' ').replace(/<art\b[\s\S]*?<\/art>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/[ \t]+/g, ' ').replace(/\n{2,}/g, '\n').trim();
@@ -476,7 +479,8 @@ export async function moreRun(i, { hint = '', redo = false } = {}) {
             if (quick(fresh.text) < 25) {
                 ack();
                 if (j.stop) break;
-                if (fresh.share > 0.5 && !echo && round < 3) { echo = true; continue; }
+                // повторила написанное: заново просим, только если ещё ничего не дописано — каждый запрос везёт весь промпт чата
+                if (fresh.share > 0.5 && !echo && !parts.length) { echo = true; continue; }
                 if (!parts.length) fail = /content_filter|safety|prohibited|refusal/.test(j.finish || '') ? 'фильтр модели не дал дописать' : j.finish && /length|max_tokens/.test(j.finish) ? 'все токены ушли в размышления — прибавь «Макс. длину ответа» в пресете' : 'модель не продолжила — вернула пусто или пересказ';
                 break;
             }
@@ -498,7 +502,7 @@ export async function moreRun(i, { hint = '', redo = false } = {}) {
             try { await A.ctx().saveChat(); } catch (e) { console.warn('[Life] продолжить: сохранить', e); }
             ack();
             if (j.partial) A.toast('warning', `Оборвалось на ходу (${esc(j.partial)}) — оставила, что успело прийти. Нажми ещё раз — допишет.`, T, { timeOut: 6000 });
-            if (j.stop || j.partial || !same(j) || j.got >= plan.need * 0.9) break;
+            if (j.stop || j.partial || !same(j) || j.got >= plan.need * ENOUGH) break;
         }
     } catch (e) {
         if (!j.stop) { console.warn('[Life] продолжить', e); fail = whyText(String(e?.message || e?.error?.message || e)); }
