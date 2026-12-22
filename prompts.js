@@ -523,7 +523,13 @@ function hookHeal() {
 
 // ───────────── картинка в тексте ↔ картинка на экране ─────────────
 
-const mesEl = (i) => document.querySelector(`#chat .mes[mesid="${i}"]`);
+/** Пост на экране. Посты — прямые дети #chat: идём по ним с конца, а не перебираем селектором всё, что внутри (сверка ходит каждые 3 с). */
+const mesEl = (i) => {
+    const chat = document.getElementById?.('chat'), want = String(i);
+    if (!chat?.lastElementChild) return document.querySelector(`#chat .mes[mesid="${i}"]`);
+    for (let el = chat.lastElementChild; el; el = el.previousElementSibling) if (el.getAttribute('mesid') === want && el.classList.contains('mes')) return el;
+    return null;
+};
 const NODE_SEL = 'img[data-iig-instruction], video[data-iig-instruction], .iig-error-placeholder[data-iig-instruction]';
 function nodesOf(i) {
     const mt = mesEl(i)?.querySelector('.mes_text');

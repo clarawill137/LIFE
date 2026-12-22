@@ -82,7 +82,8 @@ export async function presetCheck({ manual = false } = {}) {
         const box = document.createElement('div');
         box.className = 'lf-pnew';
         box.innerHTML = `<h3>📦 «${esc(name)}» на сервере новее</h3><p>Возьму только текст этих блоков. Что включено, порядок и остальные твои правки останутся.</p>
-            ${list.map((x, k) => `<div class="lf-pnew-r"><label><input type="checkbox" data-k="${k}"${x.both ? '' : ' checked'}> <b>${esc(x.name)}</b> <small>${x.kind === 'new' ? 'новый' : x.both ? 'поменялся и там, и у тебя — твоё заменится' : 'поменялся'}</small></label>
+            ${seen ? '' : '<p>Сверяю впервые: блок, который ты правила сама, от серверного пока не отличу — если тут есть такой, сними с него галочку.</p>'}
+            ${list.map((x, k) => `<div class="lf-pnew-r"><label><input type="checkbox" data-k="${k}"${x.both ? '' : ' checked'}><span><b>${esc(x.name)}</b> <small>${x.kind === 'new' ? 'новый' : x.both ? 'поменялся и там, и у тебя — твоё заменится' : 'поменялся'}</small></span></label>
                 <details><summary>что внутри</summary>${x.was ? `<small>у тебя сейчас</small><pre>${esc(x.was)}</pre>` : ''}<small>на сервере</small><pre>${esc(x.now)}</pre></details></div>`).join('')}`;
         const r = await c.callGenericPopup(box, c.POPUP_TYPE?.CONFIRM ?? 2, '', { okButton: 'Подхватить', cancelButton: 'Оставить как у меня', allowVerticalScrolling: true, wide: true });
         if (r === null || r === undefined) return list.length;       // закрыла мимо — спрошу в другой раз
