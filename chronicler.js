@@ -240,9 +240,13 @@ export function normalizeResult(j) {
 
 const lc = (v) => String(v ?? '').toLowerCase().replace(/ё/g, 'е').replace(/[«»"“”„'`]/g, '').replace(/\s+/g, ' ').trim();
 
-/** Базовое имя как у Horae: «Вода (2 л)» → «Вода»; «Кольцо (помолвочное)» не трогаем. */
+/** Имя без количества: «Вода (2 л)» → «Вода»; «Кольцо (помолвочное)» не трогаем. */
 export function baseName(name) {
     return String(name || '').replace(/\s*[(（]\s*\d[^)）]*[)）]\s*$/, '').trim();
+}
+/** Имя без количества, как его считает сам Horae: снимает «(9)», «(9L)», «(2/3)» — и только. «(9 штук)» для него часть имени. */
+export function horaeBase(name) {
+    return String(name || '').replace(/[(（]\d[\d./]*[a-zA-Z\u4e00-\u9fff]*[)）]$/, '').replace(/[(（][个把条块张根口份枚只颗支件套双对碗杯盘盆串束扎][)）]$/, '').trim();
 }
 
 function findKey(items, name) {
@@ -279,7 +283,11 @@ export function applyItemOps(meta, state, ops) {
     const set = (name, o, fromKey) => {
         name = String(name || '').trim();
         if (!name) return;
-        const base = all[fromKey] || all[findKey(all, name)] || {};
+        const was = all[fromKey] ? fromKey : findKey(all, name);
+        const base = all[was] || {};
+        // 1.13: та же вещь с новым счётом. Horae заменит старую запись сам, только если имена сойдутся по его правилу; русское
+        // «(9 штук)» → «(8 штук)» он считает разными вещами — старая жила вечно, и одна коробка двоилась и троилась
+        if (was && was !== name && lc(horaeBase(was)) !== lc(horaeBase(name))) drop(was);
         const it = {
             icon: o.icon || base.icon || '',
             importance: base.importance || '',
@@ -319,11 +327,11 @@ export function applyItemOps(meta, state, ops) {
             }
         } catch (e) { console.warn('[Life] правка вещи', o, e); }
     }
-    // удаления, у которых базовое имя совпадает с новой записью, не нужны: Horae сам заменит старую запись новой
-    const setBases = new Set([...sets.keys()].map(n => lc(baseName(n))));
+    // удаления, у которых имя (по счёту Horae) совпадает с новой записью, не нужны: он сам заменит старую новой, а удаление снесло бы обе
+    const setBases = new Set([...sets.keys()].map(n => lc(horaeBase(n))));
     const keepDel = new Set(meta.deletedItems);
-    for (const d of drops) if (!setBases.has(lc(baseName(d)))) keepDel.add(d);
-    meta.deletedItems = [...keepDel].filter(d => !setBases.has(lc(baseName(d))));
+    for (const d of drops) if (!setBases.has(lc(horaeBase(d)))) keepDel.add(d);
+    meta.deletedItems = [...keepDel].filter(d => !setBases.has(lc(horaeBase(d))));
     return { undo, kinds, touched };
 }
 

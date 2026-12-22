@@ -147,14 +147,31 @@ export function seasonNow() {
     return { d, season: SEASON(d.getMonth()), month: d.getMonth(), near, now, deco: now?.id || (nyWeek ? 'newyear' : xmasWeek ? 'xmas' : near[0]?.days <= 3 ? near[0].id : '') };
 }
 
+/** 1.13: один праздник — одна заметка. О каком скажет «Сезон»: о том, которого не ведёт сосед (Hearthtide — там и планы, и подарки). */
+function ownDay(s) {
+    let told = [];
+    try { told = A.daysTold?.() || []; } catch { /* без соседей */ }
+    const mine = (h) => !told.some(x => x && (x.id === h.id || A.norm(x.name) === A.norm(h.name)));
+    if (s.now && mine(s.now)) return s.now;
+    return s.near.find(h => h.days > 0 && mine(h)) || null;
+}
+/** Чтобы «Календарь» не повторял: [{ id, d: 'ГГГГ-ММ-ДД', name }]. */
+export function seasonTold() {
+    if (!A?.hasChat?.() || cfg().on === false) return [];
+    const s = seasonNow(), h = s && ownDay(s);
+    if (!h) return [];
+    const d = new Date(s.d.getFullYear(), s.d.getMonth(), s.d.getDate() + h.days);
+    return [{ id: h.id, d: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, name: h.name }];
+}
+
 export function seasonPrompt(type) {
     if (!A?.hasChat?.() || cfg().on === false || type === 'quiet' || type === 'impersonate') return '';
     const s = seasonNow();
     if (!s) return '';
     const part = s.d.getDate() <= 10 ? 'начало' : s.d.getDate() <= 20 ? 'середина' : 'конец';
     const bits = [`Сезон: ${SEASON_RU[s.season]}, ${part} ${MON[s.month]} — ${detailsNow(s)}.`];
-    if (s.now) bits.push(`Сегодня ${s.now.name}: ${s.now.note}.`);
-    else if (s.near[0]) bits.push(`${s.near[0].days === 1 ? 'Завтра' : `Через ${s.near[0].days} ${A.plural(s.near[0].days, 'день', 'дня', 'дней')}`} — ${s.near[0].name} (${s.near[0].note}).`);
+    const h = ownDay(s);
+    if (h) bits.push(h.days ? `${h.days === 1 ? 'Завтра' : `Через ${h.days} ${A.plural(h.days, 'день', 'дня', 'дней')}`} — ${h.name} (${h.note}).` : `Сегодня ${h.name}: ${h.note}.`);
     return `[${bits.join(' ')} Пусть время года проступает в мелочах — свет, одежда, улица, разговоры, — без лекций и не в каждой строке.]`;
 }
 

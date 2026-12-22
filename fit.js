@@ -3,16 +3,18 @@
 // лимит влезал один прошлый ответ — манеру держать не по чему. Зато сразу после её поста стояла летопись Хорая со всех
 // дней истории: 146 тысяч знаков сухих строк-пересказов, хотя старые дни уже лежат в записях памяти (STMB) того же запроса.
 // Последнее, что модель читала перед ответом, — сводка, и отвечала она в том же тоне. Поэтому, когда запрос уже собран:
-//  · летопись переезжает выше переписки; дни, которые покрыты записями памяти ЭТОГО запроса, из неё уходят — остаются
-//    последние дни, всё непокрытое и старые строки, которые перекликаются с нынешней сценой;
-//  · на освободившееся место возвращаются прошлые ответы (по умолчанию видно два) — чистой прозой, без вёрстки карточек;
-//  · на время запроса поднимается лимит контекста — чтобы её пост и прошлый ответ влезли всегда.
-// Итог не дороже прежнего: возвращаем не больше, чем убрали. Само — у Claude и (с 1.10.1) у GPT: с OpenRouter таверна считает его
-// старым словарём gpt-3.5, русский и там весит почти как у Claude, и с книгой голосов из переписки оставался один прошлый ответ.
-// Gemini не трогаем: у него влезает три-четыре, и летопись ему не мешает.
+//  · летопись переезжает выше переписки; остаётся последнее — подробно, сегодня и вчера — строкой, а раньше — то, чего нет
+//    в записях памяти ЭТОГО запроса, и то старое, что перекликается с нынешней сценой;
+//  · вещи Хорая — только при деле (1.13, things.js): что под рукой, в этом доме и о чём речь, а не все с первого дня;
+//  · на освободившееся место возвращаются прошлые ответы — чистой прозой, без вёрстки карточек;
+//  · у Claude и GPT на время запроса поднимается лимит контекста — чтобы её пост и прошлый ответ влезли всегда (с OpenRouter
+//    таверна считает GPT старым словарём gpt-3.5: русский и там весит почти как у Claude).
+// Итог не дороже прежнего: возвращаем не больше, чем убрали. С 1.13 — у всех моделей: у Gemini прошлые ответы влезали и так, но
+// пятьдесят тысяч токенов летописи сразу после её поста он читал с каждым ответом тоже.
 // Чистые функции (fitCore, splitTimeline, trimTimeline, estTok) гоняются в node.
 
-import { innerProse, isClaude, isGpt } from './nutro.js';
+import { innerProse, dropLists, isClaude, isGpt } from './nutro.js';
+import { trimThings, plainName } from './things.js';
 
 let A = null;
 let pend = null;      // посты этого хода, как их увидит модель (после глухих стен), — ждут готового запроса
@@ -23,19 +25,24 @@ let held = null;      // прежний лимит контекста, пока 
 const ROOM = 40000;       // на сколько поднимаем лимит на время запроса
 const ROOM_MAX = 240000;  // выше этого не поднимаем: места и так хватает
 const BEST = 12;          // сколько старых строк летописи оставить по перекличке с нынешней сценой
+const PAST = ['auto', 2, 3, 5, 0];   // сколько прошлых ответов видно: само, столько-то, как влезет
 
 function S() {
     const s = A.settings();
     if (!s.fit || typeof s.fit !== 'object') s.fit = {};
     const c = s.fit;
     if (!['auto', 'off'].includes(c.mode)) c.mode = 'auto';
-    if (![0, 2, 3, 5].includes(c.past)) c.past = 2;
+    if (c.v !== 2) { if (c.past === 2) c.past = 'auto'; c.v = 2; }   // 1.13: двойка стояла у всех сама — теперь «само»
+    if (!PAST.includes(c.past)) c.past = 'auto';
+    if (c.things === undefined) c.things = true;
     return c;
 }
-/** Кому подгоняем: тем, у кого русский текст в счёте таверны тяжёлый. */
-const mineNow = () => { try { return !!A && A.settings().enabled !== false && (isClaude() || isGpt()); } catch { return false; } };
-/** Во сколько раз счёт таверны у этой модели легче, чем у Claude (у GPT — словарь gpt-3.5: около 0,83 на её запросе). */
-const weight = () => { try { return isClaude() ? 1 : 0.83; } catch { return 1; } };
+const mineNow = () => { try { return !!A && A.settings().enabled !== false; } catch { return false; } };
+/** У кого русский текст в счёте таверны тяжёлый: им на время запроса поднимаем лимит, иначе не влез бы и сам её пост. */
+const heavy = () => { try { return isClaude() || isGpt(); } catch { return false; } };
+/** Счёт токенов этой модели на глаз: у Claude — его словарь, у GPT таверна считает словарём gpt-3.5 (около 0,83 от Claude на её
+ *  запросе), у остальных — как у Gemini: русское слово там втрое легче. */
+const estNow = () => { try { return isClaude() ? estTok : isGpt() ? (t) => Math.round(estTok(t) * 0.83) : estLight; } catch { return estTok; } };
 export const fitOn = () => { try { return mineNow() && S().mode !== 'off'; } catch { return false; } };
 
 export function initFit(api) {
@@ -58,6 +65,13 @@ export function estTok(t) {
     let cyr = 0, lat = 0;
     for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); if (c >= 0x400 && c <= 0x4FF) cyr++; else if ((c > 64 && c < 91) || (c > 96 && c < 123)) lat++; }
     return Math.round(cyr * 0.558 + lat * 0.158 + (t.length - cyr - lat) * 0.524);
+}
+/** То же для Gemini и прочих с современным словарём (ошибка ~3%). */
+export function estLight(t) {
+    t = String(t || '');
+    let cyr = 0, lat = 0;
+    for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); if (c >= 0x400 && c <= 0x4FF) cyr++; else if ((c > 64 && c < 91) || (c > 96 && c < 123)) lat++; }
+    return Math.round(cyr * 0.181 + lat * 0.058 + (t.length - cyr - lat) * 0.835);
 }
 const textOf = (m) => (typeof m?.content === 'string' ? m.content : Array.isArray(m?.content) ? m.content.map(p => (typeof p === 'string' ? p : p?.text || '')).join('\n') : '');
 
@@ -118,24 +132,52 @@ export function shortRow(t, n = 170) {
     if (body.length <= n) return m[1] + body;
     const s = body.slice(0, n);
     const k = Math.max(s.lastIndexOf('. '), s.lastIndexOf('; '), s.lastIndexOf(', '), s.lastIndexOf(' — '));
-    return `${m[1]}${s.slice(0, k > n * 0.45 ? k : s.lastIndexOf(' ')).replace(/[\s,;:—–-]+$/, '')}…`;
+    return `${m[1]}${shut(`${s.slice(0, k > n * 0.45 ? k : s.lastIndexOf(' ')).replace(/[\s,;:—–-]+$/, '')}…`)}`;
+}
+/** Обрезали посреди «цитаты» или (скобки) — закрыть. */
+const shut = (t) => { const n = (c) => t.split(c).length - 1; return t + (n('«') > n('»') ? '»' : '') + (n('(') > n(')') ? ')' : ''); };
+
+/** Насколько строка летописи важна: ключевое, важное, прочее — по значку и по пометке события. */
+const heft = (t) => (/^★/.test(t) || /\bevent:key\|/i.test(t) ? 3 : /^●/.test(t) || /\bevent:important\|/i.test(t) ? 2 : 1);
+
+/** Главное за день: ключевые строки, а остальные места — поровну на весь день (одна долгая сцена не должна занять его целиком). */
+function dayMain(l, per) {
+    const ok = new Set(l.filter(r => heft(r.t) === 3).slice(-per));
+    const rest = l.filter(r => !ok.has(r)), n = per - ok.size;
+    for (let k = 0; k < n; k++) {
+        const part = rest.slice(Math.round(k * rest.length / n), Math.round((k + 1) * rest.length / n));
+        if (part.length) ok.add(part.reduce((a, r) => (heft(r.t) - heft(a.t) || r.t.length - a.t.length) > 0 ? r : a));
+    }
+    return ok;
 }
 
-/** Летопись без дней, которые уже есть в записях памяти этого запроса; старые дни, чья запись не поднялась, — короткой строкой.
- *  o: { covers, limit (по какой пост память точно этого чата), days, query } */
+/**
+ * Летопись без того, что уже есть в записях памяти этого запроса.
+ *  o: { covers, limit (по какой пост память точно этого чата), days, query, tail, perDay }
+ *  · последние посты (tail) и всё, чего память ещё не знает, — целиком;
+ *  · сегодня и вчера (days — сколько таких дней, считая сегодня) — строкой: часы и порядок, которых в записи нет;
+ *  · раньше: покрыто записью — уходит; запись не поднялась — главное за день, не больше perDay строк (а нет в запросе ни
+ *    одной записи — все строки, только короче: другой памяти у модели нет);
+ *  · старое, что перекликается с этой минутой, — остаётся, где бы ни стояло.
+ */
 export function trimTimeline(rows, o = {}) {
-    const lim = Number.isFinite(o.limit) ? o.limit : -1;
-    const lastDay = rows.reduce((a, r) => Math.max(a, r.day), 0);
-    const from = lastDay - Math.max(1, o.days || 3) + 1;
+    const lim = Number.isFinite(o.limit) ? o.limit : -1, tail = Number.isFinite(o.tail) ? o.tail : 24, per = o.perDay || (o.covers?.length ? 6 : Infinity);
+    const lastDay = rows.reduce((a, r) => Math.max(a, r.day), 0), lastN = rows.reduce((a, r) => Math.max(a, r.n), 0);
+    const from = lastDay - Math.max(1, o.days || 2) + 1;
     const inMem = (n) => n <= lim && (o.covers || []).some(([a, b]) => n >= a && n <= b);
-    const aged = rows.filter(r => r.day < from && r.n <= lim);
+    const live = (r) => r.n > lim || r.n > lastN - tail || (r.day >= lastDay && !inMem(r.n));
+    const aged = rows.filter(r => !live(r));
     if (aged.length < 5) return { rows, cut: [], kin: [], brief: 0 };
     const kin = new Set(pickKin(aged, o.query));
-    const drop = new Set(aged.filter(r => !kin.has(r) && inMem(r.n)));
+    const drop = new Set(aged.filter(r => !kin.has(r) && r.day < from && inMem(r.n)));
+    // день без записи: главное, а не пятьдесят строк подряд
+    const by = new Map();
+    for (const r of aged) if (r.day < from && !drop.has(r) && !kin.has(r)) { if (!by.has(r.day)) by.set(r.day, []); by.get(r.day).push(r); }
+    for (const l of by.values()) if (l.length > per) { const ok = dayMain(l, per); for (const r of l) if (!ok.has(r)) drop.add(r); }
     let brief = 0;
     const left = rows.filter(r => !drop.has(r)).map(r => {
-        if (kin.has(r) || r.day >= from || r.n > lim) return r;
-        const t = shortRow(r.t);
+        if (live(r)) return r;
+        const t = shortRow(r.t, kin.has(r) ? 420 : r.day >= lastDay ? 260 : 170);
         if (t !== r.t) brief++;
         return t === r.t ? r : { ...r, t };
     });
@@ -154,17 +196,18 @@ const isAi = (x) => !x.user && !x.sys;
 
 /**
  * Подогнать готовый запрос на месте. msgs — [{ role, content }]; o: { items: [{ user, sys, name, mes }] от старых к новым,
- *   covers, limit, days, past (сколько прошлых ответов видно; 0 — не добавлять), clean (проза поста), tl (false — летопись
- *   не трогать), budget (прежний лимит промпта: выше него история не растёт — кроме того, что освободилось),
- *   k (во сколько раз счёт таверны у этой модели легче, чем у Claude: лимит и отчёт — в её токенах) }.
+ *   covers, limit, days, past (сколько прошлых ответов видно; 0 — не добавлять; 'auto' — до auto штук, но не больше, чем на
+ *   часть освобождённого), clean (проза поста), tl (false — летопись не трогать), things (что нужно trimThings; нет — вещи не
+ *   трогать), budget (прежний лимит промпта: выше него история не растёт — кроме того, что освободилось), est (счёт токенов
+ *   модели: лимит и отчёт — в них) }.
  * → отчёт или null, если это не тот запрос.
  */
 export function fitCore(msgs, o = {}) {
     const items = o.items || [];
     const clean = o.clean || ((t) => t);
-    const want = Number(o.past) || 0;
-    const kf = Number(o.k) > 0 ? Number(o.k) : 1;
-    const est = kf === 1 ? estTok : (t) => Math.round(estTok(t) * kf);
+    const auto = o.past === 'auto';
+    const want = auto ? Number(o.auto) || 4 : Number(o.past) || 0;
+    const est = o.est || estTok;
     // какие посты уже в запросе: от новых к старым, номера только убывают
     const at = new Map();
     let top = msgs.length, miss = 0;
@@ -182,9 +225,24 @@ export function fitCore(msgs, o = {}) {
     if (!at.size || (lastUser >= 0 && !at.has(lastUser))) return null;
     const total0 = msgs.reduce((a, m) => a + est(textOf(m)), 0);
     const outside = msgs.filter(m => /\[Horae Memory System\]/.test(textOf(m)) || splitTimeline(textOf(m))?.rows.length >= 12).reduce((a, m) => a + est(textOf(m)), 0);   // Хорай вставляет себя мимо лимита
-    const rep = { cut: 0, cutTok: 0, kin: 0, kept: 0, moved: false, cleaned: 0, added: 0, trimmed: 0, seen: 0, was: total0, now: 0 };
+    const rep = { cut: 0, cutTok: 0, kin: 0, kept: 0, moved: false, cleaned: 0, added: 0, trimmed: 0, seen: 0, things: null, was: total0, now: 0 };
     const firstMsg = () => { let b = null, bi = Infinity; for (const m of at.values()) { const i = msgs.indexOf(m); if (i >= 0 && i < bi) { bi = i; b = m; } } return b; };
     let saved = 0;
+
+    // ── вещи: только при деле
+    if (o.things) {
+        const own = new Set(at.values());
+        for (const m of msgs) {
+            if (!m || typeof m.content !== 'string' || own.has(m)) continue;
+            const r = trimThings(m.content, o.things);
+            if (!r) continue;
+            const was = est(m.content);
+            m.content = r.text;
+            rep.things = { was: r.was, left: r.full + r.brief, twins: r.twins, tok: Math.max(0, was - est(m.content)) };
+            saved += rep.things.tok;
+            break;
+        }
+    }
 
     // ── летопись
     const newest = items.length ? items.slice(-4).map(x => clean(x.mes)).join('\n') : '';
@@ -193,8 +251,8 @@ export function fitCore(msgs, o = {}) {
         if (!m || typeof m.content !== 'string' || [...at.values()].includes(m)) continue;
         const tl = splitTimeline(m.content);
         if (!tl || tl.rows.length < 12) continue;
-        const r = trimTimeline(tl.rows, { covers: o.covers, limit: o.limit, days: o.days || 3, query: newest });
-        const hint = r.cut.length || r.brief ? `(Более ранние дни — в записях памяти выше или коротко. Подробно — последние дни${r.kin.length ? ' и то старое, что перекликается с этой минутой' : ''}. Это сводка фактов, а не образец прозы.)` : '';
+        const r = trimTimeline(tl.rows, { covers: o.covers, limit: o.limit, days: o.days || 2, query: newest });
+        const hint = r.cut.length || r.brief ? `(Последние посты — подробно, остальные сегодняшние и вчерашние — коротко; что было раньше — в записях памяти выше.${r.kin.length ? ' Из старого — то, что перекликается с этой минутой.' : ''} Это сводка фактов, а не образец прозы.)` : '';
         const text = [tl.head, hint, ...r.rows.map(x => x.t)].filter(Boolean).join('\n');
         const was = est(m.content);
         const fm = firstMsg();
@@ -220,8 +278,9 @@ export function fitCore(msgs, o = {}) {
     for (const k of ai.slice(0, -1)) {
         const m = at.get(k);
         if (typeof m.content !== 'string') continue;
-        const p = pr(k), mes = String(items[k].mes || '');
-        const j = m.content.indexOf(mes);
+        // список «В сцене: …» из старых ответов «Вкус» к этому времени уже вырезал — в запросе стоит и такой вид
+        const p = pr(k), mes = [String(items[k].mes || ''), dropLists(items[k].mes)].find(t => t && m.content.includes(t)) || '';
+        const j = mes ? m.content.indexOf(mes) : -1;
         if (p.length < 200 || p.length > mes.length * 0.9 || j < 0) continue;
         const was = est(m.content);
         m.content = m.content.slice(0, j) + p + m.content.slice(j + mes.length);
@@ -233,7 +292,7 @@ export function fitCore(msgs, o = {}) {
         let over = total0 - outside - o.budget - saved;
         while (over > 1500 && ks.length > 2) {
             const k0 = ks[0];
-            if (k0 >= lastUser || (isAi(items[k0]) && ai.length <= Math.max(1, want))) break;
+            if (k0 >= lastUser || (isAi(items[k0]) && ai.length <= Math.max(1, auto ? 2 : want))) break;
             const m = at.get(k0);
             over -= est(textOf(m));
             msgs.splice(msgs.indexOf(m), 1);
@@ -247,9 +306,11 @@ export function fitCore(msgs, o = {}) {
         const nameAi = ai.length ? pre(ai[ai.length - 1]) : false;
         const us = ks.filter(k => items[k].user);
         const nameUser = us.length ? pre(us[us.length - 1]) : false;
-        const room = Math.max(16000, saved + 4000);
+        // два ответа — нижняя граница: без них манеру держать не по чему, на них место есть всегда (у кого поднимали лимит).
+        // «само» дальше двух тратит только часть освобождённого: ответов больше, а запрос всё равно легче, чем был
+        const floor = o.budget > 0 || !auto ? Math.max(16000, saved + 4000) : saved;
         const add = [];
-        let spent = 0, seen = rep.seen;
+        let spent = 0, extra = 0, seen = rep.seen;
         for (let k = ks[0] - 1; k >= 0; k--) {
             const x = items[k];
             if (x.sys || !String(x.mes || '').trim()) continue;
@@ -258,8 +319,9 @@ export function fitCore(msgs, o = {}) {
             if (t.trim().length < 2) continue;
             const c = `${(isAi(x) ? nameAi : nameUser) ? `${x.name}: ` : ''}${t}`;
             const n = est(c);
-            if (spent + n > room) break;
-            spent += n;
+            const more = auto && seen >= 2;
+            if (more ? extra + n > saved * 0.4 : spent + n > floor) break;
+            if (more) extra += n; else spent += n;
             add.unshift({ role: isAi(x) ? 'assistant' : 'user', content: c });
             if (isAi(x)) seen++;
         }
@@ -293,6 +355,23 @@ export function dropStale() {
     } catch { return false; }
 }
 
+/** Его же JSON прямо в постах («```json { "userStats": …»): расширения давно нет, а модель читала блок в пять тысяч знаков как
+ *  образец формата. Стоит оно и работает — не трогаем: ему эти блоки нужны. */
+const TRACK = /```(?:json)?\s*\{\s*"userStats"\s*:[\s\S]*?\n```\s*/g;
+export function trackerStrip(chat) {
+    let n = 0;
+    try {
+        const ex = A.ctx().extensionSettings || {};
+        if (Object.keys(ex).some(k => /^rpg-companion/i.test(k) && ex[k] && ex[k].enabled !== false)) return 0;
+        for (const m of Array.isArray(chat) ? chat : []) {
+            if (typeof m?.mes !== 'string' || !m.mes.includes('"userStats"')) continue;
+            const t = m.mes.replace(TRACK, '');
+            if (t !== m.mes && t.trim().length > 20) { m.mes = t; n++; }
+        }
+    } catch { /* как есть */ }
+    return n;
+}
+
 /** Конец перехвата Life: запомнить посты этого хода и дать место. */
 export function fitStash(chat, type) {
     restore();
@@ -300,9 +379,10 @@ export function fitStash(chat, type) {
     pend = null;
     dropStale();
     if (!mineNow() || !Array.isArray(chat) || !A.hasChat?.()) return;
+    trackerStrip(chat);
     // место — всегда, даже если подгонка выключена: с книгой голосов обязательная часть запроса почти равна старому лимиту,
-    // и без запаса выпал бы сам её пост. Лишнюю историю fitCore потом отдаёт назад
-    raise();
+    // и без запаса выпал бы сам её пост. Лишнюю историю fitCore потом отдаёт назад. У лёгких моделей места хватает и так
+    if (heavy()) raise();
     pend = { at: Date.now(), type, items: chat.slice(-400).map(x => ({ user: !!x?.is_user, sys: !!x?.extra?.type || !x?.mes, name: String(x?.name || ''), mes: String(x?.mes || '') })) };
 }
 function raise() {
@@ -345,14 +425,34 @@ function memLimit() {
     } catch { return -1; }
 }
 
+/** Что при деле прямо сейчас — для списка вещей (things.js). Свайп: вещи смахнутого ответа — не «только что трогали». */
+function sceneThings(type) {
+    const chat = A.chatArr?.() || [], st = A.worldState?.() || {};
+    let end = chat.length;
+    if (/swipe|regenerate/.test(String(type || '')) && end && !chat[end - 1]?.is_user) end--;
+    const last = new Map(), talk = [];
+    let ask = '';
+    for (let i = end - 1; i >= 0; i--) {
+        const m = chat[i];
+        for (const n of Object.keys(m?.horae_meta?.items || {})) { const p = plainName(n); if (!last.has(p)) last.set(p, end - i); }
+        if (!m?.mes || m.is_system || m.extra?.type) continue;
+        if (talk.length < 4) talk.push(innerProse(m.mes));
+        if (!ask && m.is_user) ask = String(m.mes);
+    }
+    // надетое сюда не считаем: наряды и украшения модель видит в заметке Гардероба
+    return { loc: st.scene?.location || '', here: A.hereNow?.() || [], same: (a, b) => A.sameName(a, b), ago: (n) => last.get(n) ?? Infinity, ask, talk: talk.join('\n'), names: [...(A.castNames?.(st) || []), ...Object.keys(st.npcs || {})] };
+}
+
 export function fitReady(data) {
     if (!data || data.dryRun || !Array.isArray(data.chat)) return;
     if (!pend) return;
     if (Date.now() - pend.at > 10 * 60e3) { pend = null; restore(); return; }
     try {
         const budget = held ? held.cur - (Number(held.o.openai_max_tokens) || 0) : 0;
-        const k = weight();
-        const rep = fitCore(data.chat, fitOn() ? { items: pend.items, budget, covers, limit: memLimit(), days: 3, past: S().past, clean: innerProse, k } : { items: pend.items, budget, tl: false, k });
+        const c = S(), base = { items: pend.items, budget, est: estNow() };
+        if (c.things) { try { const f = () => sceneThings(pend.type); base.things = A.unswiped ? A.unswiped(pend.type, f) : f(); } catch (e) { console.warn('[Life] вещи в запросе', e); } }
+        // «само»: у Claude и GPT — до четырёх прошлых ответов, у лёгких моделей — до пяти
+        const rep = fitCore(data.chat, fitOn() ? { ...base, covers, limit: memLimit(), days: 2, past: c.past, auto: heavy() ? 4 : 5, clean: innerProse } : { ...base, tl: false });
         if (!rep) return;            // чужой запрос (картинка, разбор) — ждём свой
         pend = null;
         restore();
@@ -365,26 +465,30 @@ export function fitReady(data) {
 // ───────────── вид ─────────────
 
 const k = (n) => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
-/** «видно прошлых ответов: 3 · летопись −61k повторов · всего ≈ 241k» */
+/** «прошлых ответов видно: 4 · летопись Хорая: −63k повторов · вещей: 23 из 99 · всего ≈ 231k токенов» */
 export function fitLine() {
     if (!last) return '';
     const out = [`прошлых ответов видно: ${last.seen}`];
     if (last.cut) out.push(`летопись Хорая: −${k(last.cutTok)} повторов${last.kin ? `, ${last.kin} старых к месту` : ''}`);
+    if (last.things) out.push(`вещей: ${last.things.left} из ${last.things.was}`);
     out.push(`всего ≈ ${k(last.now)} токенов${last.was !== last.now ? ` (было бы ${k(last.was)})` : ''}`);
     return out.join(' · ');
 }
 export function fitHtml() {
     const c = S();
     const on = c.mode !== 'off';
-    const opt = [[0, 'как влезет'], [2, '2'], [3, '3'], [5, '5']];
-    return `<div class="lf-pu-sub">Запрос для Claude и GPT</div>
-        <div class="lf-chips wrap"><button class="lf-chip${on ? ' on' : ''}" data-act="nu-fit">без повторов, с прошлыми ответами</button></div>
-        ${on ? `<div class="lf-hint">Сколько прошлых ответов видно</div><div class="lf-seg">${opt.map(([v, l]) => `<button class="${c.past === v ? 'on' : ''}" data-act="nu-past" data-v="${v}">${l}</button>`).join('')}</div>` : ''}
-        <div class="lf-hint">${on ? 'Дни, которые уже есть в записях памяти, из летописи Хорая на время запроса уходят; вместо них — прошлые ответы, чтобы модель держала манеру. Gemini это не нужно: у него ответы влезают и так. Сам Хорай не меняется.' : 'Выключено: Claude читает всю летопись сразу после твоего поста, прошлых ответов — сколько влезет.'}${last ? `<br>В прошлый раз: ${A.esc(fitLine())}.` : ''}</div>`;
+    const opt = [['auto', 'само'], [2, '2'], [3, '3'], [5, '5'], [0, 'как влезет']];
+    return `<div class="lf-pu-sub">Запрос к модели</div>
+        <div class="lf-chips wrap"><button class="lf-chip${on ? ' on' : ''}" data-act="nu-fit">без повторов, с прошлыми ответами</button><button class="lf-chip${c.things ? ' on' : ''}" data-act="nu-things">вещи — только при деле</button></div>
+        ${on ? `<div class="lf-hint">Сколько прошлых ответов видно</div><div class="lf-seg" style="grid-template-columns:1.2fr .8fr .8fr .8fr 1.9fr">${opt.map(([v, l]) => `<button class="${c.past === v ? 'on' : ''}" data-act="nu-past" data-v="${v}">${l}</button>`).join('')}</div>` : ''}
+        <div class="lf-hint">${on ? 'Из летописи Хорая уходит то, что уже есть в записях памяти; на это место встают прошлые ответы — чтобы модель держала манеру. «Само» — до четырёх у Claude и GPT, до пяти у остальных, и запрос всё равно легче, чем был.' : 'Выключено: модель читает всю летопись Хорая сразу после твоего поста, прошлых ответов — сколько влезет.'}${c.things ? ' Вещи — что под рукой, в этом доме и о чём речь; остальные вернутся, когда до них дойдёт сцена.' : ''} Это только про запрос: в самом Хорае всё на месте.${last ? `<br>В прошлый раз: ${A.esc(fitLine())}.` : ''}</div>`;
 }
 export function fitClick(act, el) {
     const c = S();
-    if (act === 'nu-fit') { c.mode = c.mode === 'off' ? 'auto' : 'off'; } else if (act === 'nu-past') { const v = Number(el.dataset.v); if ([0, 2, 3, 5].includes(v)) c.past = v; } else return false;
+    if (act === 'nu-fit') c.mode = c.mode === 'off' ? 'auto' : 'off';
+    else if (act === 'nu-things') c.things = !c.things;
+    else if (act === 'nu-past') { const v = el.dataset.v === 'auto' ? 'auto' : Number(el.dataset.v); if (PAST.includes(v)) c.past = v; }
+    else return false;
     A.saveSettings(); A.render?.();
     return true;
 }

@@ -407,8 +407,12 @@ export function calPrompt(type) {
     // 1.11: сейчас 12:18, а «сегодня — поездка, 09:00» звало её начинать заново
     const now = nowHM();
     const gone = now ? live.filter(e => e.d === ymd(t0) && e.time && mins(e.time) + 30 <= mins(now)) : [];
-    const near = live.filter(e => !gone.includes(e));
-    const far = eventsBetween(ymd(addDays(t0, 8)), ymd(addDays(t0, 16))).filter(e => e.st === 'open' && !e.stale && !e.nodue && (YEARLY.includes(e.kind) || e.imp));
+    // 1.13: о празднике уже сказано — соседом (Hearthtide) или «Сезоном»: один праздник — одна заметка. Своё со временем остаётся
+    let told = [];
+    try { told = [...(A.daysTold?.() || []), ...(A.seasonTold?.() || [])]; } catch { /* без соседей */ }
+    const said = (e) => told.some(x => x && x.d === e.d && (e.src === 'bridge' ? e.kind === 'holiday' : !e.time && !e.imp && x.id === `cal:${e.id || e.key}`));
+    const near = live.filter(e => !gone.includes(e) && !said(e));
+    const far = eventsBetween(ymd(addDays(t0, 8)), ymd(addDays(t0, 16))).filter(e => e.st === 'open' && !e.stale && !e.nodue && (YEARLY.includes(e.kind) || e.imp) && !said(e));
     const late = overdue(t0).filter(e => !e.stale).sort((a, b) => (b.imp ? 1 : 0) - (a.imp ? 1 : 0) || (b.d > a.d ? 1 : -1));
     const nod = undated().filter(e => !e.stale);
     // 0.89: отменённое на эту неделю — не воскрешать (сказано один раз, коротко)
