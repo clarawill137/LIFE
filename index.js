@@ -63,7 +63,7 @@ import { initFmt, fmtPrompt, fmtStrip, paintFmt, applyFmt } from './fmt.js';
 import { initRisk, riskJoin, riskPrompt, paintRisk, riskClick, riskRecs, riskLine } from './risk.js';
 import { initLuck, luckJoin, luckPrompt, paintLuck, luckClick, luckRecs, luckHtml, luckState, luckFor } from './luck.js';
 import { initLed, ledCapture, ledRecs, paintLed, ledClick } from './led.js';
-import { initQcolor, paintQcolor, qcolorHtml, qcolorInput, qcolorClick } from './qcolor.js';
+import { initQcolor, queueQcolor, qcolorHtml, qcolorInput, qcolorClick } from './qcolor.js';
 import { initDomlink, domOn, domAnchor, domSync, domPickHome, domImg, domSetImg, domItemsAt, domInHome, domPlaceBtn, domRoomHtml, domMapOpen, domClick } from './domlink.js';
 import { initLore, coreRefresh, loreFor, cardText } from './lore.js';
 import { initSeed, seedApply } from './seed.js';
@@ -245,7 +245,22 @@ const DEFAULTS = {
     pick: { on: true, empty: true, scene: false },
 };
 
-const ctx = () => SillyTavern.getContext();
+// 1.9: один такт — один ответ. Пока код идёт без ожиданий, чат и настройки не меняются, а спрашивают их тысячи раз:
+// getContext() собирает объект из полутора сотен полей, Horae.getLatestState() перечитывает все посты чата, шкалы пар
+// складываются заново по всем записям. На её чате (882 поста) одна заметка мозга стоила сотни миллисекунд, а окно «Мозг»
+// открывалось по 7 секунд. Теперь тяжёлое считается раз за такт; поменяли данные посреди такта — dirty().
+let ctxNow = null;
+const ctx = () => {
+    if (ctxNow) return ctxNow;
+    ctxNow = SillyTavern.getContext();
+    queueMicrotask(() => { ctxNow = null; });
+    return ctxNow;
+};
+let beat = 0, beating = false;
+function nowBeat() { if (!beating) { beating = true; queueMicrotask(() => { beating = false; beat++; }); } return beat; }
+function dirty() { beat++; }
+/** Посчитать раз за такт. */
+function perBeat(fn) { let at = -1, v; return () => { if (at !== nowBeat()) { v = fn(); at = nowBeat(); } return v; }; }
 const settingsReady = new WeakSet();
 function clone(v) { return v === undefined ? v : JSON.parse(JSON.stringify(v)); }
 
@@ -298,13 +313,21 @@ function migrate01(s) {
     s.migr02 = true;
 }
 
-const saveSettings = () => ctx().saveSettingsDebounced();
+const saveSettings = () => { dirty(); return ctx().saveSettingsDebounced(); };
 
 // ───────────── мелочи ─────────────
 
 function uid() { return Math.random().toString(36).slice(2, 10); }
 function esc(v) { return String(v ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch])); }
-function norm(v) { return String(v ?? '').toLowerCase().replace(/ё/g, 'е').replace(/[«»"“”„'`]/g, '').replace(/\s+/g, ' ').trim(); }
+const normMemo = new Map();   // имена и места спрашивают одни и те же
+function norm(v) {
+    const s = String(v ?? '');
+    const hit = s.length < 90 ? normMemo.get(s) : undefined;
+    if (hit !== undefined) return hit;
+    const r = s.toLowerCase().replace(/ё/g, 'е').replace(/[«»"“”„'`]/g, '').replace(/\s+/g, ' ').trim();
+    if (s.length < 90) { if (normMemo.size > 6000) normMemo.clear(); normMemo.set(s, r); }
+    return r;
+}
 function cut(t, n) { t = String(t ?? ''); return t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t; }
 function cap(t) { t = String(t || ''); return t.charAt(0).toUpperCase() + t.slice(1); }
 function pad2(n) { return String(n).padStart(2, '0'); }
@@ -373,7 +396,7 @@ function chatMeta() {
     if (!md.life || typeof md.life !== 'object') md.life = {};
     return md.life;
 }
-function saveMeta() { try { ctx().saveMetadataDebounced?.(); } catch { /* */ } }
+function saveMeta() { dirty(); try { ctx().saveMetadataDebounced?.(); } catch { /* */ } }
 function horaeOn() { try { return !!window.Horae?.isEnabled?.(); } catch { return false; } }
 
 function emptyMeta() {
@@ -398,7 +421,7 @@ function cutTail() {
     return false;
 }
 
-function worldState() {
+function readWorld() {
     if (horaeOn()) {
         let cut = false;
         try { cut = cutTail(); } catch { /* */ }
@@ -420,8 +443,16 @@ function worldState() {
     }
     return st;
 }
+const worldNow = perBeat(readWorld);
+/** Состояние мира по Horae. Свой объект каждому: правки у себя не попадают к соседям. */
+function worldState() {
+    const s = worldNow() || emptyMeta();
+    return { ...s, timestamp: { ...s.timestamp }, scene: { ...s.scene, characters_present: [...(s.scene?.characters_present || [])] }, costumes: { ...s.costumes }, items: { ...s.items }, mood: { ...s.mood } };
+}
 
-function horaeEvents() {
+const eventsNow = perBeat(readEvents);
+function horaeEvents() { return [...eventsNow()]; }
+function readEvents() {
     // склеенные Horae события («…event:Important|… event:Normal|…») — каждое своей строкой
     try { if (horaeOn()) return (window.Horae.getEvents(0) || []).flatMap(splitEvent); } catch (e) { console.warn('[Life] Horae.getEvents', e); }
     const out = [];
@@ -511,7 +542,7 @@ function chapters() {
     return list;
 }
 
-function invalidate() { chCache.sig = ''; }
+function invalidate() { chCache.sig = ''; dirty(); }
 
 function chapterOf(mesId, list = chapters()) {
     let lo = 0, hi = list.length - 1;
@@ -649,9 +680,26 @@ function parseAliases(text) {
     }
     return out;
 }
-function aliasTable() { return { ...parseAliases(ctx().extensionSettings?.wardrobe?.aliases), ...parseAliases(settings().aliases) }; }
+let aliMemo = { a: null, b: null, v: {} };
+function aliasTable() {
+    const a = String(ctx().extensionSettings?.wardrobe?.aliases || ''), b = String(settings().aliases || '');
+    if (aliMemo.a !== a || aliMemo.b !== b) aliMemo = { a, b, v: { ...parseAliases(a), ...parseAliases(b) } };
+    return aliMemo.v;
+}
+// имя → «как на карточке»: по всем карточкам, псевдонимам и двум алфавитам. Помним, пока те же карточки, имя персоны и псевдонимы
+let canMemo = { cards: null, first: null, last: null, n: -1, me: '', ali: null, map: new Map() };
 
 function canonName(name) {
+    const c = ctx(), list = c.characters || [], ali = aliasTable();
+    const m = canMemo;
+    if (m.cards !== list || m.n !== list.length || m.first !== list[0] || m.last !== list[list.length - 1] || m.me !== c.name1 || m.ali !== ali) canMemo = { cards: list, first: list[0], last: list[list.length - 1], n: list.length, me: c.name1, ali, map: new Map() };
+    const key = String(name ?? ''), hit = canMemo.map.get(key);
+    if (hit !== undefined) return hit;
+    const v = findCanon(name);
+    if (key.length < 90) { if (canMemo.map.size > 4000) canMemo.map.clear(); canMemo.map.set(key, v); }
+    return v;
+}
+function findCanon(name) {
     const n = norm(name);
     if (!n) return '';
     const c = ctx();
@@ -1337,6 +1385,7 @@ function relSet(from, to, f, v) {
     cm.relBase = cm.relBase || {};
     const b0 = { ...scaleBase(), ...((cm.pairBase || {})[pairKey(from, to)] || {}), ...(cm.relBase[dk] || {}) };
     cm.relBase[dk] = { ...b0, [f]: b0[f] + Math.max(0, Math.min(100, Math.round(v))) - cur };
+    dirty();
     return true;
 }
 
@@ -1353,7 +1402,7 @@ function relPinSet(from, to, vals) {
         const v = Math.max(0, Math.min(100, Math.round(vals[f])));
         if (pin[f] !== v) { pin[f] = v; changed = true; }
     }
-    if (changed) cm.relPin[dk] = pin;
+    if (changed) { cm.relPin[dk] = pin; dirty(); }
     return changed;
 }
 
@@ -1367,6 +1416,7 @@ function relUnpinSet(from, to, fields = null) {
     let changed = false;
     for (const f of Array.isArray(fields) && fields.length ? fields : Object.keys(pin)) if (f in pin) { delete pin[f]; changed = true; }
     if (!Object.keys(pin).length) delete cm.relPin[dk];
+    dirty();
     return changed;
 }
 
@@ -1390,6 +1440,7 @@ function reapplyManual(i) {
     for (const rec of manualFor(i)) {
         m.horae_meta = m.horae_meta || emptyMeta();
         applyItemOps(m.horae_meta, worldState().items, rec.ops);
+        dirty();
     }
 }
 
@@ -1402,6 +1453,7 @@ function ensureFix(i) {
     if (m.horae_meta?._lifeFix === k) return false;
     m.horae_meta = m.horae_meta || emptyMeta();
     applyItemOps(m.horae_meta, worldState().items, e.ops || []);
+    dirty();
     reapplyManual(i);
     m.horae_meta._lifeFix = k;
     return true;
@@ -1552,6 +1604,7 @@ async function runChron(i, { force = false } = {}) {
         vx = vfxBegin(i);
         m.horae_meta = m.horae_meta || emptyMeta();
         const { undo, kinds } = applyItemOps(m.horae_meta, worldState().items, res.items);
+        dirty();
         reapplyManual(i);
         m.horae_meta._lifeFix = msgKey(m);
         for (const [name, kind] of Object.entries(kinds)) setItemInfo(name, { kind });
@@ -1847,6 +1900,7 @@ async function undoChron(i) {
     if (!m || !e) return;
     restoreItems(m.horae_meta, e.undo);
     e.undone = true;
+    dirty();
     if (m.horae_meta) delete m.horae_meta._lifeFix;
     await ctx().saveChat();
     saveMeta();
@@ -1861,6 +1915,7 @@ async function manualItems(ops) {
     const m = chat[i];
     m.horae_meta = m.horae_meta || emptyMeta();
     applyItemOps(m.horae_meta, worldState().items, ops);
+    dirty();
     const cm = chatMeta();
     cm.manual = (cm.manual || []).filter(x => x.mes < chat.length);
     cm.manual.push({ mes: i, ops, at: Date.now() });
@@ -1909,8 +1964,10 @@ function relCold(a, b, i) {
     try { const v = relHooks.cold(a, b, i); return Number.isFinite(v) ? v : null; } catch { return null; }
 }
 
+const relsNow = { raw: perBeat(() => countRelations(true)), full: perBeat(() => countRelations(false)) };
 /** raw — без замков: как шкалы сложились бы из точки отсчёта и записей Летописца. */
-function relationsState(raw = false) {
+function relationsState(raw = false) { return raw ? relsNow.raw() : relsNow.full(); }
+function countRelations(raw) {
     const chat = chatArr();
     const cm = chatMeta();
     const oldBase = cm.pairBase || {};
@@ -3671,6 +3728,7 @@ async function dropOp(i, op) {
     invalidate();
     m.horae_meta = m.horae_meta || emptyMeta();
     const { undo } = applyItemOps(m.horae_meta, worldState().items, e.ops);
+    dirty();
     e.undo = undo;
     reapplyManual(i);
     m.horae_meta._lifeFix = msgKey(m);
@@ -4408,7 +4466,7 @@ async function onClick(ev) {
         case 'chron-redo': {
             const i = Number(el.dataset.mes);
             const e = chronOf(i);
-            if (e) { e.undone = false; ensureFix(i); await ctx().saveChat(); saveMeta(); }
+            if (e) { e.undone = false; dirty(); ensureFix(i); await ctx().saveChat(); saveMeta(); }
             closeSheet(); render(); decorate();
             break;
         }
@@ -4979,7 +5037,7 @@ jQuery(async () => {
     // 0.88: цвет реплик — прямая речь цветом говорящего
     try {
         initQcolor({ ...extApi, peopleList });
-        painters.push((el, id) => paintQcolor(el, id));
+        painters.push((el, id) => queueQcolor(el, id));
         hubMods.push({ pre: 'qc-', click: qcolorClick, label: 'Цвет реплик' });
         hubInputs.push((el) => qcolorInput(el));
     } catch (e) { console.warn('[Life] цвет реплик', e); }

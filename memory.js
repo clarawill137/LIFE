@@ -20,7 +20,10 @@ export function makeChronMemory({ chatArr, chatMeta, saveMeta, hash }) {
     // Записи лежат под «номер поста : вариант : хеш». Удалили пост в середине чата — номера съехали, а текст тот же:
     // запись ищется по тексту и переезжает на новый номер (иначе всё, что Летописец помнил после удалённого, терялось).
     let sufMemo = { st: null, n: -1, map: null };
+    let sufFresh = false;   // 1.9: число записей сверяется раз за такт, а не на каждом посте без записи (их у чата сотни)
     function chronBySuffix(st) {
+        if (sufFresh && sufMemo.st === st && sufMemo.map) return sufMemo.map;
+        if (!sufFresh) { sufFresh = true; queueMicrotask(() => { sufFresh = false; }); }
         const n = Object.keys(st).length;
         if (sufMemo.st === st && sufMemo.n === n && sufMemo.map) return sufMemo.map;
         const map = new Map();

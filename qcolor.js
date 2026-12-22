@@ -496,8 +496,9 @@ const ownOf = (n) => { const c = cfg(); const k = Object.keys(c.map).find(x => A
  *  выданные Life — из памяти). Проход по чату — одна на всех. src — откуда цвет (для настроек). */
 let palMemo = { at: 0, dark: null, pal: null, src: null, forms: null };
 function palette(el) {
+    // 1.9: сперва память, потом цвет страницы: спросить его после каждой вставки — пересчёт стилей всего чата
+    if (palMemo.pal && Date.now() - palMemo.at < 800) return palMemo.pal;
     const dark = darkTheme(el);
-    if (palMemo.pal && palMemo.dark === dark && Date.now() - palMemo.at < 800) return palMemo.pal;
     const { pal, src } = paletteNow(dark);
     palMemo = { at: Date.now(), dark, pal, src, forms: null };
     return pal;
@@ -563,11 +564,34 @@ function unpaint(text) {
 function plainOf(block) {
     try { return getComputedStyle(block).color || ''; } catch { return ''; }
 }
-/** 0.97: узел перекрашен чужой обёрткой (не нашей и не оформлением Life) — его цвет не цвет абзаца. */
-const tintedIn = (block, plain) => (node) => {
-    for (let el = node.parentElement; el && el !== block; el = el.parentElement) if (el.matches?.('.lf-f, a, code')) return false;
-    try { return getComputedStyle(node.parentElement).color !== plain; } catch { return false; }
-};
+/**
+ * Всё, что покраске надо знать о цветах, — до первой вставки. 1.9: раньше цвет спрашивали между вставками, и браузер на каждый
+ * кусок реплики пересчитывал стили всего чата: сотня постов при открытии — десятки секунд, пока страница стоит колом.
+ *  plain — цвет обычного текста абзаца; tint — узлы, которые перекрасила чужая обёртка (0.97: не наша, не оформление Life и
+ *  не сам <q> — ему цвет текста вернём); у кавычек — цвет вокруг них.
+ */
+function look(text) {
+    const memo = new Map(), at = (el) => { if (!el) return ''; let c = memo.get(el); if (c === undefined) memo.set(el, c = plainOf(el)); return c; };
+    const out = [];
+    for (const block of text.querySelectorAll('p, li, blockquote')) {
+        if (block.querySelector('p, li, blockquote')) continue;   // только листья — без двойной покраски
+        const plain = at(block);
+        for (const f of linesOf(block)) {
+            Object.assign(f, { block, plain, tint: new Set() });
+            const qs = new Set(f.qs.map(q => q.el));
+            for (const q of f.qs) q.around = at(q.el.parentElement);
+            if (plain && DASH.test(f.flat)) for (const node of f.nodes) {
+                let ours = false, inQ = null;
+                for (let el = node.parentElement; el && el !== block; el = el.parentElement) { if (el.matches?.('.lf-f, a, code')) { ours = true; break; } if (!inQ && qs.has(el)) inQ = el; }
+                if (ours) continue;
+                const c = at(node.parentElement);
+                if (c !== plain && !(inQ && c === at(inQ))) f.tint.add(node);
+            }
+            out.push(f);
+        }
+    }
+    return out;
+}
 /** Строки блока: текстовые узлы подряд, новая строка — после <br>. → [{ nodes, map, flat, qs }]; qs — кавычки <q>. */
 function linesOf(block) {
     const lines = [];
@@ -660,7 +684,7 @@ function paintLine(f, st) {
         // «диалоги через тире» — от «— » до первого тега), а Колоризатор красит q — ремарка и тире выходили цветом q.
         // Теперь <q> в строке-реплике — цветом текста (речь всё равно красится своим span), а всё, что не речь и что
         // перекрасила любая другая чужая обёртка, — span.lf-qn цветом текста.
-        const plain = plainOf(f.block);
+        const plain = f.plain;
         if (plain) for (const q of f.qs) { q.el.dataset.lfQx = '1'; q.el.style.color = plain; }
         const jobs = [];
         let at = 0;
@@ -671,7 +695,7 @@ function paintLine(f, st) {
             at = p.to;
         }
         if (at < flat.length) jobs.push({ from: at, to: flat.length, speech: false });
-        const tinted = plain && f.block ? tintedIn(f.block, plain) : null;
+        const tinted = plain && f.tint.size ? (node) => f.tint.has(node) : null;
         let n = 0;
         for (const p of jobs.reverse()) n += p.speech ? wrap(f, p.from, p.to, color) : (tinted ? wrap(f, p.from, p.to, plain, 'lf-qn', tinted) : 0);
         return n;
@@ -690,9 +714,7 @@ function paintLine(f, st) {
         saw(flat.slice(seenTo, q.from), st);
         seenTo = q.to;
         const color = colorOf(whoOf(`${inner} ${aroundOf(flat, q, kind)}`, st, before.split(/[«"“„]/).pop()), st);
-        let plain = '';
-        try { plain = getComputedStyle(q.el.parentElement).color; } catch { /* */ }
-        jobs.push({ q, parts, color, plain: plain || 'var(--SmartThemeBodyColor)' });
+        jobs.push({ q, parts, color, plain: q.around || 'var(--SmartThemeBodyColor)' });
     }
     saw(flat.slice(seenTo), st);
     let n = 0;
@@ -710,25 +732,56 @@ export function qcolorName(name, el) {
 }
 const palSig = (pal) => Object.entries(pal).map(([n, c]) => `${n}=${c}`).join(',');
 
-export function paintQcolor(el, id) {
+/** Надо ли красить этот пост. → { text, h, author } или null; лишнюю старую покраску снимает сама. */
+function need(el, id) {
     const text = el?.querySelector?.('.mes_text');
-    if (!text) return;
+    if (!text) return null;
     const m = A.chatArr()?.[id];
-    if (!m || m.is_system || !qcolorOn()) { if (text.querySelector('span.lf-qd, span.lf-qn, q[data-lf-qx]')) unpaint(text); text.dataset.lfQc = ''; return; }
+    if (!m || m.is_system || !qcolorOn()) { if (text.querySelector('span.lf-qd, span.lf-qn, q[data-lf-qx]')) unpaint(text); text.dataset.lfQc = ''; return null; }
     const pal = palette(text);
-    const author = m.is_user ? userName() : (A.canonName(m.name || '') || m.name || '');
     const h = A.hash(m.mes || '');
     // таверна перерисовала тот же текст в том же узле (отмена правки, перевод) — метка осталась, а покраски нет: красить заново
-    if (text.dataset.lfQc === `${h}|${palSig(pal)}` && (text.dataset.lfQcN === '0' || text.querySelector('span.lf-qd, span.lf-qn'))) return;
-    unpaint(text);
-    const st = { author, last: {}, seen: {}, pal, forms: nameForms() };
+    if (text.dataset.lfQc === `${h}|${palSig(pal)}` && (text.dataset.lfQcN === '0' || text.querySelector('span.lf-qd, span.lf-qn'))) return null;
+    return { text, h, pal, author: m.is_user ? userName() : (A.canonName(m.name || '') || m.name || '') };
+}
+function colour(j) {
+    const st = { author: j.author, last: {}, seen: {}, pal: j.pal, forms: nameForms() };
     let n = 0;
-    for (const block of text.querySelectorAll('p, li, blockquote')) {
-        if (block.querySelector('p, li, blockquote')) continue;   // только листья — без двойной покраски
-        for (const f of linesOf(block)) { f.block = block; n += paintLine(f, st); }
+    for (const f of j.lines) n += paintLine(f, st);
+    j.text.dataset.lfQc = `${j.h}|${palSig(palMemo.pal || j.pal)}`;   // выданные по ходу цвета — уже в подписи
+    j.text.dataset.lfQcN = String(n);
+}
+/** Покрасить пост сейчас. */
+export function paintQcolor(el, id) {
+    const j = need(el, id);
+    if (!j) return;
+    unpaint(j.text);
+    j.lines = look(j.text);
+    colour(j);
+}
+// 1.9: весь чат — пачками, снизу вверх (сперва то, что на экране): снять старое у всей пачки, прочитать цвета, вставить —
+// один пересчёт стилей на пачку, а не на каждый кусок текста; между пачками страница живёт
+const queue = new Map();
+let queueT = 0;
+const PACK = 12;
+export function queueQcolor(el, id) {
+    queue.set(el, id);
+    if (!queueT) queueT = setTimeout(flush, 0);
+}
+function flush() {
+    queueT = 0;
+    const jobs = [];
+    for (const [el, id] of [...queue].reverse()) {
+        queue.delete(el);
+        if (!el.isConnected) continue;
+        try { const j = need(el, id); if (j) jobs.push(j); } catch (e) { console.warn('[Life] цвет реплик', e); }
+        if (jobs.length >= PACK) break;
     }
-    text.dataset.lfQc = `${h}|${palSig(palMemo.pal || pal)}`;   // выданные по ходу цвета — уже в подписи
-    text.dataset.lfQcN = String(n);
+    const ok = (f) => (j) => { if (j.bad) return; try { f(j); } catch (e) { j.bad = true; console.warn('[Life] цвет реплик', e); } };
+    jobs.forEach(ok((j) => unpaint(j.text)));
+    jobs.forEach(ok((j) => { j.lines = look(j.text); }));
+    jobs.forEach(ok(colour));
+    if (queue.size && !queueT) queueT = setTimeout(flush, jobs.length ? 30 : 0);
 }
 
 // ───────────── настройки: свой цвет ─────────────

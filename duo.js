@@ -390,6 +390,13 @@ function avatarOf(el, i, who) {
     return src || A.avatarUrl(who, wide) || A.avatarUrl(who) || '';
 }
 
+// скругление аватарки — одно на весь чат: спрашивать у каждого поста — пересчёт стилей всей страницы на каждый (1.9)
+let roundMemo = { at: 0, v: '' };
+function roundOf(img) {
+    if (Date.now() - roundMemo.at > 3000) { let v = ''; try { v = getComputedStyle(img).borderRadius; } catch { /* */ } roundMemo = { at: Date.now(), v }; }
+    return roundMemo.v;
+}
+
 /** Пост на двоих: шапки частей, аватарка надвое, «& имя». Вызывается на каждый пост. */
 export function paintDuo(el, id) {
     const m = A.chatArr()[id];
@@ -415,7 +422,8 @@ export function paintDuo(el, id) {
         }
         const img = wrap.firstElementChild;
         if (src && img.getAttribute('src') !== src) img.setAttribute('src', src);
-        try { img.style.borderRadius = getComputedStyle(main).borderRadius; } catch { /* */ }
+        const br = roundOf(main);
+        if (br && img.style.borderRadius !== br) img.style.borderRadius = br;
         wrap.title = others[0];
     }
     // имя: «Баки & Наташа»

@@ -202,6 +202,12 @@ function wanted(i) {
     return out;
 }
 
+/** Поле текста справа — одно на весь чат: спрашивать у каждого поста — пересчёт стилей страницы на каждый (1.9). */
+let padMemo = { at: 0, v: '0px' };
+function padRight(mt) {
+    if (Date.now() - padMemo.at > 3000) { let v = '0px'; try { v = getComputedStyle(mt).paddingRight || '0px'; } catch { /* */ } padMemo = { at: Date.now(), v }; }
+    return padMemo.v;
+}
 /** Расставить кадры по абзацам поста. Вызывается из paintChips на каждый пост. */
 export function paintShots(el, i) {
     const mt = el.querySelector('.mes_text');
@@ -210,7 +216,8 @@ export function paintShots(el, i) {
     const want = A.settings().enabled ? wanted(i) : [];
     const have = [...mt.querySelectorAll(':scope > .lf-shot, :scope > .lf-shot-sug, :scope > .lf-shot-pick')];
     if (!want.length) { have.forEach(x => x.remove()); return; }
-    mt.style.setProperty('--lf-mtpr', getComputedStyle(mt).paddingRight || '0px'); // чтобы кадр в широком режиме вставал во всю ширину
+    const pr = padRight(mt); // чтобы кадр в широком режиме вставал во всю ширину
+    if (mt.style.getPropertyValue('--lf-mtpr') !== pr) mt.style.setProperty('--lf-mtpr', pr);
     const blocks = blocksOf(mt);
     const texts = blocks.map(b => b.textContent);
     const ids = new Set(want.map(w => w.id));

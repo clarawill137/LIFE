@@ -90,7 +90,13 @@ export function countWorn(posts, names = [], { min = 3, top = 30 } = {}) {
     }
     const cand = [...grams.entries()].filter(([, g]) => g.n >= min && g.posts.size >= 2);
     // кусок длинного оборота — вон, если длинный встречается почти так же часто
-    const keep = cand.filter(([k, g]) => !cand.some(([k2, g2]) => k2 !== k && k2.length > k.length && ` ${k2} `.includes(` ${k} `) && g2.n >= g.n * 0.8));
+    // 1.9: у каждого длинного — счёт его кускам, а не сравнение всех со всеми (на 40 постах по 20 000 знаков — секунда на заметку)
+    const longer = new Map();
+    for (const [k2, g2] of cand) {
+        const w = k2.split(' ');
+        for (let len = 3; len < w.length; len++) for (let k = 0; k + len <= w.length; k++) { const sub = w.slice(k, k + len).join(' '); if ((longer.get(sub) || 0) < g2.n) longer.set(sub, g2.n); }
+    }
+    const keep = cand.filter(([k, g]) => !((longer.get(k) || 0) >= g.n * 0.8));
     return keep.map(([key, g]) => ({ key, t: g.form, n: g.n, posts: g.posts.size, first: g.first, last: g.last, at: g.at }))
         .sort((a, b) => b.n * (1 + a.t.split(' ').length / 6) - a.n * (1 + b.t.split(' ').length / 6) || b.n - a.n).slice(0, top);
 }
@@ -102,7 +108,8 @@ export function cooled(x, nowIdx) {
     return nowIdx - x.last > Math.max(6, step * 2);
 }
 
-let wornCache = null;   // { sig, list, src }
+let wornCache = null;   // { sig, chat, list, src }
+let wornT = 0, wornForce = false;
 
 /** Затёртое по счёту: anti-slop, если стоит и посчитал этот чат; иначе свой счётчик по последним 40 ответам. */
 export function wornNow() {
@@ -118,6 +125,12 @@ export function wornNow() {
         return { list, src: 'anti-slop', index: Number.isFinite(r.index) ? r.index : null };
     }
     if (wornCache?.sig === sig) return wornCache;
+    // 1.9: счёт этого же чата уже есть — заметка перед ответом не ждёт нового: прежний отстал на один пост, досчитаю в паузе
+    if (wornCache && wornCache.chat === A.ctx().getCurrentChatId?.() && !wornForce) {
+        clearTimeout(wornT);
+        wornT = setTimeout(() => { wornForce = true; try { wornNow(); } catch { /* */ } finally { wornForce = false; } }, 2500);
+        return wornCache;
+    }
     const posts = [];
     for (let i = chat.length - 1; i >= 0 && posts.length < 40; i--) { const m = chat[i]; if (m && !m.is_user && !m.is_system) posts.push({ i, text: A.plainText(m.mes) }); }
     posts.reverse();
@@ -125,7 +138,7 @@ export function wornNow() {
     try { names = [...A.groupMembers(), A.ctx().name1, A.ctx().name2].filter(Boolean); } catch { /* */ }
     let list = [];
     try { list = countWorn(posts, names); } catch (e) { console.warn('[Life] свежесть: счёт', e); }
-    wornCache = { sig, list, src: 'Life' };
+    wornCache = { sig, chat: A.ctx().getCurrentChatId?.(), list, src: 'Life' };
     return wornCache;
 }
 
