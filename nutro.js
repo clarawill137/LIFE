@@ -73,17 +73,22 @@ function pieces(p) {
     return p.replace(/^\s*[—–-]\s+/, '').split(/(?<=[,.!?…])\s+[—–]\s+/).map((s, k) => [k % 2 === 1, s]);
 }
 /** Проза ответа: без плашек, карточек и списка «В сцене:», который модель иногда дублирует текстом. */
-export function innerProse(mes) {
-    const L = camProse(mes).split('\n');
+export function innerProse(mes) { return dropLists(camProse(mes)); }
+/** Текстовый список «В сцене: … Таймлайн: …» рядом с плашками. Его не писал никто: до 1.12 редактор «Вкуса» принимал плашку за
+ *  потерянную и дописывал её словами почти к каждому ответу, а модель потом видела такой пост образцом. */
+export const LISTED = /(?:^|\n)[ \t*_]*(?:В сцене|Таймлайн|Кто где)[ \t*_]*:/i;
+export function dropLists(t) {
+    const s = String(t || '');
+    if (!LISTED.test(s)) return s;
     const out = [];
     let list = false;
-    for (const l of L) {
-        if (/^\*{0,2}(?:В сцене|Таймлайн|Кто где)\*{0,2}\s*:/i.test(l)) { list = true; continue; }
-        if (list && /^[-•*]\s/.test(l)) continue;
+    for (const l of s.split('\n')) {
+        if (/^[ \t*_]*(?:В сцене|Таймлайн|Кто где)[ \t*_]*:/i.test(l)) { list = true; continue; }
+        if (list && /^\s*[-•*]\s/.test(l)) continue;
         list = false;
         out.push(l);
     }
-    return out.join('\n');
+    return out.join('\n').replace(/\n{3,}/g, '\n\n');
 }
 /** { words, inner, share (%), paras } — слов всего, изнутри, доля и сколько абзацев держатся на мысли. */
 export function innerMeasure(prose) {
@@ -141,7 +146,7 @@ const POWER = { bg: 'фоном', mid: 'заметно', lead: 'ведёт' };
 /**
  * Текст заказа. o: { lvl, S, U, g ('m'|'f'), ug, need (слов изнутри), paras, brain: {name, second, why, recall, brk, hang},
  *   under: {th, fear}, open, tones: [{ n, v, id }], styles: [{ name, short, power }], beh: [{ label, l }], orders: [названия], temp: [указания],
- *   feels: [id…], n (номер ответа),
+ *   feels: [id…], n (номер ответа), bed (идёт сцена близости),
  *   last: {words, inner}, cont (продолжение), terse («Хлёстко»), fight, two (второй автор поста) }
  */
 export function briefText(o = {}) {
@@ -168,7 +173,7 @@ export function briefText(o = {}) {
     // ── Пульт
     const rows = [];
     const tones = (o.tones || []).filter(t => t.v >= TONE_MIN).sort((x, y) => y.v - x.v).slice(0, 3);
-    for (const t of tones) { const f = FEELS[BY_TONE[t.id]]; if (f?.now) rows.push(`— ${t.n} ${t.v}: ${G(f.now)}.`); }
+    for (const t of tones) { const f = FEELS[o.bed && t.id === 'passion' ? 'bed' : BY_TONE[t.id]]; if (f?.now) rows.push(`— ${t.n} ${t.v}: ${G(f.now)}.`); }
     for (const s of (o.styles || []).slice(0, 2)) rows.push(`— Манера «${s.name}» (${POWER[s.power] || 'заметно'}): ${s.short}.`);
     if (o.beh?.length) rows.push(`— Поведение: ${o.beh.slice(0, 5).map(x => `${x.label} — ${LVL[x.l] || 'заметно'}`).join(', ')}.`);
     if (o.temp?.length) rows.push(`— Указания: ${o.temp.slice(0, 3).map(x => `«${x}»`).join('; ')}.`);
@@ -262,18 +267,19 @@ function brainOf(who) {
         return e?.id ? { id: e.id, step: e.step, name: e.name } : null;
     } catch (e) { console.warn('[Life] нутро: мозг', e); return null; }
 }
-/** Какие чувства показывать рецептом: ведущий ползунок, чувство Мозга, иначе — по сцене. */
-function feelsOf(tones, brain) {
+/** Идёт сцена близости (плашка Сцены или Летописец). */
+const bedNow = () => { try { return !!A.sceneBrief?.()?.intim; } catch { return false; } };
+/** Какие чувства показывать рецептом: ведущий ползунок, чувство Мозга, иначе — по сцене. В постели — «Близость», а не «Желание». */
+function feelsOf(tones, brain, bed = bedNow()) {
     const top = tones.filter(t => t.v >= TONE_MIN).sort((a, b) => b.v - a.v).map(t => BY_TONE[t.id]).filter(Boolean);
     const strong = brain?.id && brain.step >= 2 ? BY_BRAIN[brain.id] : '';
     const mild = brain?.id ? BY_BRAIN[brain.id] : '';
     const jeal = Number(brain?.jeal) >= 45 ? 'jeal' : '';
-    const list = [strong && NEG.has(strong) ? strong : '', top[0], strong, jeal, top[1], mild].filter(Boolean);
+    const list = [strong && NEG.has(strong) ? strong : '', bed ? 'bed' : '', top[0], strong, jeal, top[1], mild].filter(x => x && !(bed && x === 'passion'));
     if (!list.length) {
         try {
             const sc = A.sceneBrief?.() || {};
-            if (sc.intim) list.push('passion');
-            else if (sc.bond) list.push(sc.bond.tone?.id === 'apart' ? 'low' : 'tender');
+            if (sc.bond) list.push(sc.bond.tone?.id === 'apart' ? 'low' : 'tender');
             else if (BY_MOOD[sc.mood?.id]) list.push(BY_MOOD[sc.mood.id]);
         } catch { /* */ }
     }
@@ -337,7 +343,7 @@ export function nutroData(type = 'normal', who = speaker()) {
         lvl, S: ruName(who), U: ruName(userName()), g, tones, styles, beh, orders: ask.orders, temp: ask.temp, brain,
         under: un && c.length - 1 - un.mes <= 6 ? un : null,
         open: pi >= 0 ? openOf(c[pi].mes, (n) => A.sameName(A.canonName(n), who)) : '',
-        feels: feelsOf(tones, brain), n: Math.floor(c.length / 2) + swipes,
+        feels: feelsOf(tones, brain), bed: bedNow(), n: Math.floor(c.length / 2) + swipes,
         need: Math.round((norm.lo * (fight ? 0.25 : 0.42)) / 50) * 50, last: last && isDry(last) ? last : null,
         cont: type === 'continue', swipe: type === 'swipe', terse, fight: fight || tones.some(t => t.id === 'action' && t.v >= 60), two,
     };
@@ -386,7 +392,7 @@ export async function nutroClick(act, el) {
         case 'nu-peek': peek = !peek; A.render?.(); return true;
         case 'nu-open': A.openPult?.(); return true;
     }
-    return A.fitClick?.(act, el) ?? false;
+    return A.gptClick?.(act, el) || (A.fitClick?.(act, el) ?? false);
 }
 
 // ───────────── под постом ─────────────
@@ -434,6 +440,7 @@ export function nutroHtml() {
         <div class="lf-hint">${what}</div>
         ${ms ? `<div class="lf-hint">Последний ответ: изнутри ≈ ${ms.inner} слов из ${ms.words} (${ms.share}%)${isDry(ms) ? ' — сухо, в следующий ответ это уйдёт замечанием' : ''}.</div>` : ''}
         ${A.fitHtml?.() || ''}
+        ${A.gptHtml?.() || ''}
         <div class="lf-chips wrap"><button class="lf-chip${c.chip !== false ? ' on' : ''}" data-act="nu-chip">чип под ответом</button><button class="lf-chip${peek ? ' on' : ''}" data-act="nu-peek">что уйдёт модели</button></div>
         ${peek ? `<pre class="lf-nu-peek">${esc(text || 'Сейчас ничего: рассказчик, Gemini без режимов и без Мозга, или выключено.')}</pre>` : ''}
     </section>`;

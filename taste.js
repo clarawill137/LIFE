@@ -12,12 +12,18 @@ import { lenNorm } from './len.js';
 import { genderOf } from './qcolor.js';
 import { retime } from './cal.js';
 import { initAgain, againPrompt } from './again.js';
+import { innerProse, dropLists, LISTED } from './nutro.js';
 
 let A = null;
 export function initTaste(api) {
     A = api;
     initAgain(api);
     try { holdInit(); } catch (e) { console.warn('[Life] вкус: придержать', e); }
+    // 1.12: списки «В сцене», которые дописывал старый редактор, остались в её постах — модели их не показываем (сами посты не трогаем)
+    try {
+        const { eventSource, eventTypes: E } = A.ctx();
+        if (E?.CHAT_COMPLETION_PROMPT_READY) eventSource.on(E.CHAT_COMPLETION_PROMPT_READY, (d) => { if (!d?.dryRun) for (const m of arr(d?.chat)) if (m?.role === 'assistant' && typeof m.content === 'string') m.content = dropLists(m.content); });
+    } catch { /* */ }
     try {
         // 1.6: два поля OOC — «📌 Всегда» и «✎ Сейчас» (textarea, списком по строке)
         document.addEventListener('input', (ev) => {
@@ -231,12 +237,18 @@ export function reroll() {
         if (!btn) return false;
         const chat = A.chatArr();
         const m = chat[chat.length - 1];
-        let tries = 0;
+        let tries = 0, asked = null;               // asked — вариант, на котором уже просили новый
+        // 1.10.2: пока таверна доделывает прошлый ответ, тап по стрелке она молча пропускает — «перегенерирую сама» так и
+        // оставалось словами. Номер варианта она меняет сразу, как тап принят: сменился — новый уже пишется, нет — ещё раз.
+        const can = () => { try { const f = A.ctx?.()?.swipe?.isAllowed; return typeof f !== 'function' || !!f(); } catch { return true; } };
         const go = () => {
-            if (A.genActive?.() || tries++ > 12) return;
+            if (A.genActive?.() || tries++ > 12 || chat[chat.length - 1] !== m) return;
+            if (asked != null && (m?.swipe_id ?? 0) !== asked) return;
+            if (!can()) { setTimeout(go, 700); return; }
             const more = Array.isArray(m?.swipes) && (m.swipe_id ?? 0) < m.swipes.length - 1;   // после клика покажется готовый вариант, а не новый
+            if (!more) asked = m?.swipe_id ?? 0;
             btn.click();
-            if (more) setTimeout(go, 1200);   // таверна листает с анимацией — не частить
+            setTimeout(go, more ? 1200 : 1500);    // таверна листает с анимацией — не частить
         };
         go();
         return true;
@@ -683,10 +695,10 @@ function turnBefore(i) {
 }
 
 const EDIT_SYSTEM = (S, P, n = 6) => `Ты — редактор ответа в ролевой игре. ${S} — персонаж модели, ${P} — персонаж игрока. Дано: что было раньше в сцене, весь ход игрока (её посты целиком) и ответ модели. Найди в ответе только это и верни минимальные правки:
-1) god — ответ пишет за ${P} НОВОЕ: её/его действия, реплики, мысли, чувства, решения, которых нет ни в ходе игрока, ни раньше в сцене. Перепиши фразу через то, что видит и делает ${S}, или убери ("fix":""). Всё, что ${P} уже сделал(а) или сказал(а) — в своём ходе или раньше в сцене, — ответ может упоминать, пересказывать, цитировать и откликаться на это: это НЕ god. Сомневаешься — не god.
+1) god — ответ пишет за ${P} НОВОЕ: её/его действия, реплики, мысли, чувства, решения, которых нет ни в ходе игрока, ни раньше в сцене. Меняй только кусок про ${P}. Мысли, ощущения, шутки, ругань и сравнения ${S} в той же фразе — самое ценное в ответе: сохрани их слово в слово. Держались на её/его новом движении — пусть начинает сам ${S}: потянулся, прижался, вспомнил, увидел, — а дальше его слова как были. Убирать целиком ("fix":"") — только если от ${S} во фразе нет ничего. Всё, что ${P} уже сделал(а) или сказал(а) — в своём ходе или раньше в сцене, — ответ может упоминать, пересказывать, цитировать и откликаться на это: это НЕ god. Сомневаешься — не god.
 2) slop — штампы из списка ниже (если список дан): замени простым конкретным словом или действием; рубленые предложения в одно слово слей в нормальную фразу.
 3) rule — явные нарушения правил игрока (если даны).
-Больше НИЧЕГО не трогай: смысл, события, реплики, стиль, разметку (*…*, теги). Не улучшай то, что не сломано; сомневаешься — не правь. До ${n} правок; чисто — "fixes":[].
+Больше НИЧЕГО не трогай: смысл, события, реплики, стиль, разметку (*…*, теги). Шапка и плашки у ответа есть, тебе их просто не показали: не дописывай их, и никаких списков «В сцене», «Таймлайн». Живое не приглаживай: длинная фраза, смешное сравнение, мат, повтор ради голоса — это не ошибки. Не улучшай то, что не сломано; сомневаешься — не правь. До ${n} правок; чисто — "fixes":[].
 Отдельно оцени ответ целиком — grave: "gallop" — перескочил время, свернул или закрыл сцену, не оставив места реакции игрока; "deaf" — не ответил на главное из поста игрока; "god" — за игрока написано много нового, чего она не писала (больше трети ответа); иначе "". Ставь grave только когда провал грубый и очевидный.
 Ответь только JSON: {"fixes":[{"q":"точная цитата из ответа, слово в слово, как есть","fix":"чем заменить","kind":"god|slop|rule"}],"grave":"","why":"если grave — одной фразой, что именно не так"}`;
 
@@ -697,6 +709,10 @@ async function askEditor(i, body, { part = false } = {}) {
     const u = turn.mine.length ? turn.mine[turn.mine.length - 1] : -1;
     const S = speakerOf(i) || 'персонаж', P = user();
     const hits = slopHits(body);
+    // 1.12: редактору — только проза. Плашка «В сцене» из ответа вырезалась (bodyOf), а в прошлых ответах он видел её словами — решал,
+    // что её потеряли, и дописывал списком почти к каждому ответу
+    const view = dropLists(body.replace(/<div\b[^>]*data-gc[^>]*>[\s\S]*?<\/div>/gi, '')).trim();
+    const past = (m) => (m.is_user ? A.plainText(m.mes) : innerProse(m.mes));
     const rules = t.rules.filter(r => !r.off).map(r => r.t);
     const mineText = cutMid(turn.mine.map(k => A.plainText(chat[k].mes)).join('\n\n'), 26000);
     // 0.93: что на этот ход решил кубик — попадание в неё по кубику не «за игрока»
@@ -706,12 +722,12 @@ async function askEditor(i, body, { part = false } = {}) {
     // «не ответил на главное» ставилось за то, что лежало ниже обреза, — и это прицельный платный реролл
     const long = body.length > 9000;
     const j = await A.askJson([{ role: 'system', content: EDIT_SYSTEM(S, P, long ? 10 : 6) }, {
-        role: 'user', content: [turn.earlier.length ? `Раньше в сцене (это уже было — упоминать и откликаться можно):\n${turn.earlier.map((k, n, a) => `[${A.shortName(A.canonName(chat[k].name) || chat[k].name || '?')}] ${cutMid(A.plainText(chat[k].mes), n === a.length - 1 ? 18000 : 7000)}`).join('\n—\n')}` : '',
+        role: 'user', content: [turn.earlier.length ? `Раньше в сцене (это уже было — упоминать и откликаться можно):\n${turn.earlier.map((k, n, a) => `[${A.shortName(A.canonName(chat[k].name) || chat[k].name || '?')}] ${cutMid(past(chat[k]), n === a.length - 1 ? 18000 : 7000)}`).join('\n—\n')}` : '',
             mineText ? `Ход игрока (${P}) — всё, что она написала перед ответом:\n${mineText}` : 'Поста игрока перед ответом нет.',
             hits.length ? `Штампы, найденные в ответе:\n${hits.map(h => `- «${h.q}» (${h.t}${h.fix ? ` → ${h.fix}` : ''})`).join('\n')}` : '',
             rules.length ? `Правила игрока:\n${rules.map(r => `- ${r}`).join('\n')}` : '',
             dice ? `Кубик Life решил на этот ход (это НЕ «за игрока» — не убирай и не смягчай, «god» на это не ставь): ${dice}` : '',
-            part ? `Ответ модели (${S}) — только его вторая половина, первая уже проверена; grave не ставь:\n${A.cut(body, 45000)}` : `Ответ модели (${S}):\n${A.cut(body, 45000)}`].filter(Boolean).join('\n\n'),
+            part ? `Ответ модели (${S}) — только его вторая половина, первая уже проверена; grave не ставь:\n${A.cut(view, 45000)}` : `Ответ модели (${S}):\n${A.cut(view, 45000)}`].filter(Boolean).join('\n\n'),
     }], long ? 3000 : 1800, { what: 'Редактор', check: (x) => Array.isArray(x?.fixes) });
     return { j, u };
 }
@@ -719,9 +735,15 @@ async function askEditor(i, body, { part = false } = {}) {
 /** Правки редактора — в текст, по точной цитате. → { text, list: [{ from, to, kind }] } */
 function applyFixes(text, fixes, max = 10) {
     const list = [];
+    // 1.12: своих правил у игрока нет — значит, «нарушение правил» редактор выдумал (так у прозы пропадали живые сравнения).
+    // Плашки не его дело: ни править, ни дописывать — ни разметкой, ни списком.
+    const plaque = /<\/?(?:div|details|summary|horae\w*|matrix|compass|preg)\b|data-gc/i;
+    const ruled = T().rules.some(r => !r.off);
     for (const f of arr(fixes).slice(0, max)) {
         const q = str(f?.q), fix = typeof f?.fix === 'string' ? f.fix.trim() : null;
         if (q.length < 4 || fix == null || fix === q) continue;
+        if (!ruled && !['god', 'slop'].includes(str(f?.kind))) continue;
+        if (plaque.test(q) || plaque.test(fix) || LISTED.test(fix)) continue;
         const hit = A.locate(text, q);
         if (!hit?.exact || !text.includes(hit.from)) continue;
         text = text.replace(hit.from, () => fix);
@@ -914,13 +936,19 @@ function junkWhy(i, junk) {
     CM().why = { i, id: 'own', text: `это сбой, не стиль — ${JUNK_HINT[junk.id] || junk.t}`, old: '', at: Date.now(), junk: junk.id };
 }
 
+/** 1.10.2: модель отказалась, фильтр не пропустил или весь лимит ушёл на мысли (Веб-патч 1.2 слышит это в самом ответе) —
+ *  тот же запрос вернёт то же самое. Сама не перегенерирую: он платный. */
+const saidNo = () => { try { const w = globalThis.WebPatch?.silent?.(); return w && w.again === false ? w : null; } catch { return null; } };
+
 function junkHandle(i, key, junk, res) {
     const t = T(), cm = CM();
+    const no = junk.id === 'empty' ? saidNo() : null;
+    if (no) junk = { ...junk, t: no.kind === 'length' ? 'лимит ушёл на мысли' : 'модель отказалась', q: '' };
     const turn = turnBefore(i);
     const u = turn.mine.length ? turn.mine[turn.mine.length - 1] : -1;
     res.grave = 'junk';
     res.why = junk.t;
-    if (t.auto.reroll && cm.autoRe !== u && !A.genActive?.()) {
+    if (t.auto.reroll && !no && cm.autoRe !== u && !A.genActive?.()) {
         cm.autoRe = u;
         cm.polish[key] = { list: [], grave: 'junk', junk: junk.id, why: junk.t, q: junk.q || '', rerolled: true };
         junkWhy(i, junk);

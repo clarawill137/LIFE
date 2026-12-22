@@ -7,6 +7,7 @@
 // в «Настроении сцены». Идея полей — блок «Взрослые сцены» TavernOS HUD (alewwi), см. NOTICE-HUD.md.
 
 import { str, arr, clamp, similar, mains } from './hudkit.js';
+import { gptOn } from './gpt.js';
 
 let A = null;
 export function initLust(api) { A = api; }
@@ -131,7 +132,8 @@ export function lustPrompt(type) {
     if (!hot) return '';
     const out = [];
     const c = s.cur;
-    if (c && live()) {
+    const plain = gptOn();     // 1.12: GPT — без шкал и списка вкусов, только границы (gpt.js)
+    if (c && live() && !plain) {
         const who = c.who.map(w => `${A.shortName(w.name)} — до пика ${w.edge}/100${w.shows ? ` (${w.shows})` : ''}${w.wear ? `; на нём/ней: ${w.wear}` : ''}${w.zones.length ? `; горит: ${w.zones.map(z => `${z.z} ${z.v}/10`).join(', ')}` : ''}`);
         out.push(`[Тела в сцене: ${c.pose ? `поза — ${c.pose}. ` : ''}${who.join(' | ')}. Продолжай отсюда: шкала не падает без причины и не прыгает к ста за одну фразу; что снято — снято, что осталось — мешает или дразнит.]`);
     }
@@ -139,7 +141,7 @@ export function lustPrompt(type) {
     const rows = [];
     for (const n of [A.canonName(A.ctx().name1), ...mains(A)]) {
         if (here.length && !here.some(h => A.sameName(h, n))) continue;
-        const t = traitsOf(n).filter(x => !x.off);
+        const t = traitsOf(n).filter(x => !x.off && (!plain || x.kind === 'nogo'));
         if (!t.length) continue;
         const by = (k) => t.filter(x => x.kind === k).slice(-5).map(x => x.t).join(', ');
         rows.push(`${A.shortName(n)}: ${[by('kink') && `заводит — ${by('kink')}`, by('fetish') && `фетиши — ${by('fetish')}`, by('nogo') && `ТАБУ, не пересекать — ${by('nogo')}`, by('cold') && `гасит — ${by('cold')}`, by('libido') && `либидо — ${by('libido')}`].filter(Boolean).join('; ')}`);
@@ -147,7 +149,7 @@ export function lustPrompt(type) {
     // 1.2: вкусы ведёт Будуар (сила, контекст, границы) — своя строка не нужна, иначе дубль
     let bd = false;
     try { bd = !!globalThis.Buduar?.owns?.('tastes'); } catch { /* */ }
-    if (rows.length && !bd) out.push(`[Вкусы в постели: ${rows.join(' | ')}. Табу не нарушается и не «проверяется»; остальное — краска, к месту, не списком.]`);
+    if (rows.length && !bd) out.push(plain ? `[В постели — границы: ${rows.join(' | ').replace(/ТАБУ, не пересекать — /g, 'не пересекать — ')}.]` : `[Вкусы в постели: ${rows.join(' | ')}. Табу не нарушается и не «проверяется»; остальное — краска, к месту, не списком.]`);
     return out.join('\n');
 }
 

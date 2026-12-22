@@ -116,6 +116,7 @@ import { initTidy, tidyMessage, tidyEnt } from './tidy.js';
 import { initMend, mendWanted, mendPost, mendLast, setMesText } from './mend.js';
 import { initNutro, nutroPrompt, nutroClick, nutroHtml, paintNutro } from './nutro.js';
 import { initFit, fitStash, fitLine, fitHtml, fitClick } from './fit.js';
+import { initGpt, gptLine, gptHtml, gptClick } from './gpt.js';
 import { initMore, moreOk, moreBtn, moreBase, moreActive, moreIntercept, moreLast, moreClick, paintMore } from './more.js';
 import { initTaste, tastePrompt, tasteOnce, tasteChron, tasteAfterPost, paintTaste, tasteClick, tasteHtml, polish, tasteSnap, tasteEdited, tasteGenEnd, paintOocBar, oocFor, oocPrompt, junkOf } from './taste.js';
 import { initArt, onArtClick, artOnReceived, artTidy, paintArt, onArtPick } from './art.js';
@@ -193,7 +194,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt, duoLiveFor } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '1.11.0';
+const VERSION = '1.12.0';
 const PROMPT_KEY = 'life_move';
 // 0.90 (SunnyMemories «якорь глубины», «Берём»): «Последние дни» — на одном месте промпта, сдвигается раз в N ответов.
 // Начало промпта до этого места не меняется — кэш Opus (claude.cachingAtDepth в config.yaml таверны) не слетает.
@@ -5155,9 +5156,10 @@ jQuery(async () => {
     } catch (e) { console.warn('[Life] камера', e); }
     // 1.10: «🫀 Нутро» — толще изнутри (последний заказ и мерка под ответом) и «🧵 подгонка запроса» для Claude
     try {
+        initGpt(extApi);      // 1.12: своё для GPT — до подгонки: та считает уже готовое
         initFit(extApi);
         initNutro({ ...extApi, aliasesOf: (n) => aliasTable()[canonName(n)] || [], genActive: () => genActive, openPult: () => openPult(), sceneBrief: () => sceneBrief(-1), fightNow: () => fightNow(), duoWith: (S) => duoLiveFor(S), thick: (i, t) => noteRewrite(i, t, { src: 'nut' }),
-            fitLine: () => fitLine(), fitHtml: () => fitHtml(), fitClick: (a, el) => fitClick(a, el) });
+            fitLine: () => [fitLine(), gptLine()].filter(Boolean).join(' · '), fitHtml: () => fitHtml(), fitClick: (a, el) => fitClick(a, el), gptHtml: () => gptHtml(), gptClick: (a, el) => gptClick(a, el) });
         painters.push((el, id) => paintNutro(el, id));
         chatClicks.push((act, el) => nutroClick(act, el));
         hubMods.push({ pre: 'nu-', click: nutroClick, label: 'Нутро' });
