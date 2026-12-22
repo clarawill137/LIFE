@@ -710,7 +710,7 @@ async function askEditor(i, body, { part = false } = {}) {
     const S = speakerOf(i) || 'персонаж', P = user();
     const hits = slopHits(body);
     // 1.12: редактору — только проза. Плашка «В сцене» из ответа вырезалась (bodyOf), а в прошлых ответах он видел её словами — решал,
-    // что её потеряли, и дописывал списком почти к каждому ответу
+    // что её потеряли, и дописывал списком больше чем к половине ответов
     const view = dropLists(body.replace(/<div\b[^>]*data-gc[^>]*>[\s\S]*?<\/div>/gi, '')).trim();
     const past = (m) => (m.is_user ? A.plainText(m.mes) : innerProse(m.mes));
     const rules = t.rules.filter(r => !r.off).map(r => r.t);
