@@ -194,7 +194,7 @@ function impPrompt(here) {
     const inScene = (n) => here.some(h => same(h, n));
     const rows = Object.values(M().imp).filter(x => x && !same(x.who, user) && inScene(x.who) && inScene(x.of) && (x.src === 'me' || last - (x.mes ?? -999) <= IMP_FRESH))
         .slice(-3).map(x => `${A.shortName(x.who)} — от ${A.shortName(x.of)}: «${x.label}»${x.why ? `; ${x.why}` : ''}`);
-    return rows.length ? `[Первое впечатление (знакомство свежее — держит его в голове, пока сам не убедится в обратном): ${rows.join(' | ')}]` : '';
+    return rows.length ? `[Первое впечатление (знакомство свежее — держится в голове, пока не убедят в обратном): ${rows.join(' | ')}]` : '';
 }
 
 // ───────────── вид: Персонаж → Жизнь → Психика ─────────────

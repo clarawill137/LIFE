@@ -9,6 +9,7 @@ import { simCfg, nowSlot } from './sim.js';
 import { innerBrief } from './inner.js';
 import { peopleList, findPerson, peopleAdd } from './people.js';
 import { moodNow } from './mood.js';
+import { redateAt, saidAt, dm } from './relday.js';
 import { echoForAgenda, echoMark } from './echo.js';
 
 let A = null;
@@ -304,7 +305,9 @@ export function agendaPrompt(type) {
     const main = mainChars();
     let who = main.find(n => A.sameName(n, speaker));
     if (!who && !A.ctx().groupId) who = main[0];
-    const line = (n, g, keys) => keys.filter(k => g[k]).map(k => `${FIELDS.find(f => f[0] === k)[1]}: ${g[k]}`).join('; ');
+    // 1.11: «сейчас» и «дальше» двадцать постов спустя — уже не сейчас; «завтра» — от дня записи
+    const last = A.chatArr().length - 1;
+    const line = (n, g, keys) => keys.filter(k => g[k] && !(['now', 'next'].includes(k) && Number.isInteger(g.mes) && last - g.mes > 12)).map(k => `${FIELDS.find(f => f[0] === k)[1]}: ${redateAt(g[k], g.mes)}`).join('; ');
     if (who) {
         const g = agendaOf(who);
         if (g) parts.push(`Своя жизнь ${short(who)} — пусть проступает в поведении, решениях, мыслях, звонках и сообщениях; не пересказывай и не раскрывай тайны прямо: ${line(who, g, intim ? ['hide', 'knows'] : ['now', 'want', 'hide', 'next', 'knows'])}.`);
@@ -314,7 +317,7 @@ export function agendaPrompt(type) {
         if (bits.length) parts.push(`Своя жизнь героев (проступает в поведении, не пересказывай): ${bits.join(' | ')}.`);
     }
     if (!intim) {
-        const others = rosterNames().filter(n => !A.sameName(n, who || '') && !inScene(n)).map(n => { const g = agendaOf(n); return g?.now ? `${short(n)} — ${A.cut(g.now, 140)}` : ''; }).filter(Boolean).slice(0, 6);
+        const others = rosterNames().filter(n => !A.sameName(n, who || '') && !inScene(n)).map(n => { const g = agendaOf(n); const at = saidAt(g?.mes); return g?.now ? `${short(n)} — ${A.cut(redateAt(g.now, g.mes), 140)}${at.days ? ` (это было ${dm(at.d)})` : ''}` : ''; }).filter(Boolean).slice(0, 6);
         if (others.length) parts.push(`Где сейчас остальные (за кадром): ${others.join('; ')}.`);
         // в группе «стук» решает игрок (плашка над вводом) — такие события говорящий не вплетает
         const ev = a.events.filter(e => e.status === 'new' && (e.push || /скоро/i.test(e.when || 'скоро')) && !(knocksOn() && isKnockEv(e))).slice(-2);

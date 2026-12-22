@@ -3,7 +3,7 @@
 // Под постом — чип «💭 под словами»; модель получает этот слой, чтобы он просачивался жестом и паузой.
 // Идея — поля «мысль», «подтекст», «ожидание и реальность», «страхи» TavernOS HUD (alewwi), см. NOTICE-HUD.md.
 
-import { str, arr, mount } from './hudkit.js';
+import { str, arr, mount, postHash, postSame, postRekey, hereNow } from './hudkit.js';
 
 let A = null;
 export function initUnder(api) { A = api; }
@@ -25,11 +25,12 @@ function M() {
     if (!cm.under.by || typeof cm.under.by !== 'object') cm.under.by = {};
     return cm.under;
 }
+export const underRekey = (i, old) => postRekey(A, M().by[i], old, A.chatArr()[i]?.mes);
 /** Запись поста i — только если пост с тех пор не меняли. */
 function of(i) {
     const e = M().by[i];
     const m = A.chatArr()[i];
-    return e && m && e.h === A.hash(m.mes || '') ? e : null;
+    return e && m && postSame(A, e.h, m.mes) ? e : null;
 }
 
 export function underChron() {
@@ -47,7 +48,7 @@ export function underAfterPost(i, j, m) {
     const list = arr(j?.under).slice(0, 2).map(r => ({
         who: A.canonName(str(r?.who, 50)), th: str(r?.th, 220), sub: str(r?.sub, 320), xp: str(r?.xp, 90), gt: str(r?.gt, 90), fear: str(r?.fear, 60),
     })).filter(r => r.who && !A.sameName(r.who, user) && (r.th || r.sub));
-    if (list.length) s.by[i] = { h: A.hash((m || A.chatArr()[i])?.mes || ''), list };
+    if (list.length) s.by[i] = { h: postHash(A, (m || A.chatArr()[i])?.mes), list };
     else delete s.by[i];
     const keys = Object.keys(s.by).map(Number).sort((a, b) => a - b);
     for (const k of keys.slice(0, Math.max(0, keys.length - 80))) delete s.by[k];
@@ -76,11 +77,15 @@ export function underOf(who) {
     } catch { return null; }
 }
 
+const bareEnd = (t) => String(t || '').replace(/[.\s]+$/, '');
+/** Глагол — один раз: не «прячет: Прячет страх…», а «прячет: страх…»; фраза без него — «под этим: …». */
+const said = (t, verb, label) => { const s = bareEnd(t), m = s.match(new RegExp(`^(?:(?:он|она)\\s+)?(${verb})[,:]?\\s+(.{3,})$`, 'is')); return m ? `${m[1].toLowerCase()}: ${m[2]}` : `${label}: ${s}`; };
+
 export function underPrompt(type) {
     if (!A?.hasChat?.() || !on() || !cfg().feed || type === 'quiet' || type === 'impersonate') return '';
-    const here = (A.worldState().scene?.characters_present || []).map(A.canonName);
+    const here = hereNow(A);
     const rows = latest().filter(r => !here.length || here.some(h => A.sameName(h, r.who))).slice(0, 2)
-        .map(r => `${A.shortName(r.who)} — не сказал: «${r.th}»${r.sub ? `; прячет: ${r.sub}` : ''}${r.fear ? `; боится: ${r.fear}` : ''}`);
+        .map(r => [`${A.shortName(r.who)} —${r.th ? ` не сказал: «${bareEnd(r.th)}»` : ''}`, r.sub ? said(r.sub, 'прячет|скрывает', 'под этим') : '', r.fear ? said(r.fear, 'боится', 'боится') : ''].filter(Boolean).join('; ').replace(/—;/, '—'));
     if (!rows.length) return '';
     return `[Под словами (читателю не показано, продолжение прошлого ответа): ${rows.join(' | ')}. Это внутренний слой: вслух не проговаривается, а в мыслях того, чьими глазами ответ, разворачивается — новыми словами, на абзац; у остальных виден жестом, паузой, оговоркой. Дословно не повторяй.]`;
 }

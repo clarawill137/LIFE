@@ -3,7 +3,8 @@
 // модель знает, что сегодня. Обещала и не пришла — он задет, и это уходит модели, пока не объяснитесь.
 // Идея — «Приглашения» TavernOS HUD (alewwi), см. NOTICE-HUD.md.
 
-import { storyNow, str, arr, similar } from './hudkit.js';
+import { storyNow, str, arr, similar, sexed } from './hudkit.js';
+import { genderOf } from './qcolor.js';
 
 let A = null;
 export function initInvites(api) { A = api; }
@@ -82,7 +83,7 @@ export function invPrompt(type) {
     const td = act().filter(x => x.st === 'yes' && today(x));
     if (td.length) out.push(`[Сегодня по уговору: ${td.map(x => `${x.what} — ${A.shortName(x.from)} и ${A.shortName(x.to)}${x.time ? `, в ${x.time}` : ''}`).join('; ')}. Оба помнят: готовятся, смотрят на часы, напоминают.]`);
     const miss = act().filter(x => x.st === 'missed');
-    if (miss.length) out.push(`[Сорвалось: ${miss.slice(-2).map(x => `${A.shortName(x.to)} согласилась — ${x.what} (${x.when || x.date}) — и не пришла, не предупредив ${A.shortName(x.from)}`).join('; ')}. Он задет и не делает вид, что нет: холоднее, суше, может спросить прямо. Проходит не само, а разговором.]`);
+    if (miss.length) out.push(`[Сорвалось: ${miss.slice(-2).map(x => `${sexed(`${A.shortName(x.to)} {согласился|согласилась} — ${x.what} (${x.when || x.date}) — и не {пришёл|пришла}, без предупреждения`, genderOf(x.to) === 'f')}; ${genderOf(x.from) === 'f' ? 'ждала' : 'ждал'} ${A.shortName(x.from)}`).join('. ')}. Кто ждал, тот задет и не делает вид, что нет: холоднее, суше, может спросить прямо. Проходит не само, а разговором.]`);
     return out.join('\n');
 }
 

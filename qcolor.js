@@ -319,7 +319,7 @@ export function remarkGender(rem) {
     }
     return '';
 }
-const FEM = /^(хеди|хэди|hedy|наташ|натал|natash|natal|елен|елена|yelen|elen|пеппер|пэппер|pepper|вирджини|virgin|морган|morgan|амар|amara|айрис|iris|габриэл|gabriel|васкез|vasquez|шури|shuri|ванд|wand|мари|maria|уинифред|winifred|джули|julia|кэрол|карол|carol|шэрон|шерон|sharon|пегги|peggy|окойе|okoye|мэй|мей|may|лора|лаур|laura|кейт|kate|джейн|jane|дарси|darcy|хоуп|hope|кэсси|cassie|сара|sara|ава\b|ava\b|ясен|ясь)/i;
+const FEM = /^(хеди|хэди|hedy|наташ|натал|natash|natal|елен|елена|yelen|elen|пеппер|пэппер|pepper|вирджини|virgin|морган|morgan|амар|amara|айрис|iris|габриэл|gabriel|васкез|vasquez|шури|shuri|ванд|wand|мари|maria|уинифред|winifred|джули|julia|кэрол|карол|carol|шэрон|шерон|sharon|пегги|peggy|окойе|okoye|мэй|мей|may|лора|лаур|laura|кейт|kate|джейн|jane|дарси|darcy|хоуп|hope|кэсси|cassie|сара|sara|ава(?![а-яёa-z0-9])|ava\b|ясен|ясь)/i;
 const MALE_A = /^(илья|никита|саша|миша|гриша|ваня|петя|коля|дима|леша|костя|фома|кузьма|лука|joshua|luca|nikita|sasha)$/i;
 /** Пол по имени: 'f' | 'm' (из Life, если там записан; иначе — по имени). */
 const gMemo = { at: 0, map: new Map() };

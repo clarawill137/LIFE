@@ -4,6 +4,7 @@
 // Вид — Мир → Дни: карточки по дням, правка руками, пересобрать.
 
 import { endPart } from './reply.js';
+import { bareText } from './pmtags.js';
 import { bagHtml, bagPut } from './suitcase.js';
 import { splitSummary } from './hsplit.js';
 import { chronoOn, nowLine, nowStamp, todayLine, mealsLine, dayWords, relDay, wdOf, chronoHtml } from './chrono.js';
@@ -72,7 +73,8 @@ let cache = { sig: '', days: [] };
 export function collectDays() {
     const chat = A.chatArr();
     const last = chat[chat.length - 1];
-    const sig = `${A.ctx().chatId || A.ctx().groupId}|${chat.length}|${last?.swipe_id ?? ''}|${String(last?.mes || '').length}|${A.chatMeta().ver || 0}`;
+    const lh = last?.horae_meta;   // 1.11: события последнего поста Horae дописывает позже текста, а на свайп их нет вовсе
+    const sig = `${A.ctx().chatId || A.ctx().groupId}|${chat.length}|${last?.swipe_id ?? ''}|${String(last?.mes || '').length}|${A.chatMeta().ver || 0}|${lh?.timestamp?.story_date || ''}|${(lh?.events || []).length}`;
     if (cache.sig === sig) return cache.days;
     // 1) дата у каждого поста (Horae пишет её не в каждом — тянется от прошлого)
     const keyAt = new Array(chat.length).fill('');
@@ -142,7 +144,15 @@ const todayOf = (days) => days[days.length - 1] || null;
 /** Есть из чего собирать: посты, события трекера или плашки. */
 const hasStuff = (d) => !!(d && (d.posts || d.frags.length || d.chips.length || d.flash?.length));
 /** Итог-пустышка («не зафиксировано событий») — собран, когда дню не дали материала: считать несобранным. */
-const hollow = (s) => !!s && !s.edited && (!String(s.text || '').trim() || (String(s.text).length < 220 && /не (было )?зафиксирован|нет (никаких |значимых |записанных )?событий|событий не (было|записано)|ничего (значимого |особенного )?не (происходило|произошло|случилось)|без (значимых )?событий/i.test(s.text)));
+// 1.11: та же пустота другими словами («события … отсутствуют», «никаких действий … зафиксировано не было») проходила за итог —
+// и каждый запрос говорил модели, что в самый важный день ничего не было
+const EMPTY_RE = /не (?:было )?зафиксирован|зафиксировано не было|нет (?:никаких |значимых |записанных )?событий|событий не (?:было|записано)|ничего (?:значимого |особенного )?не (?:происходило|произошло|случилось)|без (?:значимых )?событий|(?:событи[йя]|запис[ией]|данны[ех]|сведени[йя])[^.!?]{0,60}отсутству|отсутству[ею]т[^.!?]{0,40}(?:событи|запис|данны|сведени)|никаких [^.!?]{0,60}(?:событий|действий|происшествий)[^.!?]{0,60}не (?:было|произошло|случилось|происходило)/i;
+const emptyText = (t) => !String(t || '').trim() || (String(t).length < 220 && EMPTY_RE.test(t));
+const hollow = (s) => !!s && !s.edited && emptyText(s.text);
+/** Пустышку переспрашиваем дважды: бывает и правда тихий день («ничего не случилось: спали»). */
+const dry = (s) => hollow(s) && (Number(s.dry) || 0) < 2;
+/** Итог этого дня — пустышка, его ещё переспросят? (Лестница по такому главу не собирает) */
+export const dayHollow = (key) => dry(M().sum[key]);
 
 // ───────────── сжать день ─────────────
 
@@ -169,18 +179,25 @@ function dayInput(d, upto = Infinity) {
     const chat = A.chatArr();
     let tail = '';
     for (let i = Math.min(d.to, upto); i >= d.from && !tail; i--) if (isPost(chat[i]) && !chat[i].is_user) tail = endPart(A.plainText(chat[i].mes), 2500);
+    // 1.11: трекер молчал (день без записей) — даём начала самих постов, иначе Летописцу не из чего собирать
+    let posts = [];
+    if (frags.length + chips.length < 3) {
+        const ids = [];
+        for (let i = d.from; i <= Math.min(d.to, upto); i++) if (isPost(chat[i])) ids.push(i);
+        const step = Math.max(1, Math.ceil(ids.length / 14));
+        posts = ids.filter((_, k) => k % step === 0).map(i => `${A.shortName?.(chat[i].name) || chat[i].name || ''}: ${A.cut(A.plainText(chat[i].mes).replace(/\s+/g, ' ').trim(), 420)}`);
+    }
     const fl = (d.flash || []).filter(f => f.from <= upto).map(f => `Флешбек (${dayLabel(f.key, f.raw, true)}): ${f.frags.join('; ') || 'без записанных событий'}`);
     return [`Дата: ${dayLabel(d.key, d.raw, true)}`, d.locs.length ? `Места: ${d.locs.join(', ')}` : '',
-        frags.length ? `События (трекер):\n${A.cut(frags.join('\n'), 5000)}` : '', fl.length ? fl.join('\n') : '', chips.length ? `После постов:\n${A.cut(chips.join('\n'), 3000)}` : '',
+        frags.length ? `События (трекер):\n${A.cut(frags.join('\n'), 5000)}` : '', fl.length ? fl.join('\n') : '', chips.length ? `После постов:\n${A.cut(chips.join('\n'), 3000)}` : '', posts.length ? `Из постов (начала):\n${posts.join('\n')}` : '',
         tail ? `Чем кончился день (конец последнего поста):\n${tail}` : ''].filter(Boolean).join('\n\n');
 }
 
 let busy = false;
-const queue = [];
 
 async function summarize(d, upto = Infinity, wish = '') {
     const input = dayInput(d, upto);
-    if (!/События \(трекер\)|После постов|Конец дня|Флешбек/.test(input)) throw new Error(`${dayLabel(d.key, d.raw, true)}: в этом дне нет ни постов, ни событий — собирать не из чего`);
+    if (!/События \(трекер\)|После постов|Чем кончился день|Из постов|Флешбек/.test(input)) throw new Error(`${dayLabel(d.key, d.raw, true)}: в этом дне нет ни постов, ни событий — собирать не из чего`);
     const w = String(wish || '').trim().slice(0, 400);
     const sys = w ? `${SUM_SYSTEM}\nЕсли дано «Пожелание к итогу» — учти его, но ничего не выдумывай сверх событий дня.` : SUM_SYSTEM;
     const out = await A.askModel([{ role: 'system', content: sys }, { role: 'user', content: w ? `${input}\n\nПожелание к итогу: ${w}` : input }], 900);
@@ -188,7 +205,7 @@ async function summarize(d, upto = Infinity, wish = '') {
     const text = String(j?.text || '').trim();
     if (!text) throw new Error('Летописец не прислал итог дня');
     // «ничего не было», хотя события есть, — не итог: прежний не трогать
-    if (hollow({ text }) && (d.frags.length + d.chips.length >= 3)) throw new Error('Летописец ответил «ничего не было», хотя события есть, — оставила как было');
+    if (emptyText(text) && (d.frags.length + d.chips.length >= 3)) throw new Error('Летописец ответил «ничего не было», хотя события есть, — оставила как было');
     return { text: text.slice(0, 900), open: (Array.isArray(j?.open) ? j.open : []).map(x => String(x || '').trim().slice(0, 90)).filter(Boolean).slice(0, 3) };
 }
 
@@ -204,11 +221,11 @@ function wanted(all = false) {
     for (const d of pool) {
         const s = sum[d.key];
         if (s?.edited || !hasStuff(d) || cool(d)) continue;
-        if (!s || hollow(s) || (s.to !== d.to && !s.today) || sumStale(s, d)) out.push({ d, today: false });
+        if (!s || dry(s) || (s.to !== d.to && !s.today) || sumStale(s, d)) out.push({ d, today: false });
         else if (s.today) out.push({ d, today: false }); // день закрылся — итог по всему дню
     }
     // пустышки, собранные, когда дню не дали материала (скрытые посты), — пересобрать, даже если день старый
-    if (!all) for (const d of closed) if (!pool.includes(d) && hollow(sum[d.key]) && hasStuff(d) && !cool(d)) out.push({ d, today: false });
+    if (!all) for (const d of closed) if (!pool.includes(d) && dry(sum[d.key]) && hasStuff(d) && !cool(d)) out.push({ d, today: false });
     const t = todayOf(days);
     if (t && t.to - t.from >= 24 && hasStuff(t)) {
         const s = sum[t.key];
@@ -239,7 +256,8 @@ export async function runDays({ all = false, onStep } = {}) {
             try {
                 const r = await summarize(w.d, w.today ? w.upto : Infinity);
                 if (A.chatMeta() !== cm) break;
-                putSum(w.d.key, { ...r, from: w.d.from, to: w.today ? w.upto : w.d.to, today: !!w.today, at: Date.now(), src: w.today ? '' : srcOf(w.d) }, sumStale(M().sum[w.d.key], w.d) ? 'посты дня правили' : 'день вырос');
+                const old = M().sum[w.d.key];
+                putSum(w.d.key, { ...r, from: w.d.from, to: w.today ? w.upto : w.d.to, today: !!w.today, at: Date.now(), src: w.today ? '' : srcOf(w.d), ...(emptyText(r.text) ? { dry: (hollow(old) ? Number(old.dry) || 0 : 0) + 1 } : {}) }, sumStale(M().sum[w.d.key], w.d) ? 'посты дня правили' : 'день вырос');
                 if (M().fail) delete M().fail[w.d.key];
                 A.saveMeta();
                 n++;
@@ -276,7 +294,7 @@ function mesHash(m) {
     const t = String(m?.mes ?? '');
     const c = m && typeof m === 'object' ? mesMemo.get(m) : null;
     if (c && c.t === t) return c.h;
-    const h = hashOf(t);
+    const h = hashOf(bareText(t));   // 1.11: без картинок — дорисованный кадр не делает итог дня «устаревшим»
     if (m && typeof m === 'object') mesMemo.set(m, { t, h });
     return h;
 }
@@ -290,7 +308,17 @@ export function srcOf(d) {
 /** Итог собран из других постов (правка, удаление, свайп). Сегодняшний, правленый и собранный до 0.89 — нет. */
 export function sumStale(s, d) {
     if (!s || !d || s.edited || s.today || !String(s.text || '').trim() || !s.src) return false;
-    return s.src !== srcOf(d);
+    const now = srcOf(d);
+    if (s.src === now) return false;
+    if (s.src === srcRaw(d)) { s.src = now; return false; }   // итог до 1.11: источник помнил и картинки
+    return true;
+}
+/** Отпечаток источника, как его считали до 1.11, — вместе с картинками. */
+function srcRaw(d) {
+    const chat = A.chatArr();
+    const parts = [];
+    for (let i = d.from; i <= d.to; i++) if (isPost(chat[i])) parts.push(hashOf(String(chat[i]?.mes ?? '')));
+    return parts.length ? hashOf(parts.join('|')) : '';
 }
 /** Итог дня устарел? (для Лестницы: её главы собраны из итогов дней) */
 export function dayStale(key) {
@@ -509,7 +537,7 @@ export function daysPrompt(type, opt = {}) {
     const allSeen = (d) => { if (!sees) return true; for (let i = d.from; i <= d.to; i++) if (isPost(chat[i]) && !sees(i)) return false; return true; };
     const whoName = who.length ? who.map(n => A.shortName(n)).join(' и ') : '';
     const lines = [];
-    let prev = null;
+    let prev = null, nPast = 0;   // nPast — сколько строк о прошлых днях (они меняются раз в день — для якоря под кэш)
     for (const d of closed) {
         const s = sum[d.key];
         if (s?.joined) continue;   // 0.90: склеен с предыдущим — его итог уже там
@@ -524,6 +552,7 @@ export function daysPrompt(type, opt = {}) {
         if (body) lines.push(`• ${name} — ${dot(body)}${all && s?.open?.length ? ` Открыто: ${s.open.join('; ')}.` : ''}`);
         prev = d;
     }
+    nPast = lines.length;
     if (t) {
         const gap = prev ? gapWord(prev.key, t.key) : '';
         if (gap) lines.push(`(${gap})`);
@@ -542,6 +571,12 @@ export function daysPrompt(type, opt = {}) {
     }
     // 0.89: булавки «держать в уме» со сроком (болит голова — ещё 5 ответов, поссорились — до пятницы)
     try { const hl = holdLine(); if (hl) extra.push(hl); } catch (e) { console.warn('[Life] дни: булавки', e); }
+    // 1.11: якорь (life_mem) держит на месте только прошлые дни. Раньше с ними застывало и «Сейчас: 12:18, только что — …» — до шести ответов подряд
+    if (opt.part === 'past') { const p = lines.slice(0, nPast); return p.some(l => l.startsWith('•')) ? `[Последние дни — это уже было; помни, не противоречь и не пересказывай заново:\n${p.join('\n')}]` : ''; }
+    if (opt.part === 'now') {
+        const rest = [clock ? nowLine() : '', ...lines.slice(nPast), ...extra].filter(Boolean);
+        return rest.length ? `[Сейчас и сегодня${clock ? ' — посчитано кодом по Horae, сам даты и «сколько прошло» не пересчитывай' : ''}; что уже было — помни, не противоречь и не пересказывай заново:\n${rest.join('\n')}]` : '';
+    }
     const hasDays = lines.some(l => l.startsWith('•'));
     if (!hasDays && !extra.length) return '';
     if (!clock) return `[Последние дни — это уже было; помни, не противоречь и не пересказывай заново:\n${[...lines, ...extra].join('\n')}]`;

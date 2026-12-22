@@ -5,7 +5,7 @@
 // Свопы и перегенерации видят то же решение, что и первый вариант (решение привязано к номеру ответа).
 
 import { nowStamp, mealsBook } from './chrono.js';
-import { OUTSIDE, INDOOR } from './weather.js';
+import { indoors } from './inout.js';
 
 let A = null;
 export function initBodyx(api) { A = api; }
@@ -57,7 +57,7 @@ const HOT_PLACE = /кухн|бан[яи]|саун|котельн|кузн|пра
 export function feelTemp(st = A.worldState()) {
     const loc = String(st?.scene?.location || '');
     const leaf = loc.split(/\s*[·・›>]\s*/).filter(Boolean).slice(-1)[0] || loc;
-    const inside = OUTSIDE.test(leaf) ? false : INDOOR.test(loc) || (!!loc && !OUTSIDE.test(loc));
+    const inside = !!loc && indoors(loc) !== false;
     const out = outsideT(st);
     if (out === null) return null;
     let t = out;
@@ -79,6 +79,7 @@ export function feelTemp(st = A.worldState()) {
     return { t, inside, line };
 }
 
+const DRINK = /(?<![а-яё])(?:кофе|латте|капучино|эспрессо|ча(?:й|я|ю|ем|ёк)|какао|вод[аыуе]|водой|минералк|сок(?:а|ом|у)?|молок|лимонад|морс|компот|кол[аыу]|содов|бульон|суп|шоколад[а-яё]* напит|напит|протеинов)/i;
 const minAgo = (now, r) => (r.key === now.key && Number.isFinite(r.min) && Number.isFinite(now.min) ? now.min - r.min : null);
 
 /** Добавки к телу: [{ k, w, t }] — w 1…3 (сила), t — что сказать модели. */
@@ -92,7 +93,8 @@ export function bodyxExtra(who, fem = false) {
     try { book = mealsBook().find(p => A.sameName(p.who, who)); } catch { /* */ }
     const ft = c.temp || c.thirst ? feelTemp() : null;
     if (c.thirst && now && Number.isFinite(now.min) && now.min >= 7 * 60) {
-        const drinks = (book?.today || []).filter(r => r.kind === 'drink' && !ALC.test(r.what));
+        // 1.11: «кофе с бутербродом» записано едой — а он только что пил: через десять минут ему снова «хотелось пить»
+        const drinks = (book?.today || []).filter(r => (r.kind === 'drink' || DRINK.test(r.what)) && !ALC.test(r.what));
         const last = drinks.slice(-1)[0];
         const ago = last ? minAgo(now, last) : (book ? now.min - 7 * 60 : null);
         const lim = ft && ft.t >= 28 ? 180 : 300;

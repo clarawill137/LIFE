@@ -4,13 +4,13 @@
 // и сразу, если что-то изменилось. Идея — блок «Быт» TavernOS HUD (alewwi), см. NOTICE-HUD.md.
 
 import { storyDay, str, arr, clamp, similar } from './hudkit.js';
+import { indoors } from './inout.js';
 
 let A = null;
 export function initHome(api) { A = api; }
 const esc = (v) => A.esc(v);
 
 const NORM = 7.5;   // сколько сна в сутки считаем нормой
-const DWELL = /квартир|(?<![а-яёa-z0-9])дом(?![а-яёa-z0-9])|апартамент|пентхаус|особняк|лофт|спальн|кухн|гостин|ванн|штаб|башн|лаборатор|офис|кафе|ресторан|бар(?![а-яё])|машин|салон/i;
 const COLD = /снег|мороз|метел|вьюг|холод|лёд|лед(?![а-яё])|минус|−\s?\d|-\s?\d/i;
 const WET = /дожд|ливень|ливн|гроз|морос/i;
 const WARM = /пальто|куртк|пуховик|шуб|парк[аеу]|свитер|шарф|плащ|бушлат|шинел|дублёнк|тренч|худи|толстовк|кардиган|пиджак|жакет/i;
@@ -48,13 +48,13 @@ function sleepDebt(who) {
     return { debt: Math.round(debt), nights: nights.length, last: nights[nights.length - 1].h };
 }
 
-/** Кто одет не по погоде (не дома, холодно или льёт, а на нём ничего тёплого). */
+/** Кто одет не по погоде (на улице, холодно или льёт, а на нём ничего тёплого). */
 function offWeather() {
     const st = A.worldState();
     const atm = String(st?.scene?.atmosphere || '');
     const loc = String(st?.scene?.location || '');
     const cold = COLD.test(atm), wet = WET.test(atm);
-    if ((!cold && !wet) || !loc || DWELL.test(loc)) return [];
+    if ((!cold && !wet) || indoors(loc) !== false) return [];   // 1.11: только на улице; раньше «не дом» — уже мёрзли (кабинет врача, магазин)
     const w = A.ctx().chatMetadata?.wardrobe;
     if (!w?.chars) return [];
     const here = (st?.scene?.characters_present || []).map(A.canonName);

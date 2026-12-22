@@ -2,6 +2,8 @@
 // Идеи этих модулей — из TavernOS HUD (alewwi, https://github.com/alewwi/HUD, AGPL-3.0), см. NOTICE-HUD.md;
 // код написан заново под Life: данные ведёт Летописец после поста, а не основная модель в самом посте.
 
+import { bareText } from './pmtags.js';
+
 /** Сейчас по истории (мс) из Horae или null, если даты нет. */
 export function storyNow(A) {
     const ts = A.worldState()?.timestamp || {};
@@ -14,6 +16,14 @@ export function storyNow(A) {
 
 /** День истории строкой, как пишет Horae (или ''). */
 export const storyDay = (A) => String(A.worldState()?.timestamp?.story_date || '').trim();
+
+/** 1.11: отпечаток поста без картинок: дорисовали кадр — пост тот же. same — и для записей, сделанных до 1.11 (по сырому тексту). */
+export const postHash = (A, mes) => A.hash(bareText(mes));
+export const postSame = (A, h, mes) => !!h && (h === postHash(A, mes) || h === A.hash(String(mes || '')));
+/** «{он|она}», «{сам|сама}» — по полу того, о ком заметка. 1.11: заметки писались под Баки и в других чатах звали Наташу «он». */
+export const sexed = (t, fem) => String(t || '').replace(/\{([^{}|]*)\|([^{}|]*)\}/g, (_, m, f) => (fem ? f : m));
+/** Текст поста поправили, а пост тот же (дописали хвост, починили плашку, Реплики подменили фразу) — запись остаётся за ним. */
+export const postRekey = (A, rec, oldMes, mes) => { if (!rec?.h || !postSame(A, rec.h, oldMes)) return false; rec.h = postHash(A, mes); return true; };
 
 /** «2 ч 40 мин», «3 дн.» */
 export function span(ms) {
@@ -43,6 +53,28 @@ export function mains(A) {
 
 /** Кто сейчас в сцене (канонические имена). */
 export const present = (A) => (A.worldState()?.scene?.characters_present || []).map(A.canonName).filter(Boolean);
+
+/**
+ * Кто в сцене — для заметок модели. По Horae; она молчит (первый ход нового чата) — кто говорил и кого назвали в двух последних постах.
+ * 1.11: раньше «не знаю» значило «вся группа»: в палату к Тони ехали триггеры Баки, которого там нет.
+ */
+export function hereNow(A) {
+    const list = present(A);
+    if (list.length) return list;
+    const out = [], same = (x) => out.some(y => A.sameName(y, x));
+    const add = (n) => { const x = A.canonName(n || ''); if (x && !/рассказчик|narrator|мастер|мнемозина/i.test(x) && !same(x)) out.push(x); };
+    try {
+        const c = A.chatArr(), words = new Set();
+        for (let i = c.length - 1, k = 0; i >= 0 && k < 2; i--) {
+            if (!c[i]?.mes || c[i].is_system) continue;
+            k++; add(c[i].name);
+            for (const w of String(A.plainText ? A.plainText(c[i].mes) : c[i].mes).slice(-20000).match(/(?<![А-Яа-яЁёA-Za-z])[А-ЯЁA-Z][а-яёa-z]{2,14}(?![А-Яа-яЁёA-Za-z])/g) || []) words.add(w);
+        }
+        add(A.ctx().name1); add(A.ctx().name2);
+        for (const n of A.groupMembers?.() || []) if (!same(A.canonName(n)) && [...words].slice(0, 400).some(w => A.sameName(w, n))) add(n);
+    } catch { /* */ }
+    return out;
+}
 
 /** Вставить плашку под пост (обновляет только если изменилась). */
 export function mount(el, cls, html, hash) {

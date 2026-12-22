@@ -6,6 +6,8 @@
 //  • Правила пост руками — Летописец помнит старый текст (раны, вещи, кто что знает — по нему). Под постом чип
 //    «↻ перечитать»: тап — Летописец перечитает пост заново; ✕ — оставить как есть.
 
+import { postHash, postSame } from './hudkit.js';
+
 let A = null;
 let pending = null;   // { type, list, note, at } — снимок до ответа, ждёт MESSAGE_RECEIVED
 const rerunning = new Map();   // пост → когда попросили перечитать (пока Летописец читает — чип не возвращать)
@@ -87,13 +89,13 @@ export function ledRecs(i) {
 export function ledStale(i) {
     try {
         const m = A.chatArr()[i];
-        if (!m || m.is_user || m.is_system || A.chronOf(i)) return false;
+        if (!m || m.is_user || m.is_system || (A.chronFresh || A.chronOf)(i)) return false;
         const sw = m.swipe_id ?? 0;
         const pre = `${i}:${sw}:`;
         const st = A.chatMeta().chron || {};
         if (!Object.keys(st).some(k => k.startsWith(pre))) return false;
         if (Date.now() - (rerunning.get(keyOf(i)) || 0) < 90e3) return false;
-        return M().skip[keyOf(i)] !== A.hash(m.mes || '');
+        return !postSame(A, M().skip[keyOf(i)], m.mes);
     } catch { return false; }
 }
 
@@ -114,7 +116,8 @@ export function ledClick(act, el) {
     const m = A.chatArr()[i];
     if (!m) return true;
     if (act === 'ld-rerun') { rerunning.set(keyOf(i), Date.now()); try { A.rerun?.(i); A.toast('info', 'Летописец перечитывает пост…', '✦ Life', { timeOut: 2000 }); } catch (e) { console.warn('[Life] перечитать', e); } }
-    if (act === 'ld-skip') { M().skip[keyOf(i)] = A.hash(m.mes || ''); A.saveMeta(); }
+    // 1.11: «оставить» — запись и правда остаётся за постом (раньше чип пропадал, а запись так и лежала ничьей)
+    if (act === 'ld-skip') { M().skip[keyOf(i)] = postHash(A, m.mes); try { A.chronAdopt?.(i); } catch { /* */ } A.saveMeta(); A.updatePrompt?.(); }
     el.closest('.lf-led')?.remove();
     A.paintSoon?.();
     return true;

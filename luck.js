@@ -17,6 +17,7 @@ import { whereAll } from './whois.js';
 import { eraId } from './scope.js';
 import { toneGet } from './modes.js';
 import { moodBrief } from './mood.js';
+import { genderOf } from './qcolor.js';
 
 let A = null;
 export function initLuck(api) { A = api; }
@@ -368,9 +369,9 @@ function cueRoll(u, who, what) {
 function joinNote(rec) {
     if (!rec) return [];
     const out = [];
-    if (rec.call) out.push(`[Дозвон — кубик Life: ${A.shortName(rec.call.who)} — ${rec.call.t}.${rec.call.lvl < 2 ? ' В этом ответе от него ни слова: гудки, сброс или «абонент недоступен» — по эпохе.' : ''}]`);
+    if (rec.call) out.push(`[Дозвон — кубик Life: ${A.shortName(rec.call.who)} — ${rec.call.t}.${rec.call.lvl < 2 ? ` В этом ответе от ${genderOf(rec.call.who) === 'f' ? 'неё' : 'него'} ни слова: гудки, сброс или «абонент недоступен» — по эпохе.` : ''}]`);
     if (rec.beat) out.push(`[Реакция — кубик Life: ${A.shortName(rec.beat.who)} на «${rec.beat.what}» — ${BEAT_SAY[rec.beat.k] || rec.beat.t}. Что именно чувствует — по характеру; кубик решает только, сколько видно снаружи и когда.]`);
-    if (rec.cue) out.push(`[Память — кубик Life: у ${A.shortName(rec.cue.who)} зацепка «${rec.cue.what}» — ${rec.cue.t}. Что именно — реши по его прошлому и тому, что он уже помнит; не больше, чем выпало.]`);
+    if (rec.cue) out.push(`[Память — кубик Life: у ${A.shortName(rec.cue.who)} зацепка «${rec.cue.what}» — ${rec.cue.t}. Что именно — реши по ${genderOf(rec.cue.who) === 'f' ? 'её прошлому и тому, что она' : 'его прошлому и тому, что он'} уже помнит; не больше, чем выпало.]`);
     return out;
 }
 

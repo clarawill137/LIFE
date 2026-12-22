@@ -7,7 +7,7 @@
 // старые мечты остаются в «Прошлых» с тем, почему ушли.
 // По мотивам «Внутреннего мира» (sloppyvrush/SillyTavern-InnerWorld, блок «Мечта всей жизни») — устройство своё.
 
-import { str, arr, clone, mains, present } from './hudkit.js';
+import { str, arr, clone, mains, present, hereNow } from './hudkit.js';
 import { achAward } from './ach.js';
 
 let A = null;
@@ -159,11 +159,11 @@ export function dreamPrompt(type) {
     const chat = A.chatArr();
     const turns = chat.filter(m => m?.is_user).length;
     if (turns % 3 !== 0) return '';   // раз в три её хода: фон, а не тема каждого ответа
-    const here = present(A);
+    const here = hereNow(A);
     const rows = mains(A).filter(n => !here.length || here.some(h => A.sameName(h, n))).map(n => [n, entry(n)?.cur]).filter(([, d]) => d)
         .map(([n, d]) => { const nx = nextStep(d); return `${A.shortName(n)} — «${d.title}${d.plus ? ` ${d.plus}` : ''}»${nx ? ` (ближе всего: ${nx.t})` : ''}`; });
     if (!rows.length) return '';
-    return `[Мечта всей жизни — тихий фон, не вслух и не тема ответа: просачивается в выбор, взгляд, мелочь, в то, на что он тратит время. ${rows.slice(0, 3).join(' | ')}]`;
+    return `[Мечта всей жизни — тихий фон, не вслух и не тема ответа: просачивается в выбор, взгляд, мелочь, в то, на что уходит время. ${rows.slice(0, 3).join(' | ')}]`;
 }
 
 // ───────────── собрать по истории ─────────────

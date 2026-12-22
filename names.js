@@ -56,3 +56,14 @@ export function crossSame(a, b) {
     const [short, long] = kx.length < ky.length ? [kx, ky] : [ky, kx];
     return short.every((w, k) => close(w, long[k]));
 }
+
+/** Родительный падеж имени: «в голове Наташи», «у Стива». Баки, Тони, Хеди, женские на согласную и латиница не склоняются. */
+export function genitive(name, fem = false) {
+    const s = String(name || '').trim();
+    if (!/^[А-ЯЁа-яё-]+$/.test(s) || /[оеёиуюыэ]$/i.test(s)) return s;
+    if (/[гкхжчшщ]а$/i.test(s) || /я$/i.test(s)) return `${s.slice(0, -1)}и`;
+    if (/а$/i.test(s)) return `${s.slice(0, -1)}ы`;
+    if (/ь$/i.test(s)) return `${s.slice(0, -1)}${fem ? 'и' : 'я'}`;
+    if (fem) return s;
+    return /й$/i.test(s) ? `${s.slice(0, -1)}я` : `${s}а`;
+}

@@ -40,6 +40,7 @@ export const fitOn = () => { try { return mineNow() && S().mode !== 'off'; } cat
 
 export function initFit(api) {
     A = api;
+    healLimit();
     const { eventSource, eventTypes: E } = A.ctx();
     if (!eventSource || !E?.CHAT_COMPLETION_PROMPT_READY) return;
     eventSource.on(E.CHAT_COMPLETION_PROMPT_READY, fitReady);
@@ -295,6 +296,7 @@ export function dropStale() {
 /** Конец перехвата Life: запомнить посты этого хода и дать место. */
 export function fitStash(chat, type) {
     restore();
+    healLimit();
     pend = null;
     dropStale();
     if (!mineNow() || !Array.isArray(chat) || !A.hasChat?.()) return;
@@ -309,12 +311,28 @@ function raise() {
         const cur = Number(o?.openai_max_context);
         if (!(cur > 0) || cur >= ROOM_MAX) return;
         held = { o, cur };
+        S().held = cur;       // настройки сохранятся посреди запроса, а страница перезагрузится — метка уедет в тот же файл
         o.openai_max_context = Math.min(ROOM_MAX, cur + ROOM);
     } catch (e) { console.warn('[Life] подгонка: лимит', e); }
+}
+/** 1.11: таверна сохранила настройки, пока лимит был поднят, и страницу перезагрузили — без метки он так и остался бы поднятым:
+ *  дальше поднимать некуда, и каждый запрос шёл бы на сорок тысяч токенов дороже. Вернуть прежний. */
+export function healLimit() {
+    try {
+        const c = S(), was = Number(c.held), o = A.ctx().chatCompletionSettings;
+        if (held || !(was > 0)) return false;
+        delete c.held;
+        if (!o || o.openai_max_context !== Math.min(ROOM_MAX, was + ROOM)) return false;
+        o.openai_max_context = was;
+        for (const id of ['openai_max_context', 'openai_max_context_counter']) { const el = globalThis.document?.getElementById?.(id); if (el) el.value = String(was); }
+        A.saveSettings?.();
+        return true;
+    } catch { return false; }
 }
 function restore() {
     if (!held) return;
     try { if (held.o.openai_max_context === Math.min(ROOM_MAX, held.cur + ROOM)) held.o.openai_max_context = held.cur; } catch { /* */ }
+    try { delete S().held; } catch { /* */ }
     held = null;
 }
 
@@ -371,3 +389,5 @@ export function fitClick(act, el) {
     return true;
 }
 export const fitLast = () => last;
+/** Метка «лимит поднят» (для проверок): прочитать или поставить. */
+export const fitHeld = (v) => { const c = S(); if (v !== undefined) c.held = v; return c.held ?? null; };

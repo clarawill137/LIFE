@@ -5,6 +5,8 @@
 // луна — фаза по дате истории (считается кодом): ночью на небе, в шапке сцены, модели и в кадрах.
 // Только CSS-частицы, без картинок и холстов (Safari на айфоне); вкладка в фоне — анимация на паузе.
 
+import { indoors } from './inout.js';
+
 let A = null;
 export function initWeather(api) { A = api; document.addEventListener('visibilitychange', () => host()?.classList.toggle('paused', document.hidden)); }
 
@@ -19,8 +21,6 @@ export const wxLevel = () => cfg().level;
 export function setWxLevel(v) { cfg().level = ['live', 'calm', 'off'].includes(v) ? v : 'live'; A.saveSettings(); updateWeather(true); }
 export function cycleWx() { setWxLevel({ live: 'calm', calm: 'off', off: 'live' }[cfg().level]); return cfg().level; }
 
-export const OUTSIDE = /лес|парк|сад(?![а-яёa-z0-9])|поле|луг|пляж|берег|улиц|двор|крыш|балкон|мост|набережн|площад|трасс|дорог|озер|река|кладбищ|стоянк|парковк|причал|пирс/i;
-export const INDOOR = /квартир|дом(?![а-яёa-z0-9])|дома(?![а-яёa-z0-9])|комнат|кухн|спальн|гостин|ванн|душев|офис|кабинет|лаборат|(?<![а-яёa-z0-9])баз[аеуы](?![а-яёa-z0-9])|штаб|бар(?![а-яёa-z0-9])|кафе|ресторан|отел|номер|машин|салон|самол[её]т|джет|госпитал|больниц|палат|подвал|бункер|склад|ангар|лифт|коридор|магазин|церк|зал(?![а-яёa-z0-9])|клуб|квинджет|кабин/i;
 
 /** Погода из текста Horae: snow | blizzard | rain | storm | fog | hail | ash | embers | haze | '' */
 export function wxKind(atm) {
@@ -228,7 +228,7 @@ export function updateWeather(force = false) {
     const tint = cfg().season === false ? tintOf(st.timestamp?.story_time) : tintOf(st.timestamp?.story_time, monthOf(st));
     const loc = String(st.scene?.location || '');
     const leaf = loc.split(/\s*[·・›>]\s*/).filter(Boolean).slice(-1)[0] || loc;
-    const inside = OUTSIDE.test(leaf) ? false : INDOOR.test(loc);
+    const inside = indoors(loc) === true;
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
     const d = storyDate(st);
     const extra = wxExtra(d ? d.getMonth() : null, tint, !inside && NATURE.test(leaf), kind);

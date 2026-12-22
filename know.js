@@ -4,7 +4,9 @@
 // это он не может. Проговорился — под ответом «⚠ не мог знать»: «он знает» или «исправить» (меняется одна фраза).
 // «Тайны» Life остаются как были; это шире — любое знание, не только секрет.
 
-import { str, arr, similar, mains, mount } from './hudkit.js';
+import { str, arr, similar, mains, mount, postHash, postSame, postRekey, sexed, hereNow } from './hudkit.js';
+import { redateAt } from './relday.js';
+import { genderOf } from './qcolor.js';
 
 let A = null;
 export function initKnow(api) { A = api; }
@@ -37,7 +39,8 @@ const live = () => M().facts.filter(f => !f.pub && !f.off && !f.done && !everyon
 const open = () => M().facts.filter(f => !f.off && !f.done);
 const rank = (list) => [...list.filter(f => f.hold), ...list.filter(f => !f.hold && f.sec), ...list.filter(f => !f.hold && !f.sec)];
 const openFor = (who, n = 6) => rank(open().filter(f => knows(f, who)).reverse()).slice(0, n);
-const leakOf = (i) => { const e = M().leaks[i]; const m = A.chatArr()[i]; return e && m && e.h === A.hash(m.mes || '') ? e : null; };
+export const knowRekey = (i, old) => postRekey(A, M().leaks[i], old, A.chatArr()[i]?.mes);
+const leakOf = (i) => { const e = M().leaks[i]; const m = A.chatArr()[i]; return e && m && postSame(A, e.h, m.mes) ? e : null; };
 
 const RULE = `
 resolved — id из списков ниже, которые в этом посте ОКОНЧАТЕЛЬНО разрешились: тайна раскрыта и последствия уже случились, проблема решена (с чипом разобрались), вопрос закрыт навсегда. Только явно, по событиям поста; «узнали все» — это не развязка. Нечего — [].
@@ -92,7 +95,7 @@ export function knowAfterPost(i, j, m) {
     }
     const leaks = arr(j?.leaks).slice(0, 3).map(r => ({ who: A.canonName(str(r?.who, 50)), id: str(r?.id, 12), quote: str(r?.quote, 160), why: str(r?.why, 110) }))
         .filter(r => { const f = s.facts.find(x => x.id === r.id); return r.who && r.quote && f && !knows(f, r.who); });
-    if (leaks.length) { s.leaks[i] = { h: A.hash((m || A.chatArr()[i])?.mes || ''), list: leaks }; changed = true; }
+    if (leaks.length) { s.leaks[i] = { h: postHash(A, (m || A.chatArr()[i])?.mes), list: leaks }; changed = true; }
     // старое уходит первым — но не секреты и не вписанное руками (vault.js): их убирает только автор
     for (const pass of [(f) => f.done && f.src === 'post' && !f.sec && !f.hold, (f) => f.src === 'post' && !f.sec && !f.hold && f.done]) {
         for (let over = s.facts.length - 300, k = 0; over > 0 && k < s.facts.length;) { if (pass(s.facts[k])) { s.facts.splice(k, 1); over--; } else k++; }
@@ -110,25 +113,25 @@ export function knowPrompt(type) {
     const S = A.canonName(String(A.ctx().name2 || '').trim());
     const list = mains(A);
     // секрет с легендой (vault.js): незнающий видит прикрытие — оно идёт рядом; секреты — первыми, чтобы не выпали из шести
-    const tell = (f) => (f.legend ? `${f.t} (для него это выглядит так: ${f.legend})` : f.t);
+    const tell = (f) => { const t = redateAt(f.t, f.mes); return f.legend ? `${t} (для {него|неё} это выглядит так: ${f.legend})` : t; };
     const blind = (who) => { const b = facts.filter(f => !knows(f, who)); const sec = b.filter(f => f.sec).slice(-4); return [...b.filter(f => !sec.includes(f)).slice(-(6 - sec.length)), ...sec].slice(-6).map(tell); };
-    const rule = 'ссылаться на это, намекать или действовать, исходя из этого, нельзя; узнает — если скажут, увидит сам или поймёт по явным признакам прямо в сцене';
+    const rule = 'ссылаться на это, намекать или действовать, исходя из этого, нельзя; узнает — если скажут, увидит {сам|сама} или поймёт по явным признакам прямо в сцене';
     // ход конкретного героя — только его слепые пятна; рассказчик — у каждого, кто в сцене
     const keep = (who) => openFor(who).map(tell);
     if (S && list.some(n => A.sameName(n, S))) {
         const b = blind(S);
         const k = keep(S);
-        return [k.length ? `[${A.shortName(S)} знает и держит в уме, пока это не разрешится (помнить и действовать с учётом этого, не пересказывая): ${k.join('; ')}.]` : '',
-            b.length ? `[Чего ${A.shortName(S)} НЕ знает (не был рядом, ему не говорили): ${b.join('; ')}. ${A.cap(rule)}.]` : ''].filter(Boolean).join('\n');
+        return [k.length ? sexed(`[${A.shortName(S)} знает и держит в уме, пока это не разрешится (помнить и действовать с учётом этого, не пересказывая): ${k.join('; ')}.]`, genderOf(S) === 'f') : '',
+            b.length ? sexed(`[Чего ${A.shortName(S)} НЕ знает ({не был рядом, ему|не была рядом, ей} не говорили): ${b.join('; ')}. ${A.cap(rule)}.]`, genderOf(S) === 'f') : ''].filter(Boolean).join('\n');
     }
-    const here = (A.worldState().scene?.characters_present || []).map(A.canonName);
-    const rows = list.filter(n => !here.length || here.some(h => A.sameName(h, n))).map(n => { const b = blind(n).slice(-4); return b.length ? `${A.shortName(n)} — ${b.join('; ')}` : ''; }).filter(Boolean);
-    const mine = blind(user).slice(-3);
+    const here = hereNow(A);
+    const rows = list.filter(n => !here.length || here.some(h => A.sameName(h, n))).map(n => { const b = blind(n).slice(-4); return b.length ? sexed(`${A.shortName(n)} — ${b.join('; ')}`, genderOf(n) === 'f') : ''; }).filter(Boolean);
+    const mine = blind(user).slice(-3).map(t => sexed(t, genderOf(user) === 'f'));
     const hold = rank(open().reverse()).filter(f => !here.length || Object.keys(f.who || {}).some(n => here.some(h => A.sameName(h, n))) || f.pub).slice(0, 6)
-        .map(f => `${tell(f)} (знают: ${f.pub || everyone().every(n => knows(f, n)) ? 'все' : Object.keys(f.who).map(A.shortName).join(', ') || 'никто'})`);
+        .map(f => `${sexed(tell(f), false)} (знают: ${f.pub || everyone().every(n => knows(f, n)) ? 'все' : Object.keys(f.who).map(A.shortName).join(', ') || 'никто'})`);
     const out = [];
     if (hold.length) out.push(`[Висит, пока не разрешится — помнить и не терять (знающие действуют с учётом этого): ${hold.join('; ')}.]`);
-    if (rows.length || mine.length) out.push(`[Кто чего НЕ знает: ${[...rows, mine.length ? `${A.shortName(user)} — ${mine.join('; ')}` : ''].filter(Boolean).join(' | ')}. Для того, кто не знает, — ${rule}.]`);
+    if (rows.length || mine.length) out.push(`[Кто чего НЕ знает: ${[...rows, mine.length ? `${A.shortName(user)} — ${mine.join('; ')}` : ''].filter(Boolean).join(' | ')}. Для того, кто не знает, — ${sexed(rule, false)}.]`);
     return out.join('\n');
 }
 

@@ -8,6 +8,7 @@ import { lifeKey } from './sim.js';
 import { lifeYear } from './era.js';
 import { pastEra } from './scope.js';
 import { coreReady } from './lore.js';
+import { genderOf } from './qcolor.js';
 
 let A = null;
 export function initShards(api) { A = api; }
@@ -133,10 +134,11 @@ export function shardsPrompt(type) {
         const list = M().list.filter(x => A.sameName(x.who, who));
         if (!list.length) continue;
         const own = list.filter(x => x.src !== 'told');
+        const fem = genderOf(who) === 'f';
         const told = list.filter(x => x.src === 'told').slice(-4);
         const byEra = erasOf(who).map(e => [e, own.filter(x => x.era === e).slice(-5)]).filter(([, l]) => l.length);
-        if (byEra.length) out.push(`[Память ${A.shortName(who)} — он уже вспомнил (и только это; остальное — провалы и обрывки): ${byEra.map(([e, l]) => `${e} — ${l.map(x => x.t).join('; ')}`).join(' | ')}. Новое всплывает только по ходу истории, кусками — через запах, слово, место, — не всё сразу; уже вспомненное он может назвать.]`);
-        if (told.length) out.push(`[Знает с чужих слов, сам не помнит: ${told.map(x => `${x.t}${x.by ? ` (рассказала ${A.shortName(x.by)})` : ''}`).join('; ')}. Может принять как факт, может вспомнить обрывком — не больше рассказанного.]`);
+        if (byEra.length) out.push(`[Память ${A.shortName(who)} — всплыло по ходу этой истории: ${byEra.map(([e, l]) => `${e} — ${l.map(x => x.t).join('; ')}`).join(' | ')}. Это сверх того, что о ${fem ? 'её' : 'его'} памяти сказано в карточке и лорбуке: что помнит там — помнит; чего нет ни там, ни здесь — провал. Новое всплывает только по ходу истории, кусками — через запах, слово, место, — не всё сразу; уже вспомненное ${fem ? 'она' : 'он'} может назвать.]`);
+        if (told.length) out.push(`[Знает с чужих слов, ${fem ? 'сама' : 'сам'} не помнит: ${told.map(x => `${x.t}${x.by ? ` (рассказала ${A.shortName(x.by)})` : ''}`).join('; ')}. Может принять как факт, может вспомнить обрывком — не больше рассказанного.]`);
     }
     return out.join('\n');
 }

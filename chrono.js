@@ -11,6 +11,7 @@
 // и ставит под постом чип «⚠ Время» — «так и надо» / «поправить». Глухие стены: на ход героя — только виденное им.
 
 import { splitSummary } from './hsplit.js';
+import { genderOf } from './qcolor.js';
 
 let A = null;
 let shiftDays = null;   // days.js: сдвинуть даты постов (с таймерами Life) — отдаёт index.js
@@ -263,7 +264,7 @@ export function mealsLine(opt = {}) {
     const people = book.map(p => {
         const name = A.shortName ? A.shortName(p.who) : p.who;
         if (p.today.length) return `${name} — ${p.today.map(r => `${Number.isFinite(r.min) ? `${hhmm(r.min)} ` : ''}${r.what} (${ago(r)})`).join(', ')}`;
-        if (p.last) return `${name} — сегодня ещё не ел(а); последнее: ${relDay(p.last.key, now.key)}${Number.isFinite(p.last.min) ? ` в ${hhmm(p.last.min)}` : ''}, ${p.last.what}`;
+        if (p.last) return `${name} — сегодня ещё не ${genderOf(p.who) === 'f' ? 'ела' : 'ел'}; последнее: ${relDay(p.last.key, now.key)}${Number.isFinite(p.last.min) ? ` в ${hhmm(p.last.min)}` : ''}, ${p.last.what}`;
         return '';
     }).filter(Boolean);
     if (!people.length) return '';

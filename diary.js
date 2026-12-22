@@ -6,7 +6,9 @@
 // Идея — «Дневник», «Дневник тела» и «Сны» TavernOS HUD (alewwi), см. NOTICE-HUD.md.
 
 import { postsText } from './reply.js';
-import { storyDay, str, mains, present } from './hudkit.js';
+import { storyDay, str, mains, present, sexed, hereNow } from './hudkit.js';
+import { redateAt, saidAt } from './relday.js';
+import { genderOf } from './qcolor.js';
 
 let A = null;
 export function initDiary(api) { A = api; }
@@ -129,16 +131,24 @@ export function diaryAfterPost(i) {
     if (jobs.length) setTimeout(() => run(jobs), 1500);
 }
 
+const MORNING = /(?<![а-яё])(?:утр|завтрак|с рассвет|на рассвет|проснёт|проснет)/i;
+/** Сколько дней истории прошло со дня записи («2024/12/27»). */
+function dayGap(day) { try { const a = A.parseDate(day), b = A.parseDate(storyDay(A)); return a && b && !isNaN(a) && !isNaN(b) ? Math.max(0, Math.round((b - a) / 864e5)) : 0; } catch { return 0; } }
+function hourNow() { try { const m = String(A.worldState()?.timestamp?.story_time || '').match(/(\d{1,2})[:.]\d{2}/); return m ? +m[1] : -1; } catch { return -1; } }
+
 export function diaryPrompt(type) {
     if (!A?.hasChat?.() || !on() || !cfg().feed || type === 'quiet' || type === 'impersonate') return '';
     const s = M();
-    const here = present(A);
+    const here = hereNow(A);
     const inScene = (who) => !here.length || here.some(h => A.sameName(h, who));
     const out = [];
     for (const who of mains(A)) {
         const p = pagesOf(who, 'day').slice(-1)[0];
         if (!p?.next || p.done || !inScene(who) || A.chatArr().length - 1 - (p.mes || 0) > 30) continue;
-        out.push(`[Из дневника ${A.shortName(who)} (никто не читал): решил — ${p.next}. Это его собственное намерение: может сделать шаг сам, когда будет к месту, не дожидаясь повода от других.]`);
+        // 1.11: запись — про следующее утро; настал полдень или прошёл ещё день — намерение уже исполнено или забыто
+        const days = p.day ? dayGap(p.day) : saidAt(p.mes).days;
+        if (days > 1 || (days === 1 && MORNING.test(p.next) && hourNow() >= 12)) continue;
+        out.push(sexed(`[Из дневника ${A.shortName(who)} (никто не читал): {решил|решила} — ${redateAt(p.next, p.mes).replace(/[.\s]+$/, '')}. Это {его|её} собственное намерение: может сделать шаг {сам|сама}, когда будет к месту, не дожидаясь повода от других.]`, genderOf(who) === 'f'));
     }
     const h = s.dreamHint;
     const dp = h ? s.pages.find(p => p.id === h.id) : null;

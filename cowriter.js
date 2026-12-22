@@ -11,6 +11,7 @@ import { personaHidden } from './personas.js';
 import { johariOf } from './johari.js';
 import { push } from './push.js';
 import { crossSame } from './names.js';
+import { postHash } from './hudkit.js';
 
 let A = null;
 export function initCowriter(api) { A = api; cfg(); }
@@ -40,7 +41,7 @@ const user = () => A.canonName(A.ctx().name1) || A.ctx().name1 || '';
 const isUser = (n) => !!n && A.sameName(n, A.ctx().name1);
 const short = (n) => A.shortName(A.canonName(n));
 const chatId = () => String(A.ctx().chatId || A.ctx().groupId || '');
-const keyOf = (i) => { const m = A.chatArr()[i]; return m ? `${i}:${A.hash(m.mes || '')}` : ''; };
+const keyOf = (i) => { const m = A.chatArr()[i]; return m ? `${i}:${postHash(A, m.mes)}` : ''; };   // 1.11: дорисованная картинка письмо не старит
 function inScene(n) { const h = (A.worldState().scene?.characters_present || []).map(A.canonName).filter(Boolean); return !h.length || h.some(x => A.sameName(x, n)); }
 function lastAi() { const c = A.chatArr(); for (let k = c.length - 1; k >= 0; k--) { const m = c[k]; if (m && !m.is_user && !m.is_system) return k; } return -1; }
 

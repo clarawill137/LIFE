@@ -4,7 +4,7 @@
 // Доверие растёт ступенями (черты 20/40/60/80 — только с ключевым событием). Идея — «Шрамы отношений»
 // и ступени доверия TavernOS HUD (alewwi), см. NOTICE-HUD.md.
 
-import { str, arr } from './hudkit.js';
+import { str, arr, hereNow } from './hudkit.js';
 
 let A = null;
 export function initScars(api) { A = api; }
@@ -70,7 +70,7 @@ export function scarsPrompt(type) {
     if (!A?.hasChat?.() || !on() || type === 'quiet' || type === 'impersonate') return '';
     const s = M();
     const n = A.chatArr().length;
-    const here = (A.worldState().scene?.characters_present || []).map(A.canonName);
+    const here = hereNow(A);
     const inScene = (x) => !here.length || here.some(h => A.sameName(h, x.from));
     const out = [];
     // под впечатлением — два ответа после большого сдвига

@@ -2,6 +2,9 @@
 // доверие людям), кто за что и насколько твёрдо; решилось — закрывает. Модель получает открытые споры:
 // каждый держит позицию, пока его по-настоящему не переубедили — не сдаётся с первого слова.
 
+import { redateAt, saidAt, dm } from './relday.js';
+import { hereNow } from './hudkit.js';
+
 let A = null;
 export function initStance(api) { A = api; }
 
@@ -82,13 +85,18 @@ export function stanceAfterPost(i, j) {
 
 // ───────────── заметка ─────────────
 
+/** Последний пост, где о споре говорили. */
+const lastMes = (x) => Math.max(Number.isInteger(x.mes) ? x.mes : -1, ...Object.values(x.pos || {}).map(p => (Number.isInteger(p.mes) ? p.mes : -1)));
+const cold = (x) => { const i = lastMes(x); return i >= 0 && A.chatArr().length - 1 - i > 40 && saidAt(i).days >= 1; };
+
 export function stancePrompt(type) {
     if (!A?.hasChat?.() || !stanceOn() || type === 'quiet' || type === 'impersonate') return '';
-    const here = (A.worldState().scene?.characters_present || []).map(A.canonName);
-    const list = open().filter(x => Object.keys(x.pos || {}).some(n => !here.length || here.some(h => A.sameName(h, n)))).slice(-3);
+    const here = hereNow(A);
+    // 1.11: спор, о котором со вчерашнего дня и сорок постов ни слова, — остыл: модели не идёт (в Сцене остаётся; заговорят снова — вернётся)
+    const list = open().filter(x => Object.keys(x.pos || {}).some(n => !here.length || here.some(h => A.sameName(h, n)))).filter(x => !cold(x)).slice(-3);
     if (!list.length) return '';
     const user = A.canonName(A.ctx().name1);
-    const rows = list.map(x => `«${x.q}»: ${Object.entries(x.pos).map(([n, p]) => `${A.shortName(n)} — ${p.t}${A.sameName(n, user) ? '' : `${p.why ? ` (${p.why})` : ''}, ${FIRM[p.firm]}`}`).join('; ')}`);
+    const rows = list.map(x => { const s = saidAt(lastMes(x)); return `«${x.q}»${s.days ? ` (с ${dm(s.d)})` : ''}: ${Object.entries(x.pos).map(([n, p]) => `${A.shortName(n)} — ${redateAt(p.t, p.mes)}${A.sameName(n, user) ? '' : `${p.why ? ` (${redateAt(p.why, p.mes)})` : ''}, ${FIRM[p.firm]}`}`).join('; ')}`; });
     return `[Споры — у каждого своё мнение: ${rows.join(' | ')}. Персонажи держат позицию, пока их по-настоящему не переубедили — довод, поступок, страх за другого, уступка за уступку; с первого слова не сдаются, могут смягчиться, спорят в характере. Позицию ${A.shortName(user)} за неё не меняй.]`;
 }
 
@@ -102,7 +110,7 @@ export function stanceSceneHtml() {
     const dots = (f) => `<i class="lf-stn-f">${[1, 2, 3].map(k => `<b class="${k <= f ? 'on' : ''}"></b>`).join('')}</i>`;
     return `${A.sec('Споры', list.length ? `${list.length} открыто` : 'всё решено')}
     <div class="lf-stn">${list.map(x => `<div class="lf-stn-q">
-        <div class="lf-stn-h"><b>${esc(x.q)}</b><span><button data-act="stn-end" data-id="${x.id}" title="решено">${A.icon('check')}</button><button data-act="stn-del" data-id="${x.id}" title="убрать">${A.icon('x')}</button></span></div>
+        <div class="lf-stn-h"><b>${esc(x.q)}${cold(x) ? ' <small>остыл — модели не уходит, пока о нём снова не заговорят</small>' : ''}</b><span><button data-act="stn-end" data-id="${x.id}" title="решено">${A.icon('check')}</button><button data-act="stn-del" data-id="${x.id}" title="убрать">${A.icon('x')}</button></span></div>
         ${Object.entries(x.pos || {}).map(([n, p]) => `<div class="lf-stn-p">${A.ava(n, 'xs')}<span><b>${esc(A.shortName(n))}</b> ${esc(p.t)}${p.why ? `<small>${esc(p.why)}</small>` : ''}</span>${dots(p.firm)}</div>`).join('')}
     </div>`).join('')}</div>
     ${done.length ? `<div class="lf-hint">Решено: ${done.map(x => `${esc(x.q)} — ${HOW[x.closed.how] || 'решено'}${x.closed.by ? ` (${esc(A.shortName(x.closed.by))})` : ''}`).join('; ')}</div>` : ''}

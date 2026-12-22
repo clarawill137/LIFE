@@ -6,7 +6,7 @@
 // модель не проходит. Границы глав считаются от начала чата и не съезжают, когда история растёт.
 // Свод (Мир → Свод) — другое: большое досье умной моделью, в каждый пост не уходит. Здесь — дёшево и всегда.
 
-import { collectDays, dayLabel, dayStale, redoDays } from './days.js';
+import { collectDays, dayLabel, dayStale, dayHollow, redoDays } from './days.js';
 
 let A = null;
 export function initSaga(api) { A = api; }
@@ -38,7 +38,7 @@ function M() {
     return s;
 }
 
-const daySum = (k) => { const s = A.chatMeta().days?.sum?.[k]; return s && !s.today && str(s.text) ? s : null; };
+const daySum = (k) => { const s = A.chatMeta().days?.sum?.[k]; return s && !s.today && str(s.text) && !dayHollow(k) ? s : null; };   // 1.11: пустышка — не итог, день переспросят
 const keyDate = (k) => { const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(k); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
 const gapDays = (a, b) => { const x = keyDate(a), y = keyDate(b); return x && y ? Math.round((y - x) / 864e5) : 0; };
 const span = (keys, raw = {}) => { const a = keys[0], b = keys[keys.length - 1]; const y = a.slice(0, 4) !== b.slice(0, 4); return a === b ? dayLabel(a, raw[a], true) : `${dayLabel(a, raw[a], y)} — ${dayLabel(b, raw[b], true)}`; };

@@ -9,6 +9,7 @@
 // а самое частое и не затихшее — сразу в «не повторять». В окне — «По счёту»: ×N, в каких постах, «затих».
 
 import { wholePost } from './reply.js';
+import { innerProse } from './nutro.js';
 let A = null;
 export function initFresh(api) { A = api; }
 
@@ -123,7 +124,7 @@ let wornT = 0, wornRun = 0, wornGoing = '';
 /** Что считать: последние 40 ответов и имена — через них оборот не перешагивает. */
 function wornInput() {
     const chat = A.chatArr(), posts = [];
-    for (let i = chat.length - 1; i >= 0 && posts.length < 40; i--) { const m = chat[i]; if (m && !m.is_user && !m.is_system) posts.push({ i, text: A.plainText(m.mes) }); }
+    for (let i = chat.length - 1; i >= 0 && posts.length < 40; i--) { const m = chat[i]; if (m && !m.is_user && !m.is_system) posts.push({ i, text: innerProse(m.mes) }); }   // 1.11: проза без шапки: «°C мокрый снег» из плашки — не затёртый оборот
     posts.reverse();
     let names = [];
     try { names = [...A.groupMembers(), A.ctx().name1, A.ctx().name2].filter(Boolean); } catch { /* */ }
@@ -207,7 +208,7 @@ export async function runFresh({ force = false } = {}) {
     const cm = A.chatMeta();
     try {
         await A.genIdle?.();
-        const posts = ai.reverse().map(i => `### ${chat[i].name || ''} (#${i})\n${wholePost(A.plainText(chat[i].mes), 6000)}`).join('\n\n');
+        const posts = ai.reverse().map(i => `### ${chat[i].name || ''} (#${i})\n${wholePost(innerProse(chat[i].mes), 6000)}`).join('\n\n');
         const have = Object.entries(f.list).map(([k, v]) => `${k === PROSE ? 'проза' : k}: ${v.map(x => x.t).join('; ')}`).join('\n');
         const w = wornNow(true);
         const lastI = chat.length - 1;

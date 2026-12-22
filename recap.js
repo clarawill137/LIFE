@@ -9,6 +9,9 @@
 //  · заставка, как в сериале: фон из последнего кадра, 3–4 строчки из «Дней», сюжетка, «сейчас».
 // Вручную: Мир → Дни → «Ранее в…», Пульт → «Ранее в…», /life recap.
 
+import { postHash } from './hudkit.js';
+import { retime } from './cal.js';
+
 let A = null;
 export function initRecap(api) { A = api; cfg(); hook(); }
 
@@ -171,7 +174,7 @@ function tailOf(mes, n = 320) {
 /** Номер последнего поста (её или их) — без служебных строк. */
 function lastPost() { const c = A.chatArr(); for (let k = c.length - 1; k >= 0; k--) if (isPost(c[k])) return k; return -1; }
 /** Подпись письма: последний пост и его текст. Поменялся пост — письмо пишется заново. */
-function sigOf() { const i = lastPost(); const m = A.chatArr()[i]; return m ? `${i}:${A.hash(m.mes || '')}` : ''; }
+function sigOf() { const i = lastPost(); const m = A.chatArr()[i]; return m ? `${i}:${postHash(A, m.mes)}` : ''; }   // 1.11: дорисовалась картинка — письмо не пишется заново
 
 const LL = (k) => `lf-rl:${k}`;
 function cached(k) { try { const v = JSON.parse(localStorage.getItem(LL(k)) || 'null'); return v && v.L ? v : null; } catch { return null; } }
@@ -244,7 +247,7 @@ function material(f, gap) {
     let days = '';
     try { days = (A.daysBrief?.() || '').split('\n').map(x => x.trim()).filter(Boolean).slice(-3).join('\n'); } catch { /* */ }
     const pulse = (() => { try { return A.chronOf?.(A.lastAiIndex?.() ?? -1) || null; } catch { return null; } })();
-    const threads = Array.isArray(pulse?.threads) ? pulse.threads.filter(Boolean).slice(0, 5) : [];
+    const threads = Array.isArray(pulse?.threads) ? pulse.threads.filter(Boolean).slice(0, 5).map(retime) : [];
     const want = Array.isArray(pulse?.want) ? pulse.want.filter(w => w?.who && w?.goal).slice(0, 4).map(w => `${short(w.who)} — ${w.goal}`) : [];
     const arc = f.arc ? `Сюжетка: «${f.arc.title}» — пройдено ${f.arc.done} из ${f.arc.all}${f.arc.next ? `; дальше: ${f.arc.next}` : ''}` : '';
     return [

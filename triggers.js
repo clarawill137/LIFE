@@ -12,23 +12,56 @@ import { lifeKey } from './sim.js';
 import { lifeYear } from './era.js';
 import { pastEra } from './scope.js';
 import { coreReady } from './lore.js';
+import { moodNow } from './mood.js';
+import { hereNow } from './hudkit.js';
 let A = null;
 export function initTriggers(api) { A = api; }
 
 const esc = (v) => A.esc(v);
 const DAY = 864e5;
+const WILLING = /фиксац|наручник|связ|ремн/i;
 export const LVL = ['отпустило', 'вздрагивает, переводит дух', 'сильная реакция, но держится', 'эпизод: диссоциация, бой или бегство'];
 
+// 1.11: слова — с начала слова и с любым окончанием; «!» в конце — только целиком; * — любое окончание посередине.
+// need — сколько РАЗНЫХ слов должно прозвучать подряд: кодовые слова действуют цепочкой. Раньше хватало одного, и в русском
+// тексте «девять», «рассвет», «желание» или «печь» включали эпизод посреди завтрака.
 const SEED = {
     bucky: [
-        { from: 1945, t: 'Русские кодовые слова', re: 'желание|ржав|семнадцат|рассвет|(?<![а-яёa-z0-9])печь(?![а-яёa-z0-9])|девять|добросердечн|возвращение на родину|грузов\\w* вагон|longing|rusted|furnace|daybreak|benign|homecoming|freight car', lvl: 3, how: 'голос из головы, тело вспоминает раньше разума: застывает, взгляд пустеет — или бросается' },
-        { from: 1945, t: 'Холод и крио', re: 'крио|криокамер|капсул\\w* заморозк|морозильн|ледян\\w* вод|обледен|cryo', lvl: 2, how: 'дыхание сбивается, мерещится стекло капсулы, тянет уйти в тепло' },
-        { from: 1945, t: 'Фиксация рук', re: 'наручник|связа\\w* рук|фиксатор|ремн\\w* на запясть|пристегн\\w* к кресл|кресл\\w* для обнулен|обнулен', lvl: 3, how: 'рвёт фиксацию любой ценой, металлическая рука ломает всё' },
+        { from: 1945, t: 'Русские кодовые слова', need: 3, words: 'желание!|ржав|семнадцат|рассвет|печь!|девят|добросердечн|возвращени* на родину|грузов* вагон|longing|rusted|seventeen|daybreak|furnace|nine|benign|homecoming|freight car', lvl: 3, how: 'голос из головы, тело вспоминает раньше разума: застывает, взгляд пустеет — или бросается' },
+        { from: 1945, t: 'Холод и крио', words: 'крио|капсул* заморозк|морозильн* камер|ледян* вод|обледен|cryo', lvl: 2, how: 'дыхание сбивается, мерещится стекло капсулы, тянет уйти в тепло' },
+        { from: 1945, t: 'Фиксация рук', words: 'наручник|связа* рук|фиксатор|ремн* на запясть|пристегн* к кресл|кресл* для обнулен|обнулен', lvl: 3, how: 'рвёт фиксацию любой ценой, металлическая рука ломает всё' },
     ],
     hedy: [
-        { from: 2003, t: 'Красная комната', re: 'красн\\w* комнат|red room|дрейков|мадам б|выпускн\\w* церемон|балетн\\w* класс', lvl: 2, how: 'холодеет, лицо становится маской, тело встаёт в стойку' },
+        { from: 2003, t: 'Красная комната', words: 'красн* комнат|red room|дрейков|мадам б|выпускн* церемон|балетн* класс', lvl: 2, how: 'холодеет, лицо становится маской, тело встаёт в стойку' },
     ],
 };
+// «слово|слово*» ⇄ регулярка. \\w и \\b в JS кириллицы не видят: «красн\\w* комнат» не ловила «Красная комната» никогда.
+const L = '[а-яёa-z0-9]';
+export const wordsToRe = (words) => String(words || '').split('|').map(w => w.trim()).filter(Boolean).map(w => {
+    const exact = w.endsWith('!');
+    const body = (exact ? w.slice(0, -1) : w).replace(/[.+?^${}()[\]\\]/g, '\\$&').replace(/\*/g, `${L}*`);
+    return `(?<!${L})${body}${exact ? `(?!${L})` : ''}`;
+}).join('|');
+export const reToWords = (re) => String(re || '').split('|').map(r => {
+    const x = fixCyr(r), exact = x.endsWith(`(?!${L})`);
+    return (exact ? x.slice(0, -(L.length + 4)) : x).replace(`(?<!${L})`, '').split(`${L}*`).join('*').replace(/\\([.+?^${}()[\]\\])/g, '$1') + (exact ? '!' : '');
+}).join('|');
+/** Старые записи: \\w* и \\b — так, чтобы видели кириллицу. */
+const fixCyr = (r) => String(r || '').replace(/\\w\*/g, `${L}*`).replace(/^\\b|(?<=\|)\\b/g, `(?<!${L})`).replace(/\\b/g, `(?!${L})`);
+for (const x of [...SEED.bucky, ...SEED.hedy]) { x.re = wordsToRe(x.words); delete x.words; }
+// посев до 1.11 уже лежит в настройках — узнаём его по точному тексту и читаем по-новому
+const OLD_SEED = new Map([
+    ['желание|ржав|семнадцат|рассвет|(?<![а-яёa-z0-9])печь(?![а-яёa-z0-9])|девять|добросердечн|возвращение на родину|грузов\\w* вагон|longing|rusted|furnace|daybreak|benign|homecoming|freight car', SEED.bucky[0]],
+    ['крио|криокамер|капсул\\w* заморозк|морозильн|ледян\\w* вод|обледен|cryo', SEED.bucky[1]],
+    ['наручник|связа\\w* рук|фиксатор|ремн\\w* на запясть|пристегн\\w* к кресл|кресл\\w* для обнулен|обнулен', SEED.bucky[2]],
+    ['красн\\w* комнат|red room|дрейков|мадам б|выпускн\\w* церемон|балетн\\w* класс', SEED.hedy[0]],
+]);
+const NEAR = 140;   // цепочка — в пределах фразы-двух
+/** Как триггер читать сейчас: { re, need }. */
+function spec(tr) {
+    const seed = OLD_SEED.get(tr.re);
+    return { re: seed ? seed.re : fixCyr(tr.re), need: Math.max(1, Number(tr.need) || seed?.need || 1) };
+}
 
 function cfg() {
     const s = A.settings();
@@ -116,7 +149,33 @@ function allPairs() {
     return out;
 }
 
-const re = (tr) => { try { return new RegExp(tr.re, 'i'); } catch { return null; } };
+const reMemo = new Map();
+const rx = (src, f = 'i') => { const k = `${f}:${src}`; if (!reMemo.has(k)) { if (reMemo.size > 400) reMemo.clear(); let r = null; try { r = src ? new RegExp(src, f) : null; } catch { /* битая запись */ } reMemo.set(k, r); } return reMemo.get(k); };
+/** Что сказано вслух: реплики с тире, «…», "…". */
+export function aloud(t) {
+    const out = [];
+    for (const line of String(t || '').split(/\n+/)) {
+        if (/^\s*[—–-]\s/.test(line)) { out.push(line); continue; }
+        for (const m of line.matchAll(/«([^«»]{2,600})»|"([^"]{2,600})"|“([^“”]{2,600})”/g)) out.push(m[1] || m[2] || m[3]);
+    }
+    return out.join('\n');
+}
+/** Нашлось ли в тексте: слово — или цепочка из need разных слов, по порядку и рядом. → что прозвучало или ''. */
+export function trigHit(tr, text) {
+    const { re, need } = spec(tr);
+    // слово показываем целиком, а не до конца основы: «Ржавый», а не «Ржав»
+    const whole = (at, w) => w + (/^[а-яёa-z0-9]+/i.exec(text.slice(at + w.length)) || [''])[0];
+    if (need < 2) { const r = rx(re), m = r ? text.match(r) : null; return m ? whole(m.index, m[0]) : ''; }
+    const hits = [];
+    re.split('|').forEach((alt, k) => { const r = rx(alt, 'gi'); if (r) for (const m of text.matchAll(r)) hits.push({ at: m.index, k, w: whole(m.index, m[0]) }); });
+    hits.sort((a, b) => a.at - b.at);
+    for (let i = 0; i < hits.length; i++) {
+        const run = [hits[i]];
+        for (let j = i + 1; j < hits.length && hits[j].at - hits[i].at <= NEAR; j++) if (hits[j].k > run[run.length - 1].k) run.push(hits[j]);
+        if (run.length >= need) return run.map(x => x.w).join('… ');
+    }
+    return '';
+}
 
 function storyT(i) {
     const chat = A.chatArr();
@@ -148,10 +207,12 @@ function stepDown(st) {
 function hitsIn(text, onlyWho = null) {
     const t = A.plainText ? A.plainText(text) : String(text || '');
     const out = [];
+    let said = null;
     for (const [who, tr] of allPairs()) {
         if (onlyWho && !A.sameName(who, onlyWho)) continue;
-        const r = re(tr);
-        if (r && r.test(t)) out.push({ who, tr, word: (t.match(r) || [''])[0] });
+        // своё у игрока — только сказанное вслух: о чём она думает, персонажи не слышат, а реакцию пишет она сама
+        const word = trigHit(tr, A.sameName(who, A.canonName(A.ctx().name1)) ? (said ??= aloud(t)) : t);
+        if (word) out.push({ who, tr, word });
     }
     return out;
 }
@@ -168,7 +229,7 @@ function userIndexFor(type) {
 
 export function trigPrompt(type) {
     if (!A?.hasChat?.() || !trigOn() || type === 'quiet' || type === 'impersonate') return '';
-    const here = (A.worldState().scene?.characters_present || []).map(A.canonName);
+    const here = hereNow(A);
     const user = A.canonName(A.ctx().name1);
     const live = allPairs().filter(([who]) => !here.length || here.some(h => A.sameName(h, who)));
     if (!live.length) return '';
@@ -177,11 +238,15 @@ export function trigPrompt(type) {
     // что сработало прямо сейчас — в посте игрока, на который отвечают
     const ui = userIndexFor(type || 'normal');
     const hot = ui >= 0 ? hitsIn(A.chatArr()[ui]?.mes || '').filter(h => !here.length || here.some(x => A.sameName(x, h.who))) : [];
+    // 1.11: нежность и близость — список больных мест не напоминаем: модель тут же начинала его отыгрывать
+    let soft = false, warm = false;
+    try { const md = moodNow(), v = md?.manual || md?.auto || ''; soft = !!md?.intimOn || v === 'intim'; warm = soft || !!md?.bondOn || ['tender', 'comfort'].includes(v); } catch { /* */ }
     const parts = [];
     for (const h of hot) {
         const st = stOf(h.who, h.tr);
         if (!st.lvl) continue;
         const mine = A.sameName(h.who, user);
+        if (soft && WILLING.test(`${h.tr.t} ${h.word}`)) continue;   // 1.11: в близости фиксация — по уговору, это не триггер
         // код-мозг: нервы сырые (недосып, боль, накопилось) — то же слово бьёт на ступень сильнее
         let raw = false;
         try { raw = !mine && !!globalThis.LifeBrain?.raw?.(h.who); } catch { /* */ }
@@ -194,7 +259,7 @@ export function trigPrompt(type) {
             ? `в посте прозвучало «${h.word}» — триггер ${A.shortName(h.who)} (${h.tr.t})${dice.why ? ` (${dice.why}: ${LVL[lvl]})` : ''}; её реакцию пишет она сама — персонажи замечают внешнее и реагируют`
             : `в посте прозвучало «${h.word}» — триггер ${A.shortName(h.who)} (${h.tr.t}), сила сейчас: ${LVL[lvl]}${dice.why ? ` (${dice.why})` : ''}${lvl > st.lvl && raw ? ' — нервы сейчас сырые, бьёт сильнее обычного' : ''}. ${h.tr.how ? `Как это у него: ${h.tr.how}.` : ''} Сыграй реакцию по-настоящему, без мелодрамы и без мгновенного «всё в порядке»`);
     }
-    const quiet = live.filter(([who, tr]) => stOf(who, tr).lvl > 0 && !A.sameName(who, user)).map(([who, tr]) => `${A.shortName(who)} — ${tr.t.toLowerCase()} (${LVL[stOf(who, tr).lvl]})`);
+    const quiet = warm && !parts.length ? [] : live.filter(([who, tr]) => stOf(who, tr).lvl > 0 && !A.sameName(who, user)).map(([who, tr]) => `${A.shortName(who)} — ${tr.t.toLowerCase()} (${LVL[stOf(who, tr).lvl]}${spec(tr).need > 1 ? '; только цепочкой, подряд — одно такое слово в обычной речи ничего не значит' : ''})`);
     if (!parts.length && !quiet.length) return '';
     return `[Триггеры${parts.length ? ` — СРАБОТАЛО: ${parts.join('; ')}.` : '.'}${quiet.length ? ` ${parts.length ? 'Всё, ' : ''}что задевает в этой сцене: ${quiet.join('; ')} — не дёргай без нужды, но если задело — реакция настоящая, по силе.` : ''}]`;
 }
@@ -202,7 +267,7 @@ export function trigPrompt(type) {
 // ───────────── Летописец: эпизоды ─────────────
 
 const RULE = `
-trig — эпизоды триггеров в ЭТОМ посте (по списку «Триггеры»): [{"id":"t2","who":"имя","t":"что случилось, 5–14 слов","coped":true}]. coped — справился (сам или с поддержкой, проговорили, успокоили), false — эпизод накрыл. Только если в посте триггер правда сработал. Нечего — [].`;
+trig — эпизоды триггеров в ЭТОМ посте (по списку «Триггеры»): [{"id":"t2","who":"имя","t":"что случилось, 5–14 слов","coped":true}]. coped — справился (сам или с поддержкой, проговорили, успокоили), false — эпизод накрыл. Только если в посте триггер правда сработал. Кодовые слова — эпизод, только когда звучала сама цепочка; одно «девять», «рассвет» или «печь» в обычной речи — не эпизод. Нечего — [].`;
 
 export function trigChron() {
     if (!A?.hasChat?.() || !trigOn()) return null;
@@ -297,7 +362,9 @@ export function trigClick(act, el) {
             const x = tr || { t: '', re: '', lvl: 2, how: '' };
             A.openSheet(`${A.icon('zap')} Триггер · ${esc(A.shortName(who))}`, `
                 <div class="lf-field"><label>Что</label><input type="text" data-in="trg-t" value="${esc(x.t)}" placeholder="Холод и крио"></div>
-                <div class="lf-field"><label>Слова в тексте (через |)</label><input type="text" data-in="trg-re" value="${esc(String(x.re || '').replace(/\\w\*/g, '*').replace(/\\b/g, ''))}" placeholder="крио|капсул*|морозильн"></div>
+                <div class="lf-field"><label>Слова в тексте (через |)</label><input type="text" data-in="trg-re" value="${esc(reToWords(spec(x).re))}" placeholder="крио|ледян* вод|печь!"></div>
+                <div class="lf-hint">Ловится с начала слова, окончание любое: «крио» — и «криокамера». * — любое окончание посередине, ! в конце — слово целиком. Чужое слово вслух или вокруг считается; своё у тебя — только сказанное вслух.</div>
+                <div class="lf-field"><label>Сколько разных слов подряд, чтобы сработало</label><input type="number" min="1" max="8" inputmode="numeric" data-in="trg-need" value="${spec(x).need}"></div>
                 <div class="lf-field"><label>Как это у него</label><input type="text" data-in="trg-how" value="${esc(x.how || '')}" placeholder="дыхание сбивается, тянет уйти в тепло"></div>
                 <div class="lf-actions tight"><button class="lf-btn primary" data-act="trg-save" data-name="${esc(who)}" data-id="${esc(x.id || '')}">${A.icon('check')} Сохранить</button>${x.id ? `<button class="lf-btn ghost" data-act="trg-del" data-name="${esc(who)}" data-id="${esc(x.id)}">${A.icon('trash')} Убрать</button>` : ''}</div>`);
             return true;
@@ -307,9 +374,8 @@ export function trigClick(act, el) {
             const v = (k) => box.querySelector(`[data-in="${k}"]`)?.value?.trim() || '';
             const t = v('trg-t');
             if (!t) return true;
-            const words = v('trg-re').split('|').map(w => w.trim()).filter(Boolean).map(w => w.replace(/[.+?^${}()[\]\\]/g, '\\$&').replace(/\*/g, '\\w*'));
             const rec = tr || { id: `t${Date.now().toString(36)}`, lvl: 2 };
-            Object.assign(rec, { t: t.slice(0, 60), re: words.join('|'), how: v('trg-how').slice(0, 160) });
+            Object.assign(rec, { t: t.slice(0, 60), re: wordsToRe(v('trg-re')), need: Math.max(1, Math.min(8, Number(v('trg-need')) || 1)), how: v('trg-how').slice(0, 160) });
             if (!tr) list.push(rec);
             A.closeSheet();
             return done();

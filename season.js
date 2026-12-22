@@ -42,6 +42,27 @@ const DETAILS = [
     'ёлки и гирлянды на улицах, витрины в огнях, каток, ранние сумерки, мороз и пар изо рта',
 ];
 
+// 1.11: сороковые — без кондиционеров, гирлянд по всей улице и столиков кафе; в войну в Европе — затемнение
+const DETAILS40 = [
+    'холод и слякоть, печной и угольный дым, короткие серые дни', 'серый мороз, снег вперемешку с дождём, рано темнеет, пахнет углём',
+    'первая оттепель, тающий грязный снег, резкий ветер, лужи и первые тёплые дни', 'цветут сады, переменчивые дожди, пальто и шинели нараспашку',
+    'всё зелёное, тёплые вечера, запах сирени и мокрой земли', 'начинается жара, длинные светлые вечера, окна настежь',
+    'липкая жара и духота, окна настежь, грозы к вечеру, спать невозможно', 'влажная жара, пыль, грозы, первые жёлтые листья',
+    'мягкое тепло, ещё зелено, но вечера прохладнее', 'листья желтеют и падают, прохладные вечера, пахнет прелой листвой и дымом',
+    'голые деревья, холодный дождь, ранние сумерки, грязь', 'еловые ветки и самодельные игрушки, свечи, ранние сумерки, мороз и пар изо рта',
+];
+const STATES = /бруклин|нью-?йорк|манхэтт|вашингтон|лихай|сша(?![а-яё])|америк|brooklyn|new york|manhattan|washington|lehigh/i;
+const f40 = (y) => y < 1960;
+const war = (d) => d >= new Date(1939, 8, 1) && d < new Date(1945, 8, 2);
+/** Приметы месяца — по году истории и месту. */
+export function seasonDetails(d, loc = '') {
+    const m = d.getMonth();
+    if (!f40(d.getFullYear())) return DETAILS[m];
+    return `${DETAILS40[m]}${war(d) && (m >= 8 || m <= 3) && !STATES.test(loc) ? '; окна затемнены, фонари не горят, в витринах пусто' : ''}`;
+}
+
+const detailsNow = (s) => { let loc = ''; try { loc = A.worldState().scene?.location || ''; } catch { /* */ } return seasonDetails(s.d, loc); };
+
 function nthWeekday(y, m, wd, n) { const d = new Date(y, m, 1); const k = (wd - d.getDay() + 7) % 7; return new Date(y, m, 1 + k + (n - 1) * 7); }
 function lastWeekday(y, m, wd) { const d = new Date(y, m + 1, 0); const k = (d.getDay() - wd + 7) % 7; return new Date(y, m, d.getDate() - k); }
 function easter(y) {
@@ -53,15 +74,16 @@ function easter(y) {
 
 /** Праздники года: [id, название, дата, что модели]. */
 export function holidays(y) {
+    const w = y >= 1940 && y <= 1945, old = f40(y);   // война: ни фейерверков, ни шоколадных зайцев
     return [
-        ['newyear', 'Новый год', new Date(y, 0, 1), 'фейерверки, шампанское, обещания на год'],
-        ['valentine', 'День святого Валентина', new Date(y, 1, 14), 'сердечки, цветы, столики в ресторанах забронированы'],
+        ['newyear', 'Новый год', new Date(y, 0, 1), w ? 'бой часов по радио, тост вполголоса, и загадывают все одно — чтобы кончилась война' : 'фейерверки, шампанское, обещания на год'],
+        ['valentine', 'День святого Валентина', new Date(y, 1, 14), w ? 'открытки и письма — с фронта и на фронт' : old ? 'открытки, цветы, конфеты в коробке' : 'сердечки, цветы, столики в ресторанах забронированы'],
         ['march8', '8 Марта', new Date(y, 2, 8), 'в Америке его почти не празднуют — но для тех, кто из Союза, это свой день'],
         ['patrick', 'День святого Патрика', new Date(y, 2, 17), 'парад на Пятой авеню, всё зелёное, пьяные в барах'],
-        ['easter', 'Пасха', easter(y), 'крашеные яйца, шоколадные зайцы, семейные обеды'],
-        ['mother', 'День матери', nthWeekday(y, 4, 0, 2), 'цветы мамам, бранчи'],
+        ['easter', 'Пасха', easter(y), w ? 'месса, крашеные яйца, если их достали, обед по карточкам' : 'крашеные яйца, шоколадные зайцы, семейные обеды'],
+        ['mother', 'День матери', nthWeekday(y, 4, 0, 2), old ? 'цветы и письма мамам' : 'цветы мамам, бранчи'],
         ['memorial', 'День памяти', y < 1971 ? new Date(y, 4, 30) : lastWeekday(y, 4, 1), 'память погибших солдат, флаги, начало лета'],
-        ['july4', 'День независимости', new Date(y, 6, 4), 'фейерверки, барбекю, флаги — и это день рождения Стива'],
+        ['july4', 'День независимости', new Date(y, 6, 4), w ? 'флаги и оркестр, фейерверков нет — порох нужен фронту; и это день рождения Стива' : 'фейерверки, барбекю, флаги — и это день рождения Стива'],
         ['labor', 'День труда', nthWeekday(y, 8, 1, 1), 'конец лета, последние барбекю'],
         ['halloween', 'Хэллоуин', new Date(y, 9, 31), 'тыквы, костюмы, дети за конфетами'],
         y < 1954
@@ -69,7 +91,7 @@ export function holidays(y) {
             : ['veterans', 'День ветеранов', new Date(y, 10, 11), 'парады ветеранов, флаги — для солдата Второй мировой это не просто выходной'],
         ['thanks', 'День благодарения', y < 1939 ? lastWeekday(y, 10, 4) : nthWeekday(y, 10, 4, y === 1940 || y === 1941 ? 3 : 4),
             y >= 1942 && y <= 1944 ? 'индейка по карточкам, семья за столом, пустые стулья тех, кто на фронте; парада Macy\'s нет — война' : 'индейка, семья за столом, парад Macy\'s'],
-        ['xmas', 'Рождество', new Date(y, 11, 25), 'ёлка, подарки, семья, снег'],
+        ['xmas', 'Рождество', new Date(y, 11, 25), w ? 'ёлка с бумажными игрушками, месса, письма от своих, снег' : 'ёлка, подарки, семья, снег'],
         ...ownHolidays(y),
     ];
 }
@@ -130,7 +152,7 @@ export function seasonPrompt(type) {
     const s = seasonNow();
     if (!s) return '';
     const part = s.d.getDate() <= 10 ? 'начало' : s.d.getDate() <= 20 ? 'середина' : 'конец';
-    const bits = [`Сезон: ${SEASON_RU[s.season]}, ${part} ${MON[s.month]} — ${DETAILS[s.month]}.`];
+    const bits = [`Сезон: ${SEASON_RU[s.season]}, ${part} ${MON[s.month]} — ${detailsNow(s)}.`];
     if (s.now) bits.push(`Сегодня ${s.now.name}: ${s.now.note}.`);
     else if (s.near[0]) bits.push(`${s.near[0].days === 1 ? 'Завтра' : `Через ${s.near[0].days} ${A.plural(s.near[0].days, 'день', 'дня', 'дней')}`} — ${s.near[0].name} (${s.near[0].note}).`);
     return `[${bits.join(' ')} Пусть время года проступает в мелочах — свет, одежда, улица, разговоры, — без лекций и не в каждой строке.]`;
@@ -179,7 +201,7 @@ export function seasonHtml() {
     const s = seasonNow();
     const c = cfg();
     const ic = { winter: 'snow', spring: 'tree', summer: 'sun', autumn: 'moon' };
-    return `${s ? `<div class="lf-season-card s-${s.season}">${A.icon(ic[s.season])}<span><b>${SEASON_RU[s.season][0].toUpperCase()}${SEASON_RU[s.season].slice(1)}</b><small>${esc(DETAILS[s.month])}</small>${s.now ? `<em>Сегодня — ${esc(s.now.name)}</em>` : s.near[0] ? `<em>${s.near[0].days === 1 ? 'Завтра' : `Через ${s.near[0].days} дн`} — ${esc(s.near[0].name)}</em>` : ''}</span></div>` : ''}
+    return `${s ? `<div class="lf-season-card s-${s.season}">${A.icon(ic[s.season])}<span><b>${SEASON_RU[s.season][0].toUpperCase()}${SEASON_RU[s.season].slice(1)}</b><small>${esc(detailsNow(s))}</small>${s.now ? `<em>Сегодня — ${esc(s.now.name)}</em>` : s.near[0] ? `<em>${s.near[0].days === 1 ? 'Завтра' : `Через ${s.near[0].days} дн`} — ${esc(s.near[0].name)}</em>` : ''}</span></div>` : ''}
     <label class="lf-switch"><input type="checkbox" data-act="sea-on" ${c.on !== false ? 'checked' : ''}><span></span>Модель знает время года и праздники</label>
     <label class="lf-switch"><input type="checkbox" data-act="sea-ui" ${c.ui ? 'checked' : ''}><span></span>Интерфейс по сезону (иней, листья, гирлянда)</label>
     <label class="lf-switch"><input type="checkbox" data-act="sea-grade" ${c.grade ? 'checked' : ''}><span></span>Цветокор фона по настроению сцены</label>

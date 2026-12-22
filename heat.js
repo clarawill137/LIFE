@@ -118,7 +118,9 @@ export function heatAfterPost(i, j) {
         for (const r of arr(j?.marks).slice(0, 5)) {
             const who = A.canonName(str(r?.who, 50)), what = str(r?.what, 50), where = str(r?.where, 60);
             if (!who || !what) continue;
-            if (s.marks.some(x => A.sameName(x.who, who) && A.norm(x.what) === A.norm(what) && A.norm(x.where) === A.norm(where))) continue;
+            // 1.11: «розовый след от ладони: ягодица» и «розовые следы ладони: на ягодицах» — один и тот же след: освежить, а не дописать второй
+            const twin = s.marks.find(x => left(x).ms > 0 && A.sameName(x.who, who) && sameMark(`${x.what} ${x.where}`, `${what} ${where}`));
+            if (twin) { if (twin.mes !== i) { twin.ts = now; twin.at = Date.now(); twin.mes = i; twin.days = Math.max(twin.days || 0, clamp(Math.round(r?.days) || 3, 1, 30)); if (r?.seen !== undefined) twin.seen = r.seen !== false; changed = true; } continue; }
             s.marks.push({ id: `m${++s.seq}`, who, what, where, by: A.canonName(str(r?.by, 50)), days: clamp(Math.round(r?.days) || 3, 1, 30), seen: r?.seen !== false, ts: now, at: Date.now(), mes: i });
             changed = true;
         }
@@ -135,6 +137,15 @@ function left(x) {
     return { ms: total - gone, part: clamp(1 - gone / total, 0, 1) };
 }
 const fresh = () => M().marks.filter(x => left(x).ms > 0);
+
+/** Один след разными словами: общие основы слов (кто поставил и где) — почти все. */
+const markStems = (t) => [...new Set(String(t || '').toLowerCase().replace(/ё/g, 'е').replace(/[^а-яa-z ]/g, ' ').split(/\s+/).filter(w => w.length > 3).map(w => w.slice(0, 5)))];
+export function sameMark(a, b) {
+    const x = markStems(a), y = markStems(b);
+    const n = Math.min(x.length, y.length);
+    return n > 0 && x.filter(w => y.includes(w)).length / n >= 0.75;
+}
+const uniqMarks = (list) => { const out = []; for (const x of [...list].reverse()) if (!out.some(y => A.sameName(y.who, x.who) && sameMark(`${x.what} ${x.where}`, `${y.what} ${y.where}`))) out.unshift(x); return out; };
 
 export function heatPrompt(type) {
     if (!A?.hasChat?.() || !on() || type === 'quiet' || type === 'impersonate') return '';
@@ -155,7 +166,7 @@ export function heatPrompt(type) {
         const n = A.chatArr().length;
         const isNew = list.some(x => n - 1 - x.mes <= 2);
         if (list.length && (isNew || n % 3 === 0)) {
-            const rows = list.slice(-6).map(x => `${A.shortName(x.who)} — ${x.what}${x.where ? `: ${x.where}` : ''}${x.by ? ` (от ${A.shortName(x.by)})` : ''}, ещё ~${span(left(x).ms)}, ${x.seen ? 'на виду' : 'под одеждой'}`);
+            const rows = uniqMarks(list).slice(-6).map(x => `${A.shortName(x.who)} — ${x.what}${x.where ? `: ${x.where}` : ''}${x.by ? ` (от ${A.shortName(x.by)})` : ''}, ещё ~${span(left(x).ms)}, ${x.seen ? 'на виду' : 'под одеждой'}`);
             out.push(`[Следы на теле: ${rows.join('; ')}. Следы не исчезают за ночь: они меняют цвет и ноют, их прячут воротником или замечают другие — к месту, не в каждом ответе.]`);
         }
     }

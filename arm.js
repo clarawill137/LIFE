@@ -8,6 +8,7 @@
 
 import { cardText, eraLook } from './lore.js';
 import { factsOf } from './slip.js';
+import { hereNow } from './hudkit.js';
 
 let A = null;
 export function initArm(api) { A = api; }
@@ -172,7 +173,7 @@ export function armPrompt(type) {
     const chat = A.chatArr();
     const last = chat[chat.length - 1];
     const t = type === 'swipe' && last && !last.is_user ? chat.length - 1 : chat.length;
-    const here = (A.worldState().scene?.characters_present || []).map(A.canonName);
+    const here = hereNow(A);
     return armOwners().filter(n => !here.length || here.some(h => A.sameName(h, n))).map(n => line(n, armAt(n, t))).filter(Boolean).join('\n');
 }
 

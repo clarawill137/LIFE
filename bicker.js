@@ -7,7 +7,8 @@
 // модели мелочь — он мимоходом делает что-то из этого. Начнёт ли она — решаешь ты. Темы, из-за которых уже
 // цапались, копятся в «вечные»: «опять двадцать пять». Словесная дуэль (duel.js) ведёт счёт уже начавшейся схватки.
 
-import { clock, hoursBetween, herPostTail, atHome, storyDay, str, arr, clamp, similar, mains, present, clone } from './hudkit.js';
+import { clock, hoursBetween, herPostTail, atHome, storyDay, str, arr, clamp, similar, mains, clone, sexed, hereNow } from './hudkit.js';
+import { genderOf } from './qcolor.js';
 
 let A = null;
 export function initBicker(api) { A = api; }
@@ -26,9 +27,9 @@ const BANDS = [
     [65, 'dodge', 'уходит от ссоры по-стариковски: отшучивается, «да, мэм» с таким лицом, что лучше бы спорил, соглашается ради мира, делает ей чай, обнимает со спины, переводит тему — но не святой: бурчит под нос (можно по-русски), закатывает глаза, демонстративно моет ту самую чашку'],
     [40, 'grumble', 'терпение тает: отвечает коротко, тяжело вздыхает, говорит её имя тем самым тоном, молча делает по-своему; всё ещё не спорит'],
     [20, 'edge', 'на пределе: держится из последних сил — сжимает челюсть, считает до десяти; ещё одна колкость — и огрызнётся'],
-    [0, 'snap', 'терпение кончилось: в этот раз он не уступает — спорит в ответ, припоминает своё, держит позицию, сухо и колко, по-бруклински (может сорваться на русский); без жестокости и без настоящей обиды — это перепалка старых супругов, не разрыв'],
+    [0, 'snap', 'терпение кончилось: в этот раз {он|она} не уступает — спорит в ответ, припоминает своё, держит позицию, сухо и колко, по-бруклински (может сорваться на русский); без жестокости и без настоящей обиды — это перепалка старых супругов, не разрыв'],
 ];
-const COLD_END = 'терпение кончилось — но он не кричит: холодный тон, «как скажешь», уходит на крышу или в мастерскую, пока не остынет; это перепалка, не разрыв — вернётся сам';
+const COLD_END = 'терпение кончилось — но {он|она} не кричит: холодный тон, «как скажешь», уходит на крышу или в мастерскую, пока не остынет; это перепалка, не разрыв — вернётся {сам|сама}';
 
 // запасные поводы, пока Летописец не придумал своих
 const BASE = [
@@ -80,7 +81,15 @@ export function partner() {
     for (const n of list) { let sc = 0; try { const r = A.relOf(n, user); sc = r ? (r.closeness || 0) + (r.desire || 0) : 0; } catch { /* */ } if (sc > score) { score = sc; best = n; } }
     return best;
 }
-const together = (P) => { const here = present(A); return !here.length || here.some(h => A.sameName(h, P)); };
+/** Пара ли они. 1.11: в чатах других эпох «старыми супругами» считался первый из группы — Наташа, Солдат Гидры. */
+function couple(P) {
+    if (!P) return false;
+    if (A.settings().chron?.relations === false) return true;   // отношения не ведутся — верю выбранному
+    try { const r = A.relOf(P, A.canonName(A.ctx().name1)); return !!r && (r.closeness || 0) >= 60 && Math.max(r.desire || 0, r.love || 0) >= 60; } catch { return false; }
+}
+/** Ступень терпения словами: бруклинское и русское — только у Баки. */
+const bandText = (b, bucky) => (bucky ? b.text : b.text.replace(' по-стариковски', '').replace(', «да, мэм» с таким лицом, что лучше бы спорил', '').replace(' (можно по-русски)', '').replace(', по-бруклински (может сорваться на русский)', ''));
+const together = (P) => { const here = hereNow(A); return !here.length || here.some(h => A.sameName(h, P)); };
 const home = () => { try { return A.homeLoc?.() || ''; } catch { return ''; } };
 const grumpy = () => A.cueHas?.('bk:mood') || false;
 const angel = () => A.cueHas?.('bk:angel') || false;
@@ -119,7 +128,7 @@ bicker — бытовая перепалка ${U} и ${P} (не ссора вс�
 export function bickerChron(i) {
     if (!A?.hasChat?.() || !on()) return null;
     const P = partner();
-    if (!P) return null;
+    if (!P || !couple(P)) return null;
     const s = M();
     const U = A.shortName(A.canonName(A.ctx().name1));
     const st = s.cur ? `идёт — ${s.cur.topic}; терпение ${A.shortName(P)} ${s.pat}/100` : 'нет';
@@ -159,7 +168,7 @@ function plantDue(P) {
     const c = cfg();
     const s = M();
     const need = FREQ[c.freq][1];
-    if (!need || s.cur || !P || !together(P) || !atHome(A, home()) || guarded()) return false;
+    if (!need || s.cur || !P || !couple(P) || !together(P) || !atHome(A, home()) || guarded()) return false;
     const now = clock(A);
     const h = now.ts != null ? new Date(now.ts).getHours() : 12;
     if (h < 7 || h > 23) return false;
@@ -230,16 +239,17 @@ function aiSince(from, to) { const chat = A.chatArr(); let n = 0; for (let k = f
 export function bickerPrompt(type) {
     if (!A?.hasChat?.() || !on() || type === 'quiet' || type === 'impersonate') return '';
     const P = partner();
-    if (!P || !together(P)) return '';
+    if (!P || !together(P) || !couple(P)) return '';
+    const fem = genderOf(P) === 'f', bucky = /барнс|barnes|баки|bucky/i.test(P), say = (t) => sexed(t, fem);
     const s = M();
     const U = A.shortName(A.canonName(A.ctx().name1)), p = A.shortName(P);
     const pat = patNow();
     if (!s.cur && pat >= 90 && !grumpy()) {
-        return `[В бытовых мелочах ${p} с ${U} ссориться не любит и сам ссор не начинает: если она заводится — сначала уходит от конфликта (шутка, «да, мэм», чай, обнять), хоть и ворчит под нос. Спорить всерьёз начинает, только когда она его по-настоящему доведёт.${angel() ? ' Сегодня он ангел терпения — не огрызнётся, что бы ни было.' : ''}]`;
+        return say(`[В бытовых мелочах ${p} с ${U} ссориться не любит и {сам|сама} ссор не начинает: если ${U} заводится — сначала уходит от конфликта (шутка, ${bucky ? '«да, мэм», ' : ''}чай, обнять), хоть и ворчит под нос. Спорить всерьёз начинает, только когда {его|её} по-настоящему доведут.${angel() ? ' Сегодня {он|она} — ангел терпения: не огрызнётся, что бы ни было.' : ''}]`);
     }
     const band = bandOf(pat);
     const theme = s.cur ? s.topics.find(x => similar(A, x.t, s.cur.topic, 0.5) || A.norm(x.t) === A.norm(s.cur.topic)) : null;
-    return `[Перепалка ${U} и ${p}${s.cur ? ` — ${s.cur.topic}` : ': осадок от прошлой ещё не прошёл'} (старые супруги, не ссора всерьёз). Терпение ${p}: ${pat}/100 — ${band.text}.${grumpy() ? ' Он сегодня не в духе — заводится быстрее обычного.' : ''}${angel() ? ' Сегодня он ангел терпения — не огрызнётся, что бы ни было.' : ''} ${band.id === 'snap' || band.id === 'cold' ? '' : ' Если в её последнем посте она снова дожимает — упрёк, «ты всегда/никогда», колкость, давит на больное, — опусти его на ступень ниже уже в этом ответе.'}${theme ? ` Это их вечная тема (${theme.n + 1}-й раз): «опять двадцать пять» — оба знают реплики друг друга наизусть.` : ''} Сам он ссору не раздувает; за ${U} не говори.]`;
+    return say(`[Перепалка ${U} и ${p}${s.cur ? ` — ${s.cur.topic}` : ': осадок от прошлой ещё не прошёл'} (старые супруги, не ссора всерьёз). Терпение ${p}: ${pat}/100 — ${bandText(band, bucky)}.${grumpy() ? ' {Он|Она} сегодня не в духе — заводится быстрее обычного.' : ''}${angel() ? ' Сегодня {он|она} — ангел терпения: не огрызнётся, что бы ни было.' : ''} ${band.id === 'snap' || band.id === 'cold' ? '' : ' Если в её последнем посте она снова дожимает — упрёк, «ты всегда/никогда», колкость, давит на больное, — опусти {его|её} на ступень ниже уже в этом ответе.'}${theme ? ` Это их вечная тема (${theme.n + 1}-й раз): «опять двадцать пять» — оба знают реплики друг друга наизусть.` : ''} {Сам он|Сама она} ссору не раздувает; за ${U} не говори.]`);
 }
 
 // ───────────── поводы: Летописец придумывает ─────────────
@@ -293,7 +303,7 @@ export function bickerHtml() {
     const pool = s.pool.slice().reverse();
     const cur = s.cur;
     return `<div class="lf-bk-pair">${A.ava(user, 'md')}<i>×</i>${A.ava(P, 'md')}<select data-in="bk-with">${mains(A).map(n => `<option value="${esc(n)}"${A.sameName(n, P) ? ' selected' : ''}>${esc(A.shortName(n))}</option>`).join('')}</select></div>
-    <div class="lf-bk-pat b-${band.id}"><div><b>Терпение ${esc(p)}</b><span>${pat}/100</span></div><i><u style="width:${pat}%"></u></i><small>${esc(band.text.split(':')[0])}</small>
+    <div class="lf-bk-pat b-${band.id}"><div><b>Терпение ${esc(p)}</b><span>${pat}/100</span></div><i><u style="width:${pat}%"></u></i><small>${esc(sexed(band.text.split(':')[0], genderOf(P) === 'f'))}</small>
         <span class="lf-bk-pm"><button data-act="bk-pat" data-d="-15" title="она дожала за кадром">−</button><button data-act="bk-pat" data-d="15" title="остыл">+</button></span></div>
     ${cur ? `<div class="lf-bk-cur"><small>сейчас цапаются</small><b>${esc(cur.topic)}</b><span>${cur.pushes.map(x => `<i class="p${x.p}"></i>`).join('')}${cur.him ? ` ${esc(HIM[cur.him])}` : ''}</span><button class="lf-btn ghost" data-act="bk-end">помирились</button></div>` : s.planted && A.chatArr().length - 1 - s.planted.mes <= 3 ? `<div class="lf-hint">Подкинуто: ${esc(p)} ${esc(s.planted.act)}. Заведётся ли она — решаешь ты.</div>` : ''}
     <div class="lf-cue-g"><small>сейчас — в следующий ответ</small><div class="lf-chips wrap">
@@ -327,7 +337,7 @@ export function bickerPatience() {
     try {
         if (!A?.hasChat?.() || !on()) return null;
         const P = partner();
-        return P ? { who: P, pat: patNow(), cur: !!M().cur } : null;
+        return couple(P) ? { who: P, pat: patNow(), cur: !!M().cur } : null;
     } catch { return null; }
 }
 

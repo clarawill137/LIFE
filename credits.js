@@ -79,7 +79,7 @@ export function play(x) {
     const el = document.createElement('div');
     el.className = 'lf-ttl';
     const cast = x.cast.map(n => `<div class="lf-ttl-p">${A.avatarUrl?.(n, true) ? `<img src="${esc(A.avatarUrl(n, true))}" alt="">` : ''}<b>${esc(A.shortName(n))}</b><small>${esc(n)}</small></div>`).join('');
-    const music = (() => { try { return globalThis.Soundtrack?.now?.()?.title || ''; } catch { return ''; } })();
+    const music = (() => { try { const S = globalThis.Soundtrack, n = S?.now?.() || S?.state?.now; return n?.title ? [n.title, n.artist].filter(Boolean).join(' — ') : ''; } catch { return ''; } })();
     el.innerHTML = `<div class="lf-ttl-bg">${x.imgs.map((s, i) => `<img src="${esc(s)}" alt="" style="animation-delay:${i * 4}s">`).join('')}</div>
         <div class="lf-ttl-roll"><div class="lf-ttl-logo">GOD COMPLEX</div><h1>${esc(x.title)}</h1>${x.tag ? `<p class="lf-ttl-tag">${esc(x.tag)}</p>` : ''}
             <h2>В ролях</h2><div class="lf-ttl-cast">${cast}</div>

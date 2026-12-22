@@ -33,6 +33,9 @@ import { initWeather, updateWeather, cycleWx, wxLevel, wxLabel, moonGlyph, moonP
 import { initZr, pregOf } from './zr.js';
 import { initVoice, voicePrompt, voiceHtml, voiceRowHtml, voiceClick } from './voice.js';
 import { initSlip, slipChron, slipAfterPost, paintSlip, slipClick, slipCfgHtml, slipInput, slipAuto, locate } from './slip.js';
+import { initRelday, neatNote } from './relday.js';
+import { hereNow } from './hudkit.js';
+import { closedNow } from './closed.js';
 import { initCal, calPrompt, calChron, calAfterPost, calHtml, calClick, eventsBetween as calBetween, today as calToday, calAdd, dateAt as calDateAt } from './cal.js';
 import { initSkip, skipHtml, skipClick, skipInput } from './skip.js';
 import { initStage, stagePrompt, stageChron, stageAfterPost, stageHtml, stageClick, stagePos } from './stage.js';
@@ -52,7 +55,7 @@ import { initCowriter, cowriterAfterPost, cowriterHtml, cowriterClick } from './
 import { initHabits, habitsPrompt, habitsHtml, habitsClick } from './habits.js';
 import { initCrowd, crowdPrompt, crowdSceneHtml, crowdClick } from './crowd.js';
 import { initStones, stonesNow, stonesPrompt, stonesChron, stonesAfterPost, stonesHtml, stonesClick, stonesOwns, stonesHere } from './stones.js';
-import { initEra, applyEra, eraHtml, eraClick } from './era.js';
+import { initEra, applyEra, eraHtml, eraClick, oldTimes } from './era.js';
 import { initFix, paintFix, fixTap, fixClick, rewriteFor, rewriteQuote, noteOnce, noteGenEnd, fixOpen, noteRewrite } from './fix.js';
 import { initCamera, cameraJoin, cameraPrompt, paintCam, camClick } from './camera.js';
 import { initMarks, paintMarks, paintMarksBar, marksClick, marksHtml, markToggle, markOn as markOnPost } from './marks.js';
@@ -84,7 +87,7 @@ import { initEcho, echoAdd, paintEcho, echoHtml, echoClick, echoRecs } from './e
 import { initRecs, addRecs, recsSheet, recsClick } from './recs.js';
 import { initGuide, guideSheet } from './guide.js';
 import { initDraft, paintDraft } from './draft.js';
-import { calRecs } from './cal.js';
+import { calRecs, calRekey } from './cal.js';
 import { stanceRecs } from './stance.js';
 import { ritualRecs } from './ritual.js';
 import { stepsRecs } from './steps.js';
@@ -118,7 +121,7 @@ import { initTaste, tastePrompt, tasteOnce, tasteChron, tasteAfterPost, paintTas
 import { initArt, onArtClick, artOnReceived, artTidy, paintArt, onArtPick } from './art.js';
 import { initShots, paintShots, onShotClick, shoot as shootShot, styleChips, chatStyle, styleText, styleName, shotAct, SHOT_STYLES, shotsHeal } from './shots.js';
 import { initPrompts, paintPrompts, onPromptClick, pmPrompt, openPromptManager, pmCommand } from './prompts.js';
-import { sameButSrc } from './pmtags.js';
+import { sameButSrc, bareText } from './pmtags.js';
 import { initDp, dpPrompt } from './dp.js';
 import { initFight, fightPrompt, fightChron, fightAfterPost, fightSceneHtml, fightClick, fightRecs, fightNow } from './fight.js';
 import { initDuel, duelPrompt, duelChron, duelAfterPost, duelSceneHtml, duelClick, duelRecs } from './duel.js';
@@ -152,8 +155,8 @@ import { homeBroken, sleepDebtOf } from './home.js';
 // мост: органы чувств для соседних расширений (код-мозг)
 import { hurtCount } from './hurt.js';
 import { innerNeeds, innerStateOf, innerSetState, innerWants, STATES as INNER_STATES } from './inner.js';
-import { underOf } from './under.js';
-import { knowKept } from './know.js';
+import { underOf, underRekey } from './under.js';
+import { knowKept, knowRekey } from './know.js';
 import { powersFx } from './powers.js';
 import { stepsBetween } from './steps.js';
 import { coreAdd } from './ooc.js';
@@ -190,7 +193,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt, duoLiveFor } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '1.10.1';
+const VERSION = '1.11.0';
 const PROMPT_KEY = 'life_move';
 // 0.90 (SunnyMemories «якорь глубины», «Берём»): «Последние дни» — на одном месте промпта, сдвигается раз в N ответов.
 // Начало промпта до этого места не меняется — кэш Opus (claude.cachingAtDepth в config.yaml таверны) не слетает.
@@ -209,7 +212,8 @@ function anchorMem(text, whoKey = '') {
     const every = Math.max(2, Math.min(30, Math.round(Number(a.every) || 6)));
     let an = cm.anchor;
     // «глухие стены»: у другого говорящего свои дни — якорь заново
-    if (!an || L < an.at || L - an.at >= every || !an.text || an.who !== whoKey) { an = cm.anchor = { at: L, text, who: whoKey }; saveMeta(); }
+    // 1.11: текст поменялся (кончился день, поправила итог) — якорь сразу заново; раньше модель до шести ответов читала старый
+    if (!an || L < an.at || L - an.at >= every || an.text !== text || an.who !== whoKey) { an = cm.anchor = { at: L, text, who: whoKey }; saveMeta(); }
     try { c.setExtensionPrompt(MEM_KEY, an.text, c.extension_prompt_types?.IN_CHAT ?? 1, (L - an.at) + 2, false, c.extension_prompt_roles?.SYSTEM ?? 0); } catch (e) { console.warn('[Life] якорь', e); off(); return false; }
     return true;
 }
@@ -1088,7 +1092,7 @@ function pendingMarker() {
 }
 
 // ───────────── мост для соседних расширений (Зёрнышко и др.) ─────────────
-// Соседнее расширение зовёт LifeBridge.register({ id, init(api), prompt(type), chron(), afterPost(i, json, msg), personRow(who), renderPerson(rest), sceneHtml(), calEvents(from, to) }).
+// Соседнее расширение зовёт LifeBridge.register({ id, init(api), prompt(type), chron(), afterPost(i, json, msg), rekey(i, прежний текст), personRow(who), renderPerson(rest), sceneHtml(), calEvents(from, to) }).
 // calEvents — свои события в календарь Life: [{ key, d: 'ГГГГ-ММ-ДД', title, kind, who, time }]. Модулям в api: cal (today, between, add), season (now, holidays), tastes(who), brief(who).
 
 const bridgeMods = [];
@@ -1106,6 +1110,19 @@ function bridgeEvents(from, to) {
     bridgeCalBusy = true;
     try { return bridgeEach(m => m.calEvents?.(from, to), 'календарь').flat().filter(Boolean); } finally { bridgeCalBusy = false; }
 }
+/**
+ * Текст поста i поправили, а пост тот же: дописали оборванный хвост, починили плашку или промт картинки, Реплики подменили фразу.
+ * Всё, что о нём записано, остаётся за ним: Летописец, «под словами», «кто что знает», Календарь — и у соседних расширений
+ * (1.11: необязательный rekey(i, прежний текст) в LifeBridge.register — Ангар, Клиника, Дом, Сила, Гардероб).
+ */
+function rekeyMessage(i, oldMes) {
+    try { tasteSnap(i); } catch { /* */ }
+    let done = false;
+    for (const f of [rekeyChron, underRekey, knowRekey, calRekey]) { try { if (f(i, oldMes)) done = true; } catch (e) { console.warn('[Life] пост поправлен', e); } }
+    if (bridgeEach(x => x.rekey?.(i, oldMes), 'пост поправлен').length) done = true;
+    if (done) saveMeta();
+    return done;
+}
 const bridgeOf = (who) => bridgeMods.find(m => String(who || '').startsWith(`${m.id}:`)) || null;
 
 function moveNote(mark) {
@@ -1119,7 +1136,18 @@ function moveNote(mark) {
 
 let promptParts = [];
 const BRIDGE_NAMES = { brain: 'код-мозг', 'life-cowriter': 'соавтор', 'life-heroes': 'герои', 'life-arm': 'рука', 'life-arc': 'сюжетка', 'life-stones': 'Камни', 'life-habits': 'привычки', 'life-crowd': 'массовка', 'life-trig': 'триггеры', 'life-shards': 'осколки памяти', 'life-johari': 'узнавание', 'life-stage': 'мизансцена', 'life-cal': 'календарь', 'life-steps': 'прожитое', 'life-ritual': 'своё', 'life-stance': 'позиции и споры', 'life-voice': 'голос', 'life-echo': 'эхо решений', 'life-canon': 'канон', 'life-lang': 'языки', 'life-ooc': 'ядро характера', 'life-hurt': 'травмы', 'life-call': 'звонок', 'life-see': 'покажи им', 'life-route': 'дорога', 'life-season': 'сезон', 'life-who': 'кто где', 'life-hand': 'почерк', 'life-belly': 'срок', 'life-taste': 'вкус: правила, образцы, темп, нити', 'life-smell': 'запахи', 'life-fight': 'бой', 'life-duel': 'словесная дуэль', 'life-bets': 'пари', 'life-under': 'под словами', 'life-heat': 'близость и следы', 'life-scars': 'шрамы доверия', 'life-diary': 'дневник и сны', 'life-brew': 'назревает', 'life-fac': 'репутация', 'life-know': 'кто что знает', 'life-dice': 'кубик близости', 'life-city': 'город сегодня', ht: 'праздники', 'life-pair': 'тропы и хедканоны', 'life-home': 'быт', 'life-powers': 'способности и эффекты', 'life-stats': 'свои статы', 'life-cue': 'твои команды', 'life-lust': 'близость: тела и вкусы', 'life-romance': 'романтика: сердца в сцене, кубик', 'life-inv': 'приглашения', 'life-house': 'дом', 'life-bills': 'счета', 'life-wallet': 'деньги: у каждого свои счета', 'life-bicker': 'перепалки', 'life-pm': 'картинки: под какую рисовалку писать промт', 'life-dp': 'оператор: плёнка, свет сцены, какие кадры уже были', 'life-walls': 'глухие стены: пока тебя не было', buduar: 'Будуар: основа, фетиши, романтика', shkaf: 'Шкаф: жёсткие правила (хэды)' };
+/**
+ * Заметки модели. 1.11: свайп переписывает последний ответ — на время сборки его как будто нет: ни времени, ни места, ни событий Horae.
+ * Раньше «сейчас» было временем смахнутого варианта, а то, что в нём случилось, уходило модели как уже бывшее («12:18, только что — …;
+ * помни, не противоречь»): новый вариант либо продолжал отвергнутый, либо уползал вперёд — с каждым свайпом дальше.
+ */
 function updateMovePrompt(type, consume = false) {
+    const c = chatArr(), m = type === 'swipe' ? c[c.length - 1] : null;
+    if (!m || m.is_user || m.is_system || !m.horae_meta) return buildNotes(type, consume);
+    const own = m.horae_meta;
+    try { m.horae_meta = emptyMeta(); dirty(); return buildNotes(type, consume); } finally { m.horae_meta = own; dirty(); }
+}
+function buildNotes(type, consume = false) {
     const c = ctx();
     const p = settings().enabled ? pendingMarker() : null;
     const dir = settings().enabled ? chatMeta().director : null;
@@ -1143,11 +1171,13 @@ function updateMovePrompt(type, consume = false) {
         // «Последние дни» — его глазами: что он сам видел (глухие стены)
         let who = [];
         try { who = wallsWho(type); } catch (e) { console.warn('[Life] глухие стены: дни', e); }
-        let mem = '';
-        try { mem = daysPrompt(type, { who }); } catch (e) { console.warn('[Life] дни', e); }
+        let mem = '', live = '';
+        const split = settings().anchor?.on !== false;   // якорь — только прошлым дням, «сейчас» и «сегодня» — всегда свежие, в заметке
+        try { mem = daysPrompt(type, split ? { who, part: 'past' } : { who }); if (split) live = daysPrompt(type, { who, part: 'now' }); } catch (e) { console.warn('[Life] дни', e); }
         // 0.90: якорь под кэш — дни отдельным ключом на постоянной глубине; иначе, как раньше, первыми в заметке
         const anchored = type !== 'quiet' && anchorMem(mem, who.join('|'));
         if (type === 'quiet') anchorMem('');
+        if (live) add('сейчас', live, true);
         if (!anchored) add('дни', mem, true);
         else named.unshift({ label: 'дни (якорь)', text: chatMeta().anchor?.text || mem });
         try { add('свежесть', freshPrompt(type)); } catch (e) { console.warn('[Life] свежесть', e); }
@@ -1157,7 +1187,7 @@ function updateMovePrompt(type, consume = false) {
         try { add('оформление', fmtPrompt(type)); } catch (e) { console.warn('[Life] оформление', e); }
     }
     if (!(settings().enabled && hasChat())) anchorMem('');
-    const text = parts.join('\n');
+    const text = oldTimes(neatNote(parts.join('\n')));
     try { c.setExtensionPrompt(PROMPT_KEY, text, c.extension_prompt_types?.IN_CHAT ?? 1, 0, false, c.extension_prompt_roles?.SYSTEM ?? 0); } catch (e) { console.warn('[Life] заметка', e); }
     // режимы — отдельным ключом, который сортируется последним: самый конец промпта
     // накал — до режимов: «на один ответ» и твист ещё взведены, их видно
@@ -1199,6 +1229,7 @@ function updateMovePrompt(type, consume = false) {
     try { applyEra(); } catch (e) { console.warn('[Life] эпоха', e); }
     try { applyFeel(); } catch (e) { console.warn('[Life] экран', e); }
     try { applyFmt(); } catch (e) { console.warn('[Life] оформление', e); }
+    modes = oldTimes(neatNote(modes));
     try { c.setExtensionPrompt(MODES_KEY, modes, c.extension_prompt_types?.IN_CHAT ?? 1, 0, false, c.extension_prompt_roles?.SYSTEM ?? 0); } catch (e) { console.warn('[Life] режимы', e); }
     if (consume) { try { ledCapture(type, modes, named); } catch (e) { console.warn('[Life] что вело ответ', e); } }
     if (modes) named.push({ label: 'режимы и на один ответ', text: modes });
@@ -1250,7 +1281,7 @@ const chronQueue = [];
 let chronRunning = false;
 
 // память Летописца — memory.js
-const { msgKey, chronStore, chronOf, rekeyChron, trimChron, forget: chronForget } = makeChronMemory({ chatArr: () => chatArr(), chatMeta: () => chatMeta(), saveMeta: () => saveMeta(), hash: (t) => hash(t) });
+const { msgKey, textHash, chronStore, chronOf, chronFresh, chronAdopt, rekeyChron, trimChron, forget: chronForget } = makeChronMemory({ chatArr: () => chatArr(), chatMeta: () => chatMeta(), saveMeta: () => saveMeta(), hash: (t) => hash(t), bare: (t) => bareText(t) });
 
 function profiles() { return ctx().extensionSettings?.connectionManager?.profiles || []; }
 function chronProfile() { const s = settings(); return s.chron.profile || ctx().extensionSettings?.wardrobe?.watcherProfile || ''; }
@@ -1486,7 +1517,7 @@ function reapplyManual(i) {
 /** Если Horae перечитал сообщение и стёр наши правки — накатить их снова (без нового запроса). */
 function ensureFix(i) {
     const m = chatArr()[i];
-    const e = chronOf(i);
+    const e = chronFresh(i);
     if (!m || !e || e.undone) return false;
     const k = msgKey(m);
     if (m.horae_meta?._lifeFix === k) return false;
@@ -1544,7 +1575,7 @@ function chronMissed(max = 2) {
     const out = [];
     for (let i = chat.length - 1; i >= 0 && i > chat.length - 12 && out.length < max; i--) {
         if (!shouldChron(i)) continue;
-        if (chronOf(i)) return out.reverse();
+        if (chronFresh(i)) return out.reverse();
         if (!chronBusy.has(i) && !chronTimers.has(i) && !chronQueue.some(([x]) => x === i)) out.push(i);
     }
     const near = Object.keys(chronStore() || {}).some(k => Number(k.split(':')[0]) > chat.length - 40);
@@ -1610,6 +1641,42 @@ function tuneNote(ext) {
     return miss.length ? `\n\nВНИМАНИЕ: ты часто пропускаешь ключи ${miss.map(k => `"${k}"`).join(', ')}. Возвращай их ВСЕГДА — пустыми ([] или null), если в посте нечего.` : '';
 }
 
+// 1.11: старый пост (после него уже четыре ответа) читается как прошлое: по его времени, месту и людям, а не по нынешним, и пишется только
+// то, что лежит при постах, — отношения, тайны, кто что знает, даты, медицина, дела дома. Раньше «↻ перечитать» у позавчерашнего
+// поста клало его раны и настроение в «сейчас».
+const PAST_MODS = new Set(['life-under', 'life-know', 'life-cal', 'life-trust2', 'life-scars', 'timeline', 'klinika', 'angar', 'dom']);
+function isPastPost(i) {
+    const chat = chatArr();
+    let n = 0;
+    for (let k = chat.length - 1; k > i && n < 4; k--) if (chat[k] && !chat[k].is_user && !chat[k].is_system) n++;
+    return n >= 4;
+}
+/** Мир на момент поста i: время, место, кто был, кто во что одет. Вещи — нынешние. */
+function worldAt(i) {
+    const at = emptyMeta();
+    for (const m of chatArr().slice(0, i + 1)) {
+        const h = m?.horae_meta;
+        if (!h || h._skipHorae) continue;
+        for (const k of ['story_date', 'story_time']) if (h.timestamp?.[k]) at.timestamp[k] = h.timestamp[k];
+        for (const k of ['location', 'atmosphere']) if (h.scene?.[k]) at.scene[k] = h.scene[k];
+        if (h.scene?.characters_present?.length) at.scene.characters_present = [...h.scene.characters_present];
+        if (h.costumes) Object.assign(at.costumes, h.costumes);
+    }
+    return { ...worldState(), timestamp: at.timestamp, scene: at.scene, costumes: at.costumes };
+}
+/** Ответы, которые Летописец не прочёл (вкладку закрыли раньше его паузы — до 1.10 так терялся почти каждый третий). */
+function chronHoles(back = 60) {
+    const chat = chatArr(), out = [], store = chronStore(), last = lastAiIndex();
+    const first = Math.min(...Object.keys(store).map(k => parseInt(k, 10)).filter(Number.isFinite));   // до него Летописца ещё не было
+    if (!Number.isFinite(first)) return out;
+    for (let i = last, n = 0; i >= first && n < back; i--) {
+        if (!shouldChron(i)) continue;
+        n++;
+        if (!chronOf(i) && !chronBusy.has(i) && !chronTimers.has(i) && !chronQueue.some(([x]) => x === i)) out.push(i);
+    }
+    return out.reverse();
+}
+
 async function runChron(i, { force = false } = {}) {
     const s = settings();
     const chat = chatArr();
@@ -1625,10 +1692,11 @@ async function runChron(i, { force = false } = {}) {
     try {
         await waitHorae(i);
         if (chatArr()[i] !== m) return; // чат сменился
-        const st = worldState();
+        const past = isPastPost(i);
+        const st = past ? worldAt(i) : worldState();
         const list = chapters();
         const ch = chapterOf(i, list);
-        const askTitle = s.chron.titles && ch && !ch.userTitled && !ch.autoTitle && ch.count >= 2;
+        const askTitle = !past && s.chron.titles && ch && !ch.userTitled && !ch.autoTitle && ch.count >= 2;
         let prev = '';
         for (let j = i - 1; j >= 0 && !prev; j--) if (chat[j] && !chat[j].is_system) prev = endPart(plainText(chat[j].mes), 900);
         const cast = castNames(st).map(n => {
@@ -1637,15 +1705,16 @@ async function runChron(i, { force = false } = {}) {
             return [hn, ...(al || []).filter(a => norm(a) !== norm(hn))].slice(0, 4).join(' / ');
         });
         let so = null;
-        try { so = simChronOpts(); } catch (e) { console.warn('[Life] Жизнь: опции', e); }
-        const ext = bridgeEach(x => x.chron?.(i), 'Летописец');
+        try { if (!past) so = simChronOpts(); } catch (e) { console.warn('[Life] Жизнь: опции', e); }
+        const mine = (x) => !past || PAST_MODS.has(x.id);
+        const ext = bridgeEach(x => (mine(x) ? x.chron?.(i) : null), 'Летописец');
         const input = chronInput({
             cast, location: st.scene?.location, when: fmtWhen(st.timestamp?.story_date, st.timestamp?.story_time),
             regions: regionsNow().map(r => r.name), items: st.items, post: wholePost(plainText(m.mes), 40000) + pregNote(m.mes), speaker: duoSpeaker(m) || m.name, prev,
             chapterTitle: ch?.title, sim: so?.input, extra: ext.map(x => x.input).filter(Boolean),
         });
-        const askDetail = !!s.detail.on;
-        const askShot = !!s.shot.suggest;
+        const askDetail = !past && !!s.detail.on;
+        const askShot = !past && !!s.shot.suggest;
         // ответ оборвался или пришёл битым — один переспрос с запасом токенов (ask.js), а не потерянный пост
         const j = await askJsonAs('Летописец', [{ role: 'system', content: chronSystem(askTitle, askDetail, { ...(so?.flags || {}), moodRule: MOOD_RULE, ext, shot: askShot }) + tuneNote(ext) }, { role: 'user', content: input }], (Number(s.chron.tokens) || 4000) + (askDetail ? 300 : 0) + (askShot ? 150 : 0) + (so?.tokens || 0) + ext.reduce((a, x) => a + (Number(x.tokens) || 0), 0) + 40);
         try { tuneLearn(ext, j); } catch (e) { console.warn('[Life] подстройка Летописца', e); }
@@ -1660,6 +1729,7 @@ async function runChron(i, { force = false } = {}) {
         // 1.4: всё ниже — записанное этим вариантом; у поста стоит записанное другим (или этим же — перечитываю) — убрать
         vx = vfxBegin(i);
         m.horae_meta = m.horae_meta || emptyMeta();
+        if (past) res.items = [];   // где вещи сейчас, знают посты после него
         const { undo, kinds } = applyItemOps(m.horae_meta, worldState().items, res.items);
         dirty();
         reapplyManual(i);
@@ -1673,7 +1743,7 @@ async function runChron(i, { force = false } = {}) {
             cm.ver = (cm.ver || 0) + 1;
         }
         const old = store[key];
-        store[key] = { chips: res.chips, ops: res.items, rel: s.chron.relations ? res.relations : [], sec: s.chron.secrets ? res.secrets : [], place: res.place, title: res.title, scene: normalizeScene(j), undo, at: Date.now() };
+        store[key] = { chips: res.chips, ops: res.items, rel: s.chron.relations ? res.relations : [], sec: s.chron.secrets ? res.secrets : [], place: res.place, title: res.title, scene: normalizeScene(j), undo, at: Date.now(), th: textHash(m) };
         if (old?.detImg && old.det) { store[key].det = old.det; store[key].detImg = old.detImg; }
         else if (askDetail && res.detail) store[key].det = res.detail;
         if (old?.shotUsed || old?.shotX) { store[key].shot = old.shot; store[key].shotUsed = old.shotUsed; store[key].shotX = old.shotX; }
@@ -1683,8 +1753,8 @@ async function runChron(i, { force = false } = {}) {
         if (typeof ctx().saveMetadataDebounced === 'function') saveMeta(); else await ctx().saveChat();
         invalidate();
         if (store[key].det && !store[key].detImg && s.detail.auto) queueDetail(key);
-        try { simAfterPost(i, res, m); updateMovePrompt(); } catch (e) { console.warn('[Life] Жизнь после поста', e); }
-        bridgeEach(x => x.afterPost?.(i, j, m), 'после поста');
+        try { if (!past) simAfterPost(i, res, m); updateMovePrompt(); } catch (e) { console.warn('[Life] Жизнь после поста', e); }
+        bridgeEach(x => (mine(x) ? x.afterPost?.(i, j, m) : null), 'после поста');
         try { claimEra(); } catch { /* */ }
         vfxEnd(vx);
         updateMovePrompt();
@@ -2132,8 +2202,11 @@ function relPrompt() {
     const out = [];
     if (here.length >= 2) {
         const pairs = Object.values(relationsState()).filter(p => here.some(n => sameName(n, p.a)) && here.some(n => sameName(n, p.b)));
+        // 1.11: ревность вдвоём — черта, а не настроение: в душе с женой «жгучая ревность» читалась приказом ревновать
+        const duo = new Set(here.map(norm)).size === 2;
+        const calm = (t) => (duo && (t === REL_HINT.jealousy[3] || t === REL_HINT.jealousy[4]) ? 'ревнив, но сейчас они вдвоём — повода нет' : t);
         const lines = pairs.slice(0, 4).map(p => {
-            const x = relBits(p.ab, p), y = relBits(p.ba, p);
+            const x = relBits(p.ab, p).map(calm), y = relBits(p.ba, p).map(calm);
             const last = p.moments.slice(-2).map(m => `«${m.text}»`).join(', ');
             const A = shortName(p.a), B = shortName(p.b);
             let body;
@@ -3428,6 +3501,7 @@ function renderCfg() {
         <div class="lf-field"><label>Когда читать ответ <small>(с паузой — рероллы не оплачиваются: свайпнула до конца паузы — тот вариант не читается; отправила свой пост — читает сразу)</small></label>
             <select data-set="chron.delaySec">${[[0, 'сразу'], [10, 'через 10 секунд'], [20, 'через 20 секунд'], [40, 'через 40 секунд'], [90, 'через полторы минуты']].map(([v, l]) => `<option value="${v}" ${Number(s.chron.delaySec ?? 20) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
         <div class="lf-field"><label>Перед твоим ответом ждать Летописца, сек <small>(чтобы модель видела свежие раны, руку, кто где; 0 — не ждать)</small></label><input type="number" min="0" max="90" step="5" data-set="chron.waitSec" value="${esc(s.chron.waitSec ?? 25)}"></div>
+        ${(() => { const h = hasChat() ? chronHoles() : []; return h.length ? `<div class="lf-field"><label>Непрочитанные ответы <small>(Летописец их не видел: вкладку закрыли раньше. Прочтёт как прошлое — отношения, тайны, кто что знает, договорённости; раны и настроение «сейчас» не тронет. По одному запросу на ответ)</small></label><button class="lf-btn ghost full" data-act="chron-holes">${icon('book')} Дочитать ${h.length}: #${h.slice(0, 6).join(', #')}${h.length > 6 ? '…' : ''}</button></div>` : ''; })()}
         ${sw('titles', 'Придумывать названия главам', s.chron, 'chron.titles')}
         ${sw('relations', 'Вести шкалы и моменты отношений', s.chron, 'chron.relations')}
         ${sw('secrets', 'Замечать тайны', s.chron, 'chron.secrets')}
@@ -4546,6 +4620,14 @@ async function onClick(ev) {
             break;
         }
         case 'chron-rerun': { const i = Number(el.dataset.mes); closeSheet(); queueChron(i, { force: true }); toast('info', 'Летописец перечитывает…'); break; }
+        case 'chron-holes': {
+            const list = chronHoles();
+            if (!list.length) { toast('info', 'Непрочитанных нет', '✦ Летописец', { timeOut: 1800 }); render(); break; }
+            for (const i of list) queueChron(i, { force: true });
+            toast('info', `Дочитываю ${list.length} ${plural(list.length, 'ответ', 'ответа', 'ответов')}: #${list.join(', #')}. Можно закрыть окно — идёт само, вкладку не закрывай.`, '✦ Летописец', { timeOut: 7000 });
+            render();
+            break;
+        }
         case 'chron-last': {
             const chat = chatArr();
             let i = chat.length - 1;
@@ -4890,7 +4972,7 @@ const controlApi = {
     // 0.70: группа в пульте — тап: ответит, удержать: молчит
     groupHtml: () => (hasChat() && settings().enabled ? pickCCHtml() : ''),
     groupCC: (act, el) => pickCC(act, el),
-    rekeyMessage: (i, oldMes) => { try { tasteSnap(i); } catch { /* */ } return rekeyChron(i, oldMes); },
+    rekeyMessage,
 };
 
 const moodApi = { chatMeta, saveMeta, chatArr, chronOf, chapters, updatePrompt: () => updateMovePrompt() };
@@ -4899,7 +4981,7 @@ const simApi = {
     settings, saveSettings, chatMeta, saveMeta, ctx, esc, norm, cut, cap, plural, uid, toast, ava, avatarUrl, canonName, sameName, shortName, plainText,
     castNames, groupMembers, chatCards, cardOf, isOwn, worldState, parseDate, weekday, placeKey, locTop, locLeaf, locParts, placeName, getPlace, placeCover, knownLocations,
     fitAttr, placeIcon, sec, seg, openSheet, closeSheet, withBusy, render, askModel, askJson, extractJson, normalizeResult, drawPicture, refData, style, lightbox,
-    lastAiIndex, chatArr, chronStore, chronOf, relationsState, relOf, triangles, secretsState, horaeEvents, ui, chapters, updatePrompt: () => updateMovePrompt(), isPost,
+    lastAiIndex, chatArr, chronStore, chronOf, chronFresh, chronAdopt, relationsState, relOf, triangles, secretsState, horaeEvents, ui, chapters, updatePrompt: () => updateMovePrompt(), isPost,
     askStream: (m, t, f, l) => askStream(m, t, f, l),
     // 0.59: умная модель и свод всей истории — для больших заполнений
     askDeep, askDeepJson, relSet, relPin: (a, b, v) => relPinSet(a, b, v), relUnpin: (a, b, f) => relUnpinSet(a, b, f), withStory: (m, o) => withStory(m, o),
@@ -4907,7 +4989,7 @@ const simApi = {
     askFill: (messages, tokens, label = '', opts = {}) => askDeep(withStory(messages, opts), Math.max(Number(tokens) || 0, 3500), label),
     askFillJson: (messages, tokens, o = {}, opts = {}) => askDeepJson(withStory(messages, opts), Math.max(Number(tokens) || 0, 3500), o),
     story: { ready: () => codexReady(), behind: () => codexBehind(), text: (o) => codexText(o), felt: (who, w) => codexFelt(who, w), person: (who) => codexPerson(who), pair: (a, b) => codexPair(a, b) },
-    hasChat, rekeyMessage: (i, oldMes) => { try { tasteSnap(i); } catch { /* */ } return rekeyChron(i, oldMes); }, scrollTop: () => { const b = document.querySelector('#lf-app .lf-body'); if (b) b.scrollTop = 0; },
+    hasChat, rekeyMessage, scrollTop: () => { const b = document.querySelector('#lf-app .lf-body'); if (b) b.scrollTop = 0; },
     mindHtml: (who) => mindHtml(who),
     skipFlare: (who, w) => stonesOwns(who, w),
     emptyMeta,
@@ -4965,6 +5047,8 @@ globalThis.LifeBridge = {
             preg: (who) => { try { const p = pregOf(who); return p ? { ow: p.ow } : null; } catch { return null; } },
             arm: (who) => { try { return armInfo(who) ? armAt(who) : null; } catch { return null; } },
             mood: () => moodNow(),
+            // 1.11: сцена двоих за закрытой дверью — соседи (праздники, Ангар) убавляют свои заметки
+            closed: () => { try { return closedNow(); } catch { return null; } },
             // 1.5 — для Будуара: свидание ли сейчас и что в «Сердцах в сцене» (романтика)
             hearts: () => { try { return heartsNow(); } catch { return null; } },
             state: (who) => innerStateOf(who),                                     // состояние из «Внутри»
@@ -4998,7 +5082,7 @@ globalThis.LifeBridge = {
         hash, plainText,
         // 0.68.5 — какая сцена у поста i (для Реплик): режимы пульта, тон, секс и близость с оттенком, пожелание к ответу
         scene: (i = -1) => sceneBrief(i),
-        rekeyMessage: (i, oldMes) => { try { tasteSnap(i); } catch { /* */ } return rekeyChron(i, oldMes); },
+        rekeyMessage,
         // 0.86 — для Дома: кто где стоит (Мизансцена) и карта: открыть комнату или дом, место Horae — про дом?
         stagePos: (name) => { try { return stagePos(name); } catch { return null; } },
         map: { open: (room) => domMapOpen(room), inHome: (loc) => domInHome(loc) } },
@@ -5040,6 +5124,7 @@ jQuery(async () => {
     initTwists({ ...simApi, plainText, peopleList, onArm: () => disarmOnce() });
     initHurt(simApi);
     const extApi = { ...simApi, icon, chronOf, plainText, hash, genIdle, imgs, imagesBetween, openHub, paintSoon: () => decorateSoon(80) };
+    extApi.hereNow = () => hereNow(extApi);   // 1.11: кто в сцене, и когда Horae молчит (новый чат): говорившие и названные, а не вся группа
     // плашка выделения в посте (voice.js): кнопка пристройки — «🔒 в секрет»
     extApi.pillExtra = (sel) => [annexPill(sel), ...pills.map(p => { try { return p.extra?.(sel) || ''; } catch { return ''; } })].join('');
     extApi.pillAct = (id, sel) => { annexPillAct(id, sel); for (const p of pills) { try { p.act?.(id, sel); } catch (e) { console.warn('[Life] плашка выделения', e); } } };
@@ -5071,7 +5156,7 @@ jQuery(async () => {
     // 1.10: «🫀 Нутро» — толще изнутри (последний заказ и мерка под ответом) и «🧵 подгонка запроса» для Claude
     try {
         initFit(extApi);
-        initNutro({ ...extApi, genActive: () => genActive, openPult: () => openPult(), sceneBrief: () => sceneBrief(-1), fightNow: () => fightNow(), duoWith: (S) => duoLiveFor(S), thick: (i, t) => noteRewrite(i, t, { src: 'nut' }),
+        initNutro({ ...extApi, aliasesOf: (n) => aliasTable()[canonName(n)] || [], genActive: () => genActive, openPult: () => openPult(), sceneBrief: () => sceneBrief(-1), fightNow: () => fightNow(), duoWith: (S) => duoLiveFor(S), thick: (i, t) => noteRewrite(i, t, { src: 'nut' }),
             fitLine: () => fitLine(), fitHtml: () => fitHtml(), fitClick: (a, el) => fitClick(a, el) });
         painters.push((el, id) => paintNutro(el, id));
         chatClicks.push((act, el) => nutroClick(act, el));
@@ -5144,6 +5229,7 @@ jQuery(async () => {
     hubMods.push({ pre: 'vo-', click: voiceClick, label: 'Голос' }, { pre: 'sl-', click: slipClick, label: 'Ляп-фикс' });
     hubInputs.push(slipInput);
     initCal({ ...extApi, horaeAgenda, bridgeEvents });
+    initRelday(extApi);
     // 1.4: память вариантов — записанное из ответа у своего свайпа
     initVfx({
         chatArr, chatMeta, saveMeta, root: () => ctx().chatMetadata,

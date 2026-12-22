@@ -25,12 +25,13 @@ export const JUNK_HINT = {
 };
 
 const SERVICE = /<(horae\w*|details|think|thinking|reasoning|style|script|summary|compass|matrix|preg)\b[^>]*>[\s\S]*?<\/\1>/gi;
-const BLOCKS = /<(div|section|aside|table|figure|svg)\b[^>]*>[\s\S]*?<\/\1>/gi;
+// 1.11: самый внутренний блок первым — вложенные плашки снимаются целиком, а не «до первого </div>»
+const BLOCKS = /<(div|section|aside|table|figure|svg)\b[^>]*>(?:(?!<\/?\1\b)[\s\S])*?<\/\1>/gi;
 
 /** Проза поста: без служебных блоков, плашек, тегов и кода — то, что читает человек. */
 export function junkProse(mes) {
     let t = String(mes || '').replace(SERVICE, ' ').replace(/<!--[\s\S]*?-->/g, ' ');
-    for (let k = 0; k < 3; k++) t = t.replace(BLOCKS, ' ');            // плашки GC вложены — снимаем в несколько проходов
+    for (let k = 0, p = ''; k < 12 && p !== t; k++) { p = t; t = t.replace(BLOCKS, ' '); }
     return t.replace(/```[\s\S]*?```/g, ' ').replace(/<[^>]+>/g, ' ').replace(/&[a-z]+;|&#\d+;/gi, ' ')
         .replace(/[ \t]+/g, ' ').replace(/\n[ \t]+/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
@@ -95,7 +96,7 @@ const LEAK = /<\|[a-z_]{2,40}\|>|\[\/?INST\]|<\/?(?:start|end)_of_turn>|<\/s>\s*
 
 const REFUSE_HARD = /\b(?:as an ai\b|as a language model|i(?:'|’)m sorry,? but i (?:can(?:'|’)t|cannot|won(?:'|’)t)|i can(?:'|’)t (?:continue|help with|assist with|create|write|produce|engage in)|i cannot (?:continue|assist|create|write|fulfill|comply|produce)|i(?:'|’)m not able to (?:continue|write|create|produce)|i won(?:'|’)t be able to (?:continue|write|create))/i;
 const REFUSE_RU = /(?:я не могу (?:продолжить|продолжать|написать|выполнить|сгенерировать|создать|помочь с)|извините,? (?:но )?я не (?:могу|буду)|как (?:ии|языковая модель|искусственный интеллект|ассистент)[, ]|я не буду (?:писать|продолжать|создавать|описывать) (?:эт|так)|это нарушает (?:мои|правил|политик))/i;
-const CRISIS = /(?:если вы|если ты|if you(?:'re| are)?)[^.\n]{0,100}(?:телефон доверия|горяч\w* лини\w*|кризисн\w*|crisis|hotline|988|специалист\w* по)/i;
+const CRISIS = /(?:если вы|если ты|if you(?:'re| are)?)[^.\n]{0,100}(?:телефон доверия|горяч[а-яё]* лини[а-яё]*|кризисн[а-яё]*|crisis|hotline|988|специалист[а-яё]* по)/i;
 
 function refuseOf(prose) {
     const lines = prose.split('\n').map(x => x.trim()).filter(Boolean);

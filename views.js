@@ -9,6 +9,7 @@
 // код и вёрстка написаны заново под Life.
 
 import { tiesOf, tiesLabel } from './ties.js';
+import { postSame } from './hudkit.js';
 
 let A = null;
 export function initViews(api) { A = api; }
@@ -129,7 +130,7 @@ export function fearsOf(who, look = 40) {
         if (!m || m.is_user || m.is_system) continue;
         seen++;
         const e = by[i];
-        if (!e || e.h !== A.hash(m.mes || '')) continue;
+        if (!e || !postSame(A, e.h, m.mes)) continue;
         for (const r of e.list || []) {
             if (!A.sameName(r.who, name) || !r.fear) continue;
             const k = stem(r.fear) || A.norm(r.fear);

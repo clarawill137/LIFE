@@ -106,9 +106,25 @@ export function replaceNth(str, find, rep, n = 0) {
 
 const SRC_RE = /(<(?:img|video)\b[^>]*?\bsrc\s*=\s*)(["'])[^"']*\2/gi;
 const POSTER_RE = /(<video\b[^>]*?\bposter\s*=\s*)(["'])[^"']*\2/gi;
-const srcless = (s) => String(s || '').replace(SRC_RE, '$1$2$2').replace(POSTER_RE, '$1$2$2');
-/** Тексты отличаются только путями картинок (SLAY дорисовал или перерисовал) — пост тот же. */
-export function sameButSrc(a, b) { return a !== b && srcless(a) === srcless(b); }
+// 1.11: SLAY 5.1.1, когда дорисует, меняет в теге не только путь: дописывает loading="lazy" decoding="async", снимает
+// пометку ошибки, превращает картинку в ролик — и «отличается только путь» стало неправдой. Ответ Летописца, пришедший
+// позже картинки, выбрасывался как чужой, а уже записанное теряло свой пост: половина ответов её чата с 5 декабря осталась
+// без отношений, мизансцены и «Под словами». Картинка — не история: тег целиком заменяется меткой, сравнивается остальное.
+const MEDIA_RE = /<(?:img|video)\b(?:[^>"']|"[^"]*"|'[^']*')*>(?:\s*<\/video>)?/gi;
+const bareMemo = new Map();
+/** Текст поста без картинок и роликов (на их месте — метка). */
+export function bareText(s) {
+    const src = String(s || '');
+    if (!/<(?:img|video)\b/i.test(src)) return src;
+    const hit = bareMemo.get(src);
+    if (hit !== undefined) return hit;
+    const r = src.replace(MEDIA_RE, (t) => (t.length > 12000 ? t : '<media>')).replace(SRC_RE, '$1$2$2').replace(POSTER_RE, '$1$2$2');
+    if (bareMemo.size > 300) bareMemo.clear();
+    bareMemo.set(src, r);
+    return r;
+}
+/** Тексты отличаются только картинками (SLAY дорисовал, перерисовал, поправили промт) — пост тот же. */
+export function sameButSrc(a, b) { return a !== b && bareText(a) === bareText(b); }
 
 /** По чему узнаём картинку на экране: своя метка, иначе начало промта. */
 export function sigOf(data, raw = '') {

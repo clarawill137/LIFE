@@ -204,7 +204,7 @@ export function trust2Prompt(type) {
     const mode = modeNow();
     if (mode !== 'normal') out.push(`Отношения в этой истории — «${MODES[mode][0]}»: ${MODES[mode][1]}. Держи это в поведении, не объявляя.`);
     const held = pendingStages().filter(p => inHere(p.from) && inHere(p.to)).slice(0, 3);
-    if (held.length) out.push(`Доверие держится на ступени: ${held.map(p => `${A.shortName(p.from)} к ${A.shortName(p.to)} — «${p.stage}»`).join('; ')}. Выше пока не поднимай: хочется большего — пусть это читается, но шаг ещё не сделан.`);
+    if (held.length) out.push(`Доверие держится на ступени: ${held.map(p => `${A.shortName(p.from)} к ${A.shortName(p.to)} — «${p.stage}»`).join('; ')}. Выше пока не поднимай: хочется большего — пусть это читается, но шаг ещё не сделан. Это про доверие, а не про любовь и близость: они какие есть.`);
     if (cfg().streaks !== false && A.chatArr().length % 3 === 0) {
         const bits = [];
         for (const p of Object.values(A.relationsState()).slice(0, 30)) {

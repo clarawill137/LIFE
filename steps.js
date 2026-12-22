@@ -3,6 +3,7 @@
 // и следующая ступень — только по ходу истории. Летописец замечает новые ступени после постов;
 // «Найти прожитое во всём чате» — внимательный проход по всей истории (события Horae и моменты отношений).
 
+import { hereNow } from './hudkit.js';
 let A = null;
 export function initSteps(api) { A = api; }
 
@@ -93,7 +94,7 @@ export function stepsAfterPost(i, j) {
 
 export function stepsPrompt(type) {
     if (!A?.hasChat?.() || !stepsOn() || type === 'quiet' || type === 'impersonate') return '';
-    const here = (A.worldState().scene?.characters_present || []).map(A.canonName);
+    const here = hereNow(A);
     const user = A.canonName(A.ctx().name1);
     const list = M().list.filter(L => L.steps.length && L.who.every(n => !here.length || here.some(h => A.sameName(h, n)) || A.sameName(n, user)) && (!here.length || L.who.some(n => here.some(h => A.sameName(h, n)))));
     if (!list.length) return '';

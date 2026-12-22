@@ -14,6 +14,9 @@ import { loreAbout } from './inner.js';
 import { cardText, loreFor } from './lore.js';
 import { eraId, inEra } from './scope.js';
 import { hurtSection } from './hurt.js';
+import { redateAt } from './relday.js';
+import { sexed } from './hudkit.js';
+import { genderOf } from './qcolor.js';
 import { initInner, innerChronOpts, innerAfterPost, innerPrompt, innerBrief, renderInner, renderCharacter, innerClick, innerSceneChips } from './inner.js';
 
 let A = null;
@@ -328,6 +331,34 @@ function addTrace(loc, tr, i) {
     arr.push(t);
     if (arr.length > 120) arr.splice(0, arr.length - 120);   // 0.80.1: было 24 — следы места терялись
     return t;
+}
+
+// 1.11: следы живут по-разному. Вчерашняя лужа высохла, «горячая чиабатта» остыла, к утру прибрали — а модели всё это
+// уходило как «сейчас есть». В чате и на экране следы остаются, пока их не уберут; меняется только то, что идёт модели.
+const WET_RE = /(?<![а-яё])(?:вод[аыу]|капл|луж|мокр|пар(?![а-яё])|запотев|горяч|тёпл|тепл|дым|запах|пен[аыу](?![а-яё])|тает|талы|след[ыа]? (?:дыхан|губ|пальц))/i;
+/** Время истории у поста i (мс) или null: дата и час Horae на нём или чуть раньше. */
+function tsAt(i) {
+    const chat = A.chatArr();
+    for (let j = Math.min(i, chat.length - 1), n = 0; j >= 0 && n < 12; j--, n++) {
+        const s = chat[j]?.horae_meta?.timestamp;
+        if (!s?.story_date) continue;
+        const d = A.parseDate(s.story_date);
+        if (!d || isNaN(d)) continue;
+        const m = String(s.story_time || '').match(/(\d{1,2})[:.](\d{2})/);
+        d.setHours(m ? +m[1] : 12, m ? +m[2] : 0, 0, 0);
+        return d.getTime();
+    }
+    return null;
+}
+/** Есть ли этот след ещё: мокрое и горячее — часа четыре, беспорядок — до следующего дня, записки и оставленные вещи — дня три. */
+export function traceAlive(t, now = rpNow().t, last = A.chatArr().length - 1) {
+    const posts = last - (Number(t.mes) || 0);
+    const at = Number.isInteger(t.mes) ? tsAt(t.mes) : null;
+    const h = at != null && now != null && now >= at ? (now - at) / 36e5 : null;
+    if (WET_RE.test(t.t || '')) return h != null ? h <= 4 : posts <= 14;
+    if (t.k === 'food') return h != null ? h <= 14 : posts <= 50;
+    if (['note', 'gift', 'item', 'thing'].includes(t.k)) return h != null ? h <= 72 : posts <= 120;
+    return h != null ? h <= 9 : posts <= 40;
 }
 
 function tracesUnder(loc) {
@@ -713,14 +744,18 @@ export function simPrompt(type) {
         // код-мозг: шаг стоит воли. Не хватает сил или держит страх — хочет, но мнётся и подменяет безопасным
         let g = null;
         try { g = globalThis.LifeBrain?.afford?.(a.who, a.kind) || null; } catch { /* */ }
-        if (g && g.ok === false) out.push(`[Инициатива: ${a.who} хочет сам, без подсказки игрока: ${a.text} — но ${g.why}. Пусть это будет видно: начинает и обрывает, мнётся, откладывает или подменяет шаг безопасным${g.safe ? ` (${g.safe})` : ''}; если ${u} заметит и поможет — решится. Не объявляй это заранее.]`);
+        if (g && g.ok === false) out.push(`[Инициатива: ${a.who} хочет этого без подсказки игрока: ${a.text} — но ${g.why}. Пусть это будет видно: начинает и обрывает, мнётся, откладывает или подменяет шаг безопасным${g.safe ? ` (${g.safe})` : ''}; если ${u} заметит и поможет — решится. Не объявляй это заранее.]`);
         else out.push(`[Инициатива: если в этом ответе действует ${a.who} — по собственной инициативе, без подсказки игрока: ${a.text}. Естественно, из характера персонажа и того, что сейчас происходит; не ломай сцену и не объявляй это заранее.${g?.bold ? ' Сил и смелости на это сейчас хватает с запасом.' : ''}]`);
     }
-    const offs = m.offscreen.filter(e => !e.seen && A.lastAiIndex() - e.mes < 40).slice(-2);
-    for (const e of offs) out.push(`[За кадром, пока ${u} не было рядом, ${e.who}: ${e.t}${e.where ? ` (${A.placeName(e.where)})` : ''}. Это уже случилось. Если ${u} сейчас там или придёт туда — это можно обнаружить.]`);
+    // 1.11: от каждого — последнее (утром в Вене, днём в Берлине — выходило, что он в двух местах); «завтра» — от дня, когда это задумали
+    const offs = [...new Map(m.offscreen.filter(e => !e.seen && A.lastAiIndex() - e.mes < 40).map(e => [e.who, e])).values()].sort((a, b) => a.mes - b.mes).slice(-2);
+    if (offs.length) out.push(`[За кадром, пока ${u} не было рядом, — это уже случилось; если ${u} сейчас там или придёт туда, это можно обнаружить: ${offs.map(e => {
+        const t = redateAt(e.t, ideaById(e.idea)?.mes ?? e.mes).replace(/[.\s]+$/, '');
+        return `${e.who}${/^(?:[а-яё]+о\s+)?[а-яё]+(?:ть|ти|чь)(?:ся)?(?![а-яё])/i.test(t) ? ` ${sexed('{успел|успела}', genderOf(e.who) === 'f')}` : ':'} ${t}${e.where ? ` (${A.placeName(e.where)})` : ''}`;
+    }).join('; ')}.]`);
     if (c.traces && loc) {
         const hidden = new Set(m.offscreen.filter(e => !e.seen).map(e => A.norm(e.t)));
-        const tl = tracesUnder(loc).map(([k, arr]) => [k, arr.filter(t => !(t.off && hidden.has(A.norm(t.t))))]).filter(([, arr]) => arr.length)
+        const tl = tracesUnder(loc).map(([k, arr]) => [k, arr.filter(t => !(t.off && hidden.has(A.norm(t.t))) && traceAlive(t))]).filter(([, arr]) => arr.length)
             .map(([k, arr]) => `${A.locLeaf(arr[0]?.loc || k)} — ${arr.slice(-4).map(t => t.t).join('; ')}`).join('. ');
         if (tl) out.push(`[Что сейчас есть в «${A.placeName(A.locTop(loc))}» после прошлых сцен: ${A.cut(tl, 500)}.]`);
     }
@@ -934,6 +969,8 @@ export function petsRowHtml(cur) {
     <button class="lf-pers add" data-act="sim-pet-new"><span class="lf-ava md"><i>${icon('plus')}</i></span><span class="lf-pers-n">Питомец</span></button>`;
 }
 
+/** Кто он питомцу: «папа» → «папа» в кавычках; уже с кавычками («хозяин, «батя»») — как есть, без вторых. */
+function petRole(r) { const t = String(r || '').trim(); return !t ? '' : /[«»"“”]/.test(t) ? t.replace(/["“”]/g, '') : `«${t}»`; }
 function petFamily(p) {
     const bits = [];
     const owner = p.owner;
@@ -941,12 +978,14 @@ function petFamily(p) {
     const feel = (x) => ((x.love ?? 50) >= 75 ? ', обожает' : (x.love ?? 50) < 30 ? ', сторонится' : '');
     if (owner) {
         const x = ppl.find(y => A.sameName(y.name, owner)) || {};
-        bits.push(`хозяин${x.role ? ` и «${x.role}»` : ''} — ${short(owner)}${feel(x)}`);
+        const r = petRole(x.role);
+        bits.push(`${/^хозя/i.test(r) ? r : `хозяин${r ? ` и ${r}` : ''}`} — ${short(owner)}${feel(x)}`);
     }
     for (const x of ppl) {
         if (owner && A.sameName(x.name, owner)) continue;
         if (!x.role && (x.love ?? 50) < 70) continue;
-        bits.push(`${x.role ? `«${x.role}» — ` : ''}${short(x.name)}${feel(x)}`);
+        const r = petRole(x.role);
+        bits.push(`${r ? `${r} — ` : ''}${short(x.name)}${feel(x)}`);
     }
     return bits.length ? `семья: ${bits.join('; ')}` : '';
 }

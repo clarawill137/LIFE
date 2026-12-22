@@ -9,10 +9,14 @@ import { eraId } from './scope.js';
 import { junkCheck, JUNK, JUNK_HINT, junkProse, median } from './junk.js';
 import { camVerdict, camOn, camAutoOn, camOwnsLength, depthNow, camMarkAuto, camHtml, paintCamBar } from './camera.js';
 import { lenNorm } from './len.js';
+import { genderOf } from './qcolor.js';
+import { retime } from './cal.js';
+import { initAgain, againPrompt } from './again.js';
 
 let A = null;
 export function initTaste(api) {
     A = api;
+    initAgain(api);
     try { holdInit(); } catch (e) { console.warn('[Life] вкус: придержать', e); }
     try {
         // 1.6: два поля OOC — «📌 Всегда» и «✎ Сейчас» (textarea, списком по строке)
@@ -99,6 +103,7 @@ function T() {
     if (!t.junk || typeof t.junk !== 'object') t.junk = {};       // 0.88: брак кодом — id → вкл/выкл поверх по умолчанию
     if (t.junkOn === undefined) t.junkOn = true;
     if (t.hold === undefined) t.hold = true;                       // 0.88: придержать пост, пока редактор правит
+    if (t.again === undefined) t.again = true;                     // 1.11: свайп — другой ответ, а не тот же другими словами
     return t;
 }
 function CM() {
@@ -377,7 +382,7 @@ function goldFor(S) {
 
 const PULSE_RULE = `
 want — чего хочет прямо сейчас каждый персонаж сцены, кроме персонажа игрока: [{"who":"имя","goal":"чего добивается в этой сцене, 3–9 слов","mood":"в каком состоянии, 1–3 слова","move":"что может сделать сам в следующий момент — в характере, 3–10 слов"}]. По посту, не выдумывая событий.
-threads — нити сцены: висящие мелочи, о которых нельзя забыть (недопитый кофе, расстёгнутая рубашка, вопрос без ответа, брошенная фраза, вещь в руке): ["3–8 слов"]. Возьми прежние нити (даны ниже), убери закрытые в этом посте, добавь новые; всего до 5, самые живые.`;
+threads — нити сцены: висящие мелочи, о которых нельзя забыть (недопитый кофе, расстёгнутая рубашка, вопрос без ответа, брошенная фраза, вещь в руке): ["3–8 слов"]. Возьми прежние нити (даны ниже), убери закрытые в этом посте, добавь новые; всего до 5, самые живые. Время и место в нити — последние, что названы в истории: перенесли — поправь, прошло — убери.`;
 
 function pulseAt(t = A.chatArr().length) {
     for (let i = t - 1; i >= 0 && i > t - 8; i--) {
@@ -392,7 +397,7 @@ function pulseAt(t = A.chatArr().length) {
 export function tasteChron(i) {
     if (!tasteOn() || !T().pulse || !A.hasChat()) return null;
     const p = pulseAt(i);
-    return { key: '"want": [], "threads": []', rule: PULSE_RULE, tokens: 260, input: `Нити сцены до этого поста: ${p.threads.length ? p.threads.join('; ') : 'пока нет'}` };
+    return { key: '"want": [], "threads": []', rule: PULSE_RULE, tokens: 260, input: `Нити сцены до этого поста: ${p.threads.length ? p.threads.map(retime).join('; ') : 'пока нет'}` };
 }
 
 export function tasteAfterPost(i, j) {
@@ -619,8 +624,8 @@ export function tastePrompt(type) {
     if (t.pulse) {
         const p = pulseAt();
         const want = p.want.filter(x => !S || A.ctx().groupId == null || A.sameName(x.who, S) || p.want.length <= 2);
-        if (want.length) out.push(`Сейчас в сцене: ${want.map(x => `${A.shortName(x.who)} — хочет: ${x.goal}${x.mood ? ` (${x.mood})` : ''}${x.move ? `; может сам: ${x.move}` : ''}`).join(' · ')}. Это ориентир, а не сценарий: веди персонажа от его желания, с инициативой.`);
-        if (p.threads.length) out.push(`Нити сцены (не теряй; одну-две вплети к месту, не все сразу): ${p.threads.join('; ')}.`);
+        if (want.length) out.push(`Сейчас в сцене: ${want.map(x => `${A.shortName(x.who)} — хочет: ${x.goal}${x.mood ? ` (${x.mood})` : ''}${x.move ? `; может ${genderOf(x.who) === 'f' ? 'сама' : 'сам'}: ${x.move}` : ''}`).join(' · ')}. Это ориентир, а не сценарий: веди персонажа от его желания, с инициативой.`);
+        if (p.threads.length) out.push(`Нити сцены (не теряй; одну-две вплети к месту, не все сразу): ${p.threads.map(retime).join('; ')}.`);
     }
     if (S) {
         const gold = goldFor(S);
@@ -638,6 +643,8 @@ export function tasteOnce(type) {
     const out = [];
     const w = whyOnce(type);
     if (w) out.push(w);
+    // своя причина реролла («не то», «толще», контролёр) главнее: там сказано, что именно менять
+    else if (T().again) { const m = A.chatArr()[A.chatArr().length - 1]; const n = againPrompt(type, genderOf(A.canonName(m?.name || '')) === 'f'); if (n) out.push(n); }
     return out.join('\n');
 }
 
@@ -1119,6 +1126,7 @@ export function tasteHtml() {
         ${A.sec('Перед ответом')}
         ${sw('ts-set', 'pulse', t.pulse, 'Чего хотят и нити сцены', 'Летописец ведёт цель и инициативу каждого и висящие мелочи сцены')}
         ${sw('ts-set', 'bar', t.bar, '✎ OOC над полем ввода', 'два поля списком: 📌 Всегда (стабильное) и ✎ Сейчас (по ходу ролки) — модели в самый конец промпта, вместо [OOC] в посте')}
+        ${sw('ts-set', 'again', t.again, '↻ Свайп — по-другому', 'модель видит, с чего начинались и чем кончались смахнутые варианты, и начинает не так')}
         <div class="lf-field"><label>Темп и стоп-точка</label><div class="lf-chips wrap">${Object.entries(TEMPO).map(([k, l]) => `<button class="lf-chip${t.tempo === k ? ' on' : ''}" data-act="ts-tempo" data-v="${k}">${l}</button>`).join('')}</div>${camOwnsLength() ? '<div class="lf-hint">Объём сейчас ведёт «🎥 Камера» — «Темп» держит только шаг сцены и стоп-точку.</div>' : ''}</div>
         ${(() => { try { return camHtml(); } catch (e) { console.warn('[Life] камера: страница', e); return ''; } })()}
         ${A.sec('Твои правила', t.pairs.length ? `правок ждёт разбора: ${t.pairs.length}` : 'из твоих правок постов')}

@@ -5,7 +5,7 @@
 // лишнее отсеиваешь сама — и сам пишет, кто знает) или подтянуть из лорбука: запись, чьё название начинается
 // с [СЕКРЕТ]. Тайны, которые Летописец заметил сам (Связи → Секреты), забираются сюда одним тапом.
 
-import { str, arr, similar } from './hudkit.js';
+import { str, arr, similar, hereNow } from './hudkit.js';
 import { knowStore, knowsFact } from './know.js';
 import { activeBooks } from './lore.js';
 import { loreWrite } from './lorewrite.js';
@@ -52,7 +52,7 @@ export function vaultPrompt(type) {
     const user = A.canonName(A.ctx().name1);
     const S = A.canonName(String(A.ctx().name2 || '').trim());
     const all = everyone();
-    const here = (A.worldState()?.scene?.characters_present || []).map(A.canonName);
+    const here = hereNow(A);
     const mains = all.filter(n => !A.sameName(n, user));
     const who = S && mains.some(n => A.sameName(n, S)) ? [S] : mains.filter(n => !here.length || here.some(h => A.sameName(h, n)));
     const out = [];
