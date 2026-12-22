@@ -183,7 +183,26 @@ function explain(text) {
     const now = Date.now();
     if (now - (seen.get(rule.id) || 0) < 30000) return;
     seen.set(rule.id, now);
+    if (rule.id === 'server') { serverOrNot(rule, text).catch(() => show(rule, text)); return; }
     show(rule, text);
+}
+
+// 1.15.1: «не достучалась» чаще всего значит, что айфон усыпил вкладку и порвал её запросы, а сервер жив (её скрин 22.12).
+// Поэтому сначала спрашиваю сервер: ответил — пересохраняю настройки и говорю одной строкой. Окно — только если он молчит.
+const nap = (ms) => new Promise(r => setTimeout(r, ms));
+async function serverUp() {
+    for (let k = 0; k < 5; k++) {
+        if (k) await nap(1200 * k);
+        for (let h = 0; h < 600 && document.visibilityState === 'hidden'; h++) await nap(1000);   // пока её нет — не спрашиваю
+        const ac = typeof AbortController === 'function' ? new AbortController() : null, t = setTimeout(() => ac?.abort(), 5000);
+        try { if ((await fetch('/csrf-token', { cache: 'no-store', ...(ac ? { signal: ac.signal } : {}) })).ok) return true; } catch { /* ещё нет */ } finally { clearTimeout(t); }
+    }
+    return false;
+}
+async function serverOrNot(rule, text) {
+    if (/csrf/i.test(text) || !(await serverUp())) { show(rule, text); return; }
+    if (/settings/i.test(text)) { try { A.ctx().saveSettingsDebounced?.(); } catch { /* */ } }
+    A.toast?.('info', 'Связь моргнула — айфон рвёт её, когда ты выходишь из Safari. Сервер на месте, пересохраняю сам', '✦ Связь', { timeOut: 5000 });
 }
 
 function companion() {

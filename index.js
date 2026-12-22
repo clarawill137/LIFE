@@ -196,7 +196,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt, duoLiveFor } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '1.15.0';
+const VERSION = '1.15.1';
 const PROMPT_KEY = 'life_move';
 // 0.90 (SunnyMemories «якорь глубины», «Берём»): «Последние дни» — на одном месте промпта, сдвигается раз в N ответов.
 // Начало промпта до этого места не меняется — кэш Opus (claude.cachingAtDepth в config.yaml таверны) не слетает.
@@ -1355,6 +1355,9 @@ function sameChat(was) {
     throw Object.assign(new Error('Пока модель думала, открылся другой чат — сюда не записала. Вернись и нажми ещё раз'), { stale: true });
 }
 
+// 1.15.1: оборвалась связь (вышла из Safari, метро) — это не отказ модели: запасной профиль тут не поможет, только заплатит ещё раз.
+const isNet = (e) => { for (let x = e, k = 0; x && k < 5; x = x.cause, k++) if (x instanceof TypeError && /load failed|failed to fetch|network|connection|offline/i.test(String(x.message || ''))) return true; return false; };
+
 async function askModel(messages, maxTokens, label = '') {
     const c = ctx();
     const s = settings();
@@ -1386,10 +1389,11 @@ async function askModel(messages, maxTokens, label = '') {
         // провайдер отказал («API request failed»: баланс, лимит, модель недоступна) — один раз запасным профилем
         const why = String(e?.message || e);
         console.warn(`[Life] Летописец: «${p.name}» — ${why}`);
+        if (isNet(e)) throw new Error('связь с сервером таверны пропала', { cause: e });
         if (alt === p) throw new Error(`${why} — профиль «${p.name}»: проверь баланс и модель, или задай запасной профиль (Мир → ⚙)`);
         await new Promise(res => setTimeout(res, 1200));
         sameChat(was);
-        try { a = await once(alt, base); } catch (e2) { throw new Error(`${why} — и запасной «${alt.name}»: ${String(e2?.message || e2)}`); }
+        try { a = await once(alt, base); } catch (e2) { throw new Error(`${why} — и запасной «${alt.name}»: ${String(e2?.message || e2)}`, { cause: e2 }); }
     }
     sameChat(was);
     if (a.text.trim()) return a.text;
@@ -1437,6 +1441,7 @@ async function askDeep(messages, maxTokens, label = '') {
     const base = Math.min(Number(maxTokens) || 4000, 32000);
     let text = '';
     try { text = await once(base); } catch (e) {
+        if (isNet(e)) throw new Error('связь с сервером таверны пропала', { cause: e });
         throw new Error(`умная модель («${p.name}»${ch.deepModel ? `, ${ch.deepModel}` : ''}): ${String(e?.message || e)} — проверь имя модели и баланс (Мир → ⚙)`);
     }
     sameChat(was);
@@ -1588,6 +1593,26 @@ function chronMissed(max = 2) {
 }
 function chronCatch() {
     try { const list = chronMissed(); for (const i of list) queueChron(i); if (list.length) console.info(`[Life] Летописец: дочитываю #${list.join(', #')}`); return list.length; } catch (e) { console.warn('[Life] Летописец: дочитать', e); return 0; }
+}
+/** 1.15.1: связь пропала посреди чтения — пост остаётся в очереди и читается сам, когда она вернётся. false — хватит, пора сказать. */
+const chronAgain = new Map();
+function chronLater(i, m, force = false) {
+    const was = chatIdNow(), k = `${was}|${i}:${msgKey(m)}`, n = (chronAgain.get(k) || 0) + 1;
+    chronAgain.set(k, n);
+    if (n > 4) { chronAgain.delete(k); return false; }
+    console.info(`[Life] Летописец: связь пропала, #${i} дочитаю сам (${n})`);
+    setTimeout(() => { if (chatIdNow() === was && chatArr()[i] === m && (force || !chronOf(i))) queueChron(i, { force: true }); }, [4000, 15000, 45000, 120000][n - 1]);
+    return true;
+}
+/** Вернулась на страницу после паузы — дочитать, что не успел. */
+function chronBack() {
+    let gone = 0;
+    document.addEventListener?.('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') { gone ||= Date.now(); return; }
+        const away = gone ? Date.now() - gone : 0;
+        gone = 0;
+        if (away > 15000) { const was = chatIdNow(); setTimeout(() => { if (hasChat() && chatIdNow() === was && !genActive && !chronPending()) chronCatch(); }, 8000); }
+    });
 }
 async function chronReady(type) {
     if (['quiet', 'swipe', 'regenerate', 'continue', 'impersonate'].includes(type)) return;
@@ -1774,7 +1799,7 @@ async function runChron(i, { force = false } = {}) {
         updateMovePrompt();
     } catch (e) {
         console.warn('[Life] Летописец:', e);
-        if (!e?.stale) toast('warning', `${esc(String(e?.message || e))}<br><small>Тапни сюда — перечитает пост #${i}</small>`, '✦ Летописец', { timeOut: 12000, escapeHtml: false, onclick: () => { queueChron(i, { force: true }); toast('info', `Летописец перечитывает #${i}…`); } });
+        if (!e?.stale && !(isNet(e) && chronLater(i, m, force))) toast('warning', `${esc(String(e?.message || e))}<br><small>Тапни сюда — перечитает пост #${i}</small>`, '✦ Летописец', { timeOut: 12000, escapeHtml: false, onclick: () => { queueChron(i, { force: true }); toast('info', `Летописец перечитывает #${i}…`); } });
     } finally {
         // упало посреди записи — что успело записаться, всё равно этого варианта (повторный конец — пустой)
         try { vfxEnd(vx); } catch { /* */ }
@@ -5809,7 +5834,8 @@ jQuery(async () => {
         if (ET.CHAT_CHANGED) es.on(ET.CHAT_CHANGED, () => { try { applyTheme(); } catch { /* */ } });
     } catch (e) { console.warn('[Life] 1.6: оформление', e); }
     setTimeout(() => { try { artTidy(); } catch (e) { console.warn('[Life] карточки', e); } }, 4000);
-    try { initErrors({ settings, chatMeta, esc, ctx }); } catch (e) { console.warn('[Life] разбор ошибок', e); }
+    try { initErrors({ settings, chatMeta, esc, ctx, toast }); } catch (e) { console.warn('[Life] разбор ошибок', e); }
+    try { chronBack(); } catch (e) { console.warn('[Life] Летописец: возвращение', e); }
     try { initControl(controlApi); } catch (e) { console.warn('[Life] пульт не поднялся', e); }
     renderSettingsDrawer();
     registerSlash();
