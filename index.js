@@ -356,7 +356,7 @@ function pregNote(mes) {
 }
 function placeKey(loc) { return locParts(loc).map(norm).join('·'); }
 
-// 1.9: и без <compass>, <matrix>, <preg>. «Компас» — идеи, чего ещё НЕ было («Драма: …», «Вайлд: кошка врывается в ванную»);
+// 1.9: и без <compass>, <matrix>, <preg>. «Компас» — идеи, чего ещё НЕ было («Драма: …», «Вайлд: …»);
 // он стоит последним почти под каждым постом, и Летописец читал его как события, а «чем кончился пост» было не прозой, а им.
 function plainText(mes) {
     return String(mes || '')
