@@ -67,15 +67,28 @@ const VER = () => Object.keys(NEWS).sort().pop();
 export function newsHtml(v = VER()) {
     return `<div class="lf-news"><h3>Life ${esc(v)}</h3><ul>${(NEWS[v] || []).map(x => `<li>${esc(x)}</li>`).join('')}</ul><div class="lf-hint">Всё новое можно выключить в Мир → ⚙ (поиск сверху).</div></div>`;
 }
-/** После обновления — один раз. */
+/** После обновления — один раз, когда впервые откроет хаб. 1.8: раньше лист открывался сам через пару секунд после загрузки —
+ *  в хаб, которого ещё нет: его никто не видел, а версия уже считалась показанной. */
+let fresh = '';
 export function newsOnce() {
     const s = A.settings();
     if (!s.setui || typeof s.setui !== 'object') s.setui = {};
     const v = VER();
     if (s.setui.seen === v) return;
-    const first = !s.setui.seen && !s.chron?.profile;   // новая установка — без окна
-    s.setui.seen = v; A.saveSettings();
-    if (!first) setTimeout(() => { try { A.openSheet(`✨ Что нового`, newsHtml(v)); } catch { /* */ } }, 2500);
+    if (!s.setui.seen && !s.chron?.profile) { s.setui.seen = v; A.saveSettings(); return; }   // новая установка — без окна
+    fresh = v;
+}
+function newsShow() {
+    if (!fresh) return;
+    setTimeout(() => {
+        try {
+            const host = document.querySelector('#lf-app .lf-sheet-host');
+            if (!fresh || !A.ui?.open || !host || host.classList.contains('on')) return;   // открыт другой лист — в следующий раз
+            A.openSheet('✨ Что нового', newsHtml(fresh));
+            A.settings().setui.seen = fresh; fresh = '';
+            A.saveSettings();
+        } catch (e) { console.warn('[Life] что нового', e); }
+    }, 700);
 }
 
 // ───────────── лёгкое чтение ─────────────
@@ -97,6 +110,7 @@ export function setuiTopHtml() {
 
 /** После отрисовки: «?» у строк и поиск. */
 export function setuiAfter(app) {
+    newsShow();
     const form = app?.querySelector?.('.lf-form');
     const find = form?.querySelector('[data-in="set-find"]');
     if (!form || !find) return;
