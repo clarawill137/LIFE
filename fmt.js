@@ -10,8 +10,11 @@ let A = null;
 export function initFmt(api) { A = api; }
 
 const KINDS = { whisper: 'wh', thought: 'th', memory: 'mem' };
-const TAG = /<(\/?)(whisper|thought|memory)\s*>/gi;
-const HAS = /<\/?(?:whisper|thought|memory)\s*>/i;
+// 1.15: GPT-6.3 Astra пишет и «< thought>» — с пробелом после скобки, и пустые пары «< thought> </thought>»: таверна такое
+// показывает буквами. Пробел — не помеха ни покраске, ни чистке; сами буквы с экрана убирает sweepTags.
+const TAG = /<\s*(\/?)\s*(whisper|thought|memory)\s*>/gi;
+const HAS = /<\s*\/?\s*(?:whisper|thought|memory)\s*>/i;
+const LOOSE = /<\s+\/?\s*(?:whisper|thought|memory)\s*>|<\/\s+(?:whisper|thought|memory)\s*>/i;
 
 function cfg() {
     const s = A.settings();
@@ -36,7 +39,7 @@ export function applyFmt() {
 
 export function fmtPrompt(type) {
     if (!fmtOn() || !A?.hasChat?.() || type === 'quiet' || type === 'impersonate') return '';
-    return '[Оформление (Life): слова, сказанные шёпотом, оборачивай в <whisper>…</whisper> — только сами слова, тире и «шепнул он» снаружи: — <whisper>Не здесь</whisper>, — шепнул он. Мысли героя про себя — в <thought>…</thought> (вместо курсива). Короткое воспоминание посреди поста — вспышка из прошлого, абзац или фраза — в <memory>…</memory>. Больше ничего не размечай и не вкладывай эти теги друг в друга; диалоги, курсив и плашки — как всегда.]';
+    return '[Оформление (Life): слова, сказанные шёпотом, оборачивай в <whisper>…</whisper> — только сами слова, тире и «шепнул он» снаружи: — <whisper>Не здесь</whisper>, — шепнул он. Мысли героя про себя — в <thought>…</thought> (вместо курсива). Короткое воспоминание посреди поста — вспышка из прошлого, абзац или фраза — в <memory>…</memory>. Больше ничего не размечай, не вкладывай эти теги друг в друга и не ставь пустых; диалоги, курсив и плашки — как всегда.]';
 }
 
 // ───────────── контекст: метки снять ─────────────
@@ -49,12 +52,16 @@ const em = (t) => {
     if (/^([*_]).*\1$/s.test(body)) return s;            // уже курсивом
     return `${a}*${body}*${b}`;
 };
+/** Пустая пара («<thought> </thought>») ничего не говорит: уходит, а с ней и абзац, если она занимала его целиком. */
+const EMPTY = /(^|\n)?([ \t]*)<\s*(whisper|thought|memory)\s*>\s*<\s*\/\s*\3\s*>([ \t]*)(\n\s*\n)?/gi;
+const dropEmpty = (s) => s.replace(EMPTY, (_, nl, a, k, b, tail) => (nl !== undefined ? nl : tail || (a || b ? ' ' : '')));
 /** Текст для модели: <whisper>/<memory> — просто слова, <thought> — курсивом (по абзацам), лишние теги — вон. */
 export function stripFmt(text) {
     let s = String(text ?? '');
     if (!HAS.test(s)) return s;
-    s = s.replace(/<thought\s*>([\s\S]*?)<\/thought\s*>/gi, (_, inner) => inner.split(/(\n\s*\n)/).map((part, i) => (i % 2 ? part : em(part))).join(''));
-    s = s.replace(/<(whisper|memory)\s*>([\s\S]*?)<\/\1\s*>/gi, '$2');
+    s = dropEmpty(s);
+    s = s.replace(/<\s*thought\s*>([\s\S]*?)<\s*\/\s*thought\s*>/gi, (_, inner) => inner.split(/(\n\s*\n)/).map((part, i) => (i % 2 ? part : em(part))).join(''));
+    s = s.replace(/<\s*(whisper|memory)\s*>([\s\S]*?)<\s*\/\s*\1\s*>/gi, '$2');
     return s.replace(TAG, '');
 }
 /** Перехват генерации: из копии чата (её таверна отдаёт расширениям) метки убрать. */
@@ -187,9 +194,24 @@ function wrap(f, from, to, k) {
     return spans;
 }
 
+/** Метку с пробелом («< thought>») таверна показывает буквами: убрать их, а опустевший абзац — спрятать. */
+function sweepTags(text) {
+    const doc = text.ownerDocument || document;
+    const walker = doc.createTreeWalker(text, 4);
+    const hit = [];
+    while (walker.nextNode()) if (LOOSE.test(walker.currentNode.data)) hit.push(walker.currentNode);
+    for (const n of hit) {
+        n.data = n.data.replace(TAG, '');
+        const p = n.parentElement?.closest('p');
+        if (p && text.contains(p) && !p.textContent.trim() && !p.querySelector('img, video, audio, button, iframe, hr')) p.classList.add('lf-f-void');
+    }
+    return hit.length;
+}
+
 /** Покрасить пост: el — .mes, raw — его сырой текст. Возвращает, сколько кусков нашлось. */
 export function paintText(text, raw) {
     unpaint(text);
+    if (LOOSE.test(String(raw ?? ''))) sweepTags(text);
     const segs = segmentsOf(raw);
     if (!segs.length) return 0;
     const f = flatOf(text);

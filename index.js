@@ -118,6 +118,7 @@ import { initNutro, nutroPrompt, nutroClick, nutroHtml, paintNutro } from './nut
 import { initFit, fitStash, fitLine, fitHtml, fitClick } from './fit.js';
 import { initGpt, gptLine, gptHtml, gptClick } from './gpt.js';
 import { initMore, moreOk, moreBtn, moreBase, moreActive, moreIntercept, moreLast, moreClick, paintMore } from './more.js';
+import { initOther, otherBtn, otherClick, paintOther, moreBy, modelName } from './other.js';
 import { initTaste, tastePrompt, tasteOnce, tasteChron, tasteAfterPost, paintTaste, tasteClick, tasteHtml, polish, tasteSnap, tasteEdited, tasteGenEnd, paintOocBar, oocFor, oocPrompt, junkOf } from './taste.js';
 import { initArt, onArtClick, artOnReceived, artTidy, paintArt, onArtPick } from './art.js';
 import { initShots, paintShots, onShotClick, shoot as shootShot, styleChips, chatStyle, styleText, styleName, shotAct, SHOT_STYLES, shotsHeal } from './shots.js';
@@ -195,7 +196,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt, duoLiveFor } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '1.14.0';
+const VERSION = '1.15.0';
 const PROMPT_KEY = 'life_move';
 // 0.90 (SunnyMemories «якорь глубины», «Берём»): «Последние дни» — на одном месте промпта, сдвигается раз в N ответов.
 // Начало промпта до этого места не меняется — кэш Opus (claude.cachingAtDepth в config.yaml таверны) не слетает.
@@ -5323,7 +5324,7 @@ jQuery(async () => {
     addRecs((i) => coreRecs(i), calRecs, stanceRecs, ritualRecs, stepsRecs, shardsRecs, johariRecs, trigRecs, hurtRecs, simRecs, innerRecs, replyRecs, echoRecs);
     addRecs(rulesRecs);
     hubMods.push({ pre: 'rec-', click: recsClick, label: 'Что записал пост' });
-    initFix({ ...extApi, moreOk, moreBtn, openHub, closeHub, queueChron: (i) => queueChron(i), shootPost: (i, kind, at) => shootShot(i, { kind, at }), recsSheet: (i) => recsSheet(i), guideSheet: (k) => guideSheet(k), coreOf: (w) => coreOf(w),
+    initFix({ ...extApi, moreOk, moreBtn, otherBtn, openHub, closeHub, queueChron: (i) => queueChron(i), shootPost: (i, kind, at) => shootShot(i, { kind, at }), recsSheet: (i) => recsSheet(i), guideSheet: (k) => guideSheet(k), coreOf: (w) => coreOf(w),
         // 1.2.1: кнопки соседей у абзаца (мост: line) — «🌹 В Будуар»
         lineActs: () => bridgeMods.filter(m => m.line && typeof m.line.run === 'function').map(m => ({ id: m.id, ico: m.line.ico || '✦', label: m.line.label || m.id, sub: m.line.sub || '' })),
         lineRun: (id, i, line, sent, who) => bridgeMods.find(m => m.id === id)?.line?.run?.(i, line, sent, who),
@@ -5368,7 +5369,7 @@ jQuery(async () => {
     hubMods.push({ pre: 'oc-', click: oocClick, label: 'Не он' }, { pre: 'lg-', click: langClick, label: 'Языки' });
     hubInputs.push(oocInput, langInput);
     setTimeout(() => { try { oocEnsure(); } catch (e) { console.warn('[Life] ядро', e); } }, 14000);
-    painters.push((el, id) => paintFix(el, id), (el, id) => paintMore(el, id), (el, id) => paintArt(el, id));
+    painters.push((el, id) => paintFix(el, id), (el, id) => paintOther(el, id), (el, id) => paintMore(el, id), (el, id) => paintArt(el, id));
     // «Промты» (0.59): ✎ у картинок — промт, правка словами, версии, источники SLAY
     try {
         initDp({ ...extApi });   // «Оператор» (0.63): кадр как у фотографа — до окна промта, оно им пользуется
@@ -5613,10 +5614,16 @@ jQuery(async () => {
     // 1.8: «⤓ продолжить» — ещё столько же к ответу, который вышел коротким (more.js)
     try {
         initMore({ ...extApi, genActive: () => genActive, cancelChron: (i) => cancelChron(i), scheduleChron: (i) => scheduleChron(i), rereadChron: (i) => rereadChron(i),
-            polishing: (i) => polishing.has(i), hold: (i, v) => { if (v) polishing.add(i); else polishing.delete(i); } });
+            polishing: (i) => polishing.has(i), hold: (i, v) => { if (v) polishing.add(i); else polishing.delete(i); }, moreBy: (i, id, o) => moreBy(i, id, o), modelName });
         chatClicks.push((act, el) => moreClick(act, el));
         hubMods.push({ pre: 'mr-', click: moreClick, label: 'Продолжить' });
     } catch (e) { console.warn('[Life] продолжить', e); }
+    // 1.15: «⇄ другой моделью» — один ответ или его продолжение пишет другая модель, потом основная возвращается сама (other.js)
+    try {
+        initOther({ ...extApi, genActive: () => genActive });
+        chatClicks.push((act, el) => otherClick(act, el));
+        hubMods.push({ pre: 'ot-', click: otherClick, label: 'Другой моделью' });
+    } catch (e) { console.warn('[Life] другой моделью', e); }
     initArt({ ...simApi, icon, faceRef, namesInText, artImage: (info) => bridgeEach(m => m.artImage?.(info), 'картинка в карточке')[0] || null });
     // «Вкус» — после ляп-фикса и «не он»: их находки он применяет сам
     try {

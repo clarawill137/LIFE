@@ -423,7 +423,7 @@ let doubt = null;   // «✕ убрать» только что: что Лето
  * пока не придёт новое: не вышло — ничего и не менялось). Каждый кусок сразу встаёт в пост: следующий запрос видит его,
  * и при обрыве связи он не теряется.
  */
-export async function moreRun(i, { hint = '', redo = false } = {}) {
+export async function moreRun(i, { hint = '', redo = false, by = '' } = {}) {
     if (live) return false;
     const T = '⤓ Продолжить';
     const chat = A.ctx().chat;
@@ -432,7 +432,7 @@ export async function moreRun(i, { hint = '', redo = false } = {}) {
     if (A.genActive?.() || generating()) { A.toast('info', 'Таверна ещё пишет — дождись конца.', T, { timeOut: 2200 }); return false; }
     const last = redo ? layers(i).at(-1) : null;
     const old = inText(m.mes, last) ? last : null;
-    const j = live = { i, m, sw: m.swipe_id ?? 0, chat, hint: String(hint || old?.hint || '').trim().slice(0, 600), old, t0: Date.now(), text: '', phase: 'wait', got: 0, need: 0, stop: false, asking: false, key: chatKey(), stamp: null, wp: '', last: Date.now() };
+    const j = live = { i, m, by, sw: m.swipe_id ?? 0, chat, hint: String(hint || old?.hint || '').trim().slice(0, 600), old, t0: Date.now(), text: '', phase: 'wait', got: 0, need: 0, stop: false, asking: false, key: chatKey(), stamp: null, wp: '', last: Date.now() };
     /** Текст, к которому пишем: пост как есть, а для «другого» — без прежнего продолжения. */
     j.work = () => (j.old ? without(m.mes, j.old).text : m.mes);
     startTick();
@@ -496,7 +496,7 @@ export async function moreRun(i, { hint = '', redo = false } = {}) {
             keepPlace(i, place);
             j.got += wordsOf(now) - before;
             parts.push(fresh.text);
-            if (!rec) { rec = { base, start: fresh.text.slice(0, 90), w0, w1: 0, at: Date.now(), hint: j.hint }; putLayer(i, rec); markBase(i, w0); undoPut(i, base, 'продолжить'); }
+            if (!rec) { rec = { base, start: fresh.text.slice(0, 90), w0, w1: 0, at: Date.now(), hint: j.hint, ...(j.by ? { by: j.by } : {}) }; putLayer(i, rec); markBase(i, w0); undoPut(i, base, 'продолжить'); }
             rec.w1 = j.got;
             A.saveMeta();
             try { await A.ctx().saveChat(); } catch (e) { console.warn('[Life] продолжить: сохранить', e); }
@@ -781,7 +781,7 @@ export function paintMore(el, id) {
         if (old?.classList.contains('run')) { put(old); return; }
         old?.remove();
         const tmp = document.createElement('div');
-        tmp.innerHTML = `<div class="lf-more lf-own run"><div class="lf-more-h"><i></i><b>Пишет дальше</b><span class="lf-more-st"></span><button data-act="mr-stop" data-mes="${id}" title="остановить — написанное останется">⏹ хватит</button></div><div class="lf-more-live"></div></div>`;
+        tmp.innerHTML = `<div class="lf-more lf-own run"><div class="lf-more-h"><i></i><b>Пишет дальше${live.by ? ` ${esc(A.modelName?.(live.by) || '')}` : ''}</b><span class="lf-more-st"></span><button data-act="mr-stop" data-mes="${id}" title="остановить — написанное останется">⏹ хватит</button></div><div class="lf-more-live"></div></div>`;
         put(tmp.firstElementChild);
         paintLive();
         return;
@@ -789,7 +789,7 @@ export function paintMore(el, id) {
     const r = moreOn() && id === moreTarget() ? layers(id).at(-1) : null;
     if (!r || !inText(m.mes, r)) { old?.remove(); return; }
     const busy = tailing === vkey(id, m);
-    const html = `<div class="lf-more lf-own"><button class="lf-more-n" data-act="mr-jump" data-mes="${id}" title="к началу продолжения">⤓ +${wordsRu(r.w1)}${r.w0 ? ` <small>было ${num(r.w0)}</small>` : ''}</button>${busy ? '<span class="lf-more-st">обновляю плашки…</span>' : `<button data-act="mr-redo" data-mes="${id}" title="написать другое продолжение">↻ другое</button><button data-act="mr-undo" data-mes="${id}" title="как было до продолжения">✕ убрать</button>`}</div>`;
+    const html = `<div class="lf-more lf-own"><button class="lf-more-n" data-act="mr-jump" data-mes="${id}" title="к началу продолжения">⤓ +${wordsRu(r.w1)}${r.by ? ` · ${esc(A.modelName?.(r.by) || '')}` : ''}${r.w0 ? ` <small>было ${num(r.w0)}</small>` : ''}</button>${busy ? '<span class="lf-more-st">обновляю плашки…</span>' : `<button data-act="mr-redo" data-mes="${id}" title="написать другое продолжение">↻ другое</button><button data-act="mr-undo" data-mes="${id}" title="как было до продолжения">✕ убрать</button>`}</div>`;
     const sig = A.hash(html);
     if (old && old.dataset.sig === sig) { put(old); return; }
     old?.remove();
@@ -838,7 +838,7 @@ export async function moreClick(act, el) {
         moreRun(i, { hint }).catch(e => console.warn('[Life] продолжить', e));
         return true;
     }
-    if (act === 'mr-redo') { moreRun(i, { redo: true }).catch(e => console.warn('[Life] продолжить', e)); return true; }
+    if (act === 'mr-redo') { const by = layers(i).at(-1)?.by; (by && A.moreBy ? A.moreBy(i, by, { redo: true }) : moreRun(i, { redo: true })).catch(e => console.warn('[Life] продолжить', e)); return true; }
     if (act === 'mr-undo') { if (await moreUndo(i)) A.toast('success', 'Убрала продолжение — пост как был', '⤓ Продолжить', { timeOut: 1800 }); return true; }
     return false;
 }

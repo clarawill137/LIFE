@@ -702,7 +702,7 @@ export function paintFix(el, id) {
     const cap = noteCap(m, id);
     const more = !!A.moreOk?.(id);   // 1.8: последний ответ — можно продолжить (more.js)
     const html = !open
-        ? `<div class="lf-fix lf-own">${cap}<button class="lf-fix-btn" data-act="fx-open" data-mes="${id}" title="Правка поста вместо реролла">✎ <span>править</span></button>${A.moreBtn?.(id) || ''}</div>`
+        ? `<div class="lf-fix lf-own">${cap}<button class="lf-fix-btn" data-act="fx-open" data-mes="${id}" title="Правка поста вместо реролла">✎ <span>править</span></button>${A.moreBtn?.(id) || ''}${A.otherBtn?.(id) || ''}</div>`
         : `<div class="lf-fix lf-own open${busy.has(id) ? ' busy' : ''}">${cap}
             <div class="lf-fix-top"><b>✎ Правка поста</b>${busy.has(id) ? '<span class="lf-fix-wait">правлю…</span>' : ''}<button data-act="fx-guide" data-mes="${id}">что где</button><button data-act="fx-open" data-mes="${id}" title="закрыть">✕</button></div>
             <div class="lf-fix-sec">

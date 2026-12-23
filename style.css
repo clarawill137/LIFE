@@ -5227,6 +5227,7 @@ html.lf-trap-quiet body [data-lf-trap], html.lf-trap-drag body [data-lf-trap], h
 body.lf-fmt #chat .mes_text .lf-f-wh { font-size: .9em; font-style: italic; opacity: .78; }
 body.lf-fmt #chat .mes_text .lf-f-th { font-family: Georgia, 'Times New Roman', 'Noto Serif', serif; font-style: italic; opacity: .94; }
 body.lf-fmt #chat .mes_text .lf-f-mem { font-style: italic; color: color-mix(in srgb, currentColor 72%, #c8a86e); }
+#chat .mes_text .lf-f-void { display: none; }
 body.lf-fmt #chat .mes_text .lf-f-memb { border-left: 1px dashed rgba(200, 170, 120, .55); padding-left: 12px; }
 body.lf-fmt #chat .mes.lf-fr-memory .lf-f-memb, body.lf-fmt #chat .mes.lf-fr-flashback .lf-f-memb, body.lf-fmt #chat .mes.lf-fr-dream .lf-f-memb { border-left: 0; padding-left: 0; }
 body.lf-fmt-hr #chat .mes_text > hr { border: 0; height: 1px; margin: 18px 0; position: relative; overflow: visible; background: linear-gradient(90deg, transparent, var(--t-line2, rgba(232, 160, 180, .35)) 16%, var(--t-line2, rgba(232, 160, 180, .35)) 45%, transparent 47.5%, transparent 52.5%, var(--t-line2, rgba(232, 160, 180, .35)) 55%, var(--t-line2, rgba(232, 160, 180, .35)) 84%, transparent); }
@@ -6380,6 +6381,15 @@ html body.lf-theme.lf-pal-flowers #chat .mes_text details:is([style*="background
 
 /* ───────────── 1.8: «⤓ продолжить» — ещё столько же к ответу, который вышел коротким (more.js) ───────────── */
 .mes .lf-more-btn { margin-left: 6px; opacity: .85; color: var(--t-accent, var(--lf-rose2)); border-color: color-mix(in srgb, var(--t-accent, var(--lf-rose2)) 45%, transparent); }
+/* 1.15: «⇄ другой моделью» — выбор под постом */
+.mes .lf-oth-btn { margin-left: 6px; opacity: .85; }
+.mes .lf-oth { display: flex; flex-direction: column; gap: 7px; margin: 8px 0 2px; padding: 9px 11px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--t-accent, var(--lf-rose2)) 30%, transparent); background: color-mix(in srgb, var(--t-accent, var(--lf-rose2)) 7%, transparent); font: 12.5px/1.4 -apple-system, 'Inter', sans-serif; color: var(--t-dim, var(--lf-dim)); }
+.mes .lf-oth-r { display: grid; grid-template-columns: 76px 1fr; gap: 6px; }
+.mes .lf-oth-r > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.mes .lf-oth-r > small { padding-top: 7px; font-size: 12.5px; color: var(--t-text2, var(--lf-text2)); }
+.mes .lf-oth button { border: 1px solid color-mix(in srgb, currentColor 40%, transparent); background: transparent; color: var(--t-text2, var(--lf-text2)); border-radius: 999px; padding: 6px 12px; min-height: 32px; font: inherit; cursor: pointer; }
+.mes .lf-oth button:active { transform: scale(.97); }
+.mes .lf-oth > small { font-size: 11.5px; opacity: .8; }
 .mes .lf-more { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 2px; font: 12.5px/1.4 -apple-system, 'Inter', sans-serif; color: var(--t-dim, var(--lf-dim)); }
 .mes .lf-more button { border: 1px solid color-mix(in srgb, currentColor 35%, transparent); background: transparent; color: inherit; border-radius: 999px; padding: 3px 10px; font: inherit; cursor: pointer; }
 .mes .lf-more button:active { transform: scale(.97); }
