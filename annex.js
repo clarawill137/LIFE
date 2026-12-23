@@ -16,14 +16,15 @@ import { initBooks, openBooks } from './books.js';
 import { initExts, openExts } from './exts.js';
 import { initPersonas, openPersonas, personasPrompt, personasCalEvents, personaHidden, personaGuard } from './personas.js';
 import { initLink, openLink } from './link.js';
+import { initCards, openCards } from './cards.js';
 
 export { tiesHas, tiesPairHtml, vaultPairHtml, sagaHtml };
 
 let A = null;
 const KEYS = ['ties', 'saga', 'meet', 'alter'];
-const WINDOWS = { personas: openPersonas, books: openBooks, exts: openExts, link: openLink };
+const WINDOWS = { personas: openPersonas, cards: openCards, books: openBooks, exts: openExts, link: openLink };
 
-/** Открыть окно вне хаба: personas | books | exts | link. Хаб и пульт сами закрывать не нужно — окно встаёт поверх. */
+/** Открыть окно вне хаба: personas | cards | books | exts | link. Хаб и пульт сами закрывать не нужно — окно встаёт поверх. */
 export function annexOpen(id, opts = {}) {
     const f = WINDOWS[id];
     if (!f) return false;
@@ -41,7 +42,7 @@ export function initAnnex(api, host) {
     try { const st = api.settings(); if (!st.saga || typeof st.saga !== 'object') st.saga = {}; if (st.saga.on === undefined) st.saga.on = false; } catch { /* настройки ещё не поднялись — saga.js поставит сам */ }
     for (const k of KEYS) if (!host.hudKeys.includes(k)) host.hudKeys.push(k);
     initTies(api); initVault(api); initSaga(api); initMeet(api); initAlter(api);
-    initWin(api); initBooks(api); initExts(api); initPersonas(api); initLink(api);
+    initWin(api); initBooks(api); initExts(api); initPersonas(api); initLink(api); initCards(api);
     host.hubMods.push({ pre: 'ty-', click: tiesClick, label: 'Шкалы пары' }, { pre: 'vt-', click: vaultClick, label: 'Секреты' }, { pre: 'sg-', click: sagaClick, label: 'Хроника' },
         { pre: 'mt-', click: meetClick, label: 'Знакомства' }, { pre: 'alt-', click: alterClick, label: 'Облик' },
         { pre: 'wn-', click: (act, el) => annexOpen(el.dataset.v), label: 'Окна' });
@@ -81,4 +82,4 @@ export function annexPill(sel) {
 export function annexPillAct(id, sel) { if (id === 'secret') vaultFromPost(sel.t, sel.mes); }
 
 /** Плитки окон — для пульта и Фойе. */
-export const annexTiles = () => [['personas', 'user', 'Персоны'], ['books', 'book', 'Лорбуки'], ['exts', 'puzzle', 'Расширения'], ['link', 'plug', 'Подключение']];
+export const annexTiles = () => [['personas', 'user', 'Персоны'], ['cards', 'users', 'Карточки'], ['books', 'book', 'Лорбуки'], ['exts', 'puzzle', 'Расширения'], ['link', 'plug', 'Подключение']];

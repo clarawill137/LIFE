@@ -6480,3 +6480,18 @@ body.lf-easy #chat .lf-more-live { font-size: calc(var(--mainFontSize, 15px) + 1
 .lf-nu-n { display: block; opacity: .6; font-size: 11px; line-height: 1.4; }
 .lf-nu-sec .lf-seg { margin: 8px 0; }
 .lf-nu-peek { max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 ui-monospace, Menlo, monospace; padding: 10px 12px; margin: 8px 0 0; border-radius: 12px; border: 1px solid var(--lf-line2); background: rgba(0, 0, 0, .18); color: inherit; }
+
+/* ── 1.17: окно «Карточки и группа» (cards.js) ── */
+.cd-ava { flex: none; width: 42px; height: 42px; border-radius: 12px; overflow: hidden; background: rgba(var(--lf-wine-rgb), .4); }
+.cd-ava img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 15%; }
+.cd-row .lf-x { flex: none; }
+.cd-row .lf-x:disabled { opacity: .25; }
+.cd-row .lw-entry-m { padding: 6px 4px; }
+.cd-ar { font-style: normal; font-size: 17px; line-height: 1; }
+.cd-n { align-self: flex-end; font-size: 11.5px; }
+.cd-greet { display: flex; gap: 6px; align-items: flex-start; margin: 8px 0; }
+.cd-greet textarea { flex: 1; min-width: 0; }
+.cd-greet .lf-x { flex: none; }
+/* липкий низ считается от поля прокрутки без её отступов — их вычитаю, иначе под кнопкой проглядывает текст */
+.cd-save { --cd-low: calc(28px + env(safe-area-inset-bottom, 0px)); position: sticky; bottom: calc(var(--cd-low) * -1); z-index: 2; margin: 14px -16px calc(var(--cd-low) * -1); padding: 18px 16px calc(12px + env(safe-area-inset-bottom, 0px)); background: linear-gradient(transparent, var(--lf-bg) 34%); }
+.cd-save .lf-btn:disabled { opacity: .45; }

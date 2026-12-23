@@ -198,7 +198,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt, duoLiveFor } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '1.16.3';
+const VERSION = '1.17.0';
 const PROMPT_KEY = 'life_move';
 // 0.90 (SunnyMemories «якорь глубины», «Берём»): «Последние дни» — на одном месте промпта, сдвигается раз в N ответов.
 // Начало промпта до этого места не меняется — кэш Opus (claude.cachingAtDepth в config.yaml таверны) не слетает.
@@ -4885,7 +4885,7 @@ function registerSlash() {
         SlashCommandParser.addCommandObject(SlashCommand.fromProps({
             name: 'life',
             helpString: 'Life: без аргумента — открыть хаб; cc — пульт; map / person / people / world — вкладка; chron — Летописец по последнему посту; fix — дописать оборванный последний пост; more [подсказка] (или «дальше») — продолжить последний ответ: ещё минимум столько же; pm — окно промта последней картинки (pm log — журнал кнопок картинок); redraw — перерисовать её; reshoot — оператор переснимет её кадр и нарисует; twist [past|danger|work|guest|secret|drama|body|home|strange|luck|chaos|off] — твист на следующий ответ; theme [graphite|paper|moon|off] — тема; on / off — включить или выключить.',
-            unnamedArgumentList: [SlashCommandArgument.fromProps({ description: 'cc | nav | more | pm | redraw | reshoot | live | personas | books | exts | link | map | person | world | chron | theme | on | off', typeList: [ARGUMENT_TYPE.STRING], isRequired: false })],
+            unnamedArgumentList: [SlashCommandArgument.fromProps({ description: 'cc | nav | more | pm | redraw | reshoot | live | personas | cards | books | exts | link | map | person | world | chron | theme | on | off', typeList: [ARGUMENT_TYPE.STRING], isRequired: false })],
             callback: async (_a, value) => {
                 const v = String(value || '').trim().toLowerCase();
                 if (v === 'on' || v === 'off') { setEnabled(v === 'on'); toast('info', v === 'on' ? 'Life включён' : 'Life выключен — чат как обычно'); return ''; }
@@ -4893,7 +4893,7 @@ function registerSlash() {
                 // картинки без кнопок: pm — окно промта последней картинки (pm log — журнал), redraw — перерисовать, reshoot — переснять оператором
                 try { if (pmCommand(v)) return ''; } catch (e) { console.warn('[Life] промты: команда', e); toast('error', `Команда не сработала: ${String(e?.message || e).slice(0, 160)}`, '✎ Промт'); return ''; }
                 if (v === 'nav' || v === 'навигация') { const on = navToggle(); toast('info', on ? 'Навигация группами включена' : 'Вернула прежние пять вкладок', '✦ Life'); return ''; }
-                if (globalThis.LifeWin?.list?.().includes(v)) { globalThis.LifeWin.open(v); return ''; }   // personas | books | exts | link — окна вне хаба
+                if (globalThis.LifeWin?.list?.().includes(v)) { globalThis.LifeWin.open(v); return ''; }   // personas | cards | books | exts | link — окна вне хаба
                 if (v === 'theme' || v.startsWith('theme ')) {
                     const c = settings().cc;
                     // имя темы — по-английски (aubergine) или по-русски (баклажан); список — PALETTES в control.js

@@ -15,7 +15,7 @@
 // внешности по картинке, карточка по пожеланиям, перевод разделов на английский, лорбук персоны.
 
 import { icon } from './icons.js';
-import { openWin, winRender, openSide, closeSide, sideRender, sideBox, winBox, winMod, sure, winOpen } from './win.js';
+import { openWin, winRender, openSide, closeSide, sideRender, sideBox, winBox, winMod, sure, winOpen, askText, closeWin } from './win.js';
 import { decline, declLine, CASES } from './decl.js';
 
 let A = null;
@@ -252,8 +252,21 @@ export function personasCalEvents(from, to) {
 
 const ui = { q: '', av: '', files: null, err: '', hidden: false, tab: 'cards', draft: null, busy: '' };
 const headers = () => { try { return A.ctx().getRequestHeaders(); } catch { return {}; } };
-const thumb = (av) => { try { return A.ctx().getThumbnailUrl ? A.ctx().getThumbnailUrl('persona', av) : `/thumbnail?type=persona&file=${encodeURIComponent(av)}`; } catch { return `/thumbnail?type=persona&file=${encodeURIComponent(av)}`; } };
+const thumb = (av) => { const t = ui.bust ? `&t=${ui.bust}` : ''; try { return (A.ctx().getThumbnailUrl ? A.ctx().getThumbnailUrl('persona', av) : `/thumbnail?type=persona&file=${encodeURIComponent(av)}`) + t; } catch { return `/thumbnail?type=persona&file=${encodeURIComponent(av)}${t}`; } };
 const full = (av) => `/User Avatars/${encodeURIComponent(av)}`;
+
+/** Картинка персоны на сервер. over — поверх какой (сменить); без неё — новая. → имя файла. */
+async function uploadAva(file, over = '') {
+    const f = new FormData();
+    f.append('avatar', file, file.name || 'avatar.png');
+    if (over) f.append('overwrite_name', over);
+    const r = await fetch('/api/avatars/upload', { method: 'POST', headers: A.ctx().getRequestHeaders({ omitContentType: true }), body: f, cache: 'no-cache' });
+    if (!r.ok) throw new Error(`картинка не загрузилась (${r.status})`);
+    const av = (await r.json())?.path || over;
+    if (!av) throw new Error('сервер не сказал, куда положил картинку');
+    if (over) { await Promise.all([`/thumbnail?type=persona&file=${encodeURIComponent(av)}`, full(av)].map(u => fetch(u, { cache: 'reload' }).catch(() => { }))); ui.bust = String(Date.now()); }
+    return av;
+}
 
 async function loadFiles() {
     try {
@@ -287,7 +300,8 @@ function galleryHtml() {
     return `${tabs}<div class="lw-tools"><input type="search" data-in="ps-q" placeholder="Найти персону" value="${esc(ui.q)}"></div>
     <div class="lw-perss">${bases.map(av => `${tile(av)}${arr(reg.bases[av]).filter(t => real.includes(t) || ui.files.includes(t)).map(t => tile(t, true)).join('')}`).join('') || '<div class="lf-empty small">Никого не нашлось.</div>'}</div>
     ${ghosts.length ? `<div class="lf-chips wrap"><button class="lf-chip${ui.hidden ? ' on' : ''}" data-act="ps-ghosts">картинки без персоны · ${ghosts.length}</button></div>${ui.hidden ? `<div class="lw-perss">${ghosts.map(av => tile(av)).join('')}</div>` : ''}` : ''}
-    <div class="lf-hint">Обличья эпох (их заводит «Священный таймлайн») стоят под своей базовой персоной. Пока у обличья нет своей карточки, оно повторяет базовую с заменами эпохи; заведёшь свою — живёт отдельно. Новую персону и картинку пока заводи в стоковом окне таверны или загрузкой в User Avatars.</div>`;
+    <div class="lf-hint">Обличья эпох (их заводит «Священный таймлайн») стоят под своей базовой персоной. Пока у обличья нет своей карточки, оно повторяет базовую с заменами эпохи; заведёшь свою — живёт отдельно.</div>
+    <div class="lf-chips wrap"><label class="lf-chip lw-file">${icon('plus')} новая персона — выбери картинку<input type="file" accept="image/png,image/jpeg,image/webp" data-in="ps-new" hidden></label><button class="lf-chip" data-act="ps-stock">${icon('settings')} открыть панель таверны</button></div>`;
 }
 
 // ───────────── окно: карточка ─────────────
@@ -312,9 +326,9 @@ function cardHtml() {
         ${ro ? '' : `<div class="lf-chips wrap">${k === 'look' ? `<button class="lf-chip" data-act="ps-look">${icon('camera')} описать по картинке</button><label class="lf-chip lw-file">${icon('upload')} другой реф<input type="file" accept="image/*" data-in="ps-ref" hidden></label>` : ''}${k === 'voice' ? `<button class="lf-chip" data-act="ps-voice">${icon('mic')} описать голос</button>` : ''}</div>`}
     </div>`;
     const words = formWords(c.form);
-    return `<div class="lw-card-head"><span class="lw-card-img"><img src="${esc(full(av))}" alt="" onerror="this.src='${esc(thumb(av))}';this.onerror=null"></span>
+    return `<div class="lw-card-head"><span class="lw-card-img"><img src="${esc(full(av))}${ui.bust ? `?t=${ui.bust}` : ''}" alt="" onerror="this.src='${esc(thumb(av))}';this.onerror=null"></span>
             <div><h2>${esc(nameOf(av) || av)}</h2><small>${t ? `обличье эпохи «${esc(t.label)}» · база — ${esc(nameOf(t.base) || t.base)}` : esc(av)}</small>
-            <div class="lf-chips wrap">${cur ? '<span class="lf-chip on">выбрана сейчас</span>' : `<button class="lf-chip" data-act="ps-use">${icon('check')} выбрать</button>`}</div></div></div>
+            <div class="lf-chips wrap">${cur ? '<span class="lf-chip on">выбрана сейчас</span>' : `<button class="lf-chip" data-act="ps-use">${icon('check')} выбрать</button>`}<label class="lf-chip lw-file">${icon('image')} картинка<input type="file" accept="image/png,image/jpeg,image/webp" data-in="ps-pic" hidden></label></div></div></div>
         ${ro ? `<div class="lw-note">${icon('layers')} Это обличье повторяет базовую персону${t.patches.length ? ` с заменами эпохи (${t.patches.length})` : ''}. В другой эпохе она — другой человек: другой характер, другие отношения.
             <button class="lf-btn primary full" data-act="ps-own">${icon('pencil')} Своя карточка для этой эпохи</button></div>` : ''}
         ${!ro && t && hasOwn(av) ? `<div class="lw-note ok">${icon('check')} У этого обличья своя карточка: базовую оно больше не повторяет, и ядро эпох его текст не затрёт. <button class="lf-link" data-act="ps-unown">вернуть к базовой</button></div>` : ''}
@@ -494,6 +508,8 @@ async function click(act, el) {
         case 'ps-tab': ui.tab = el.dataset.v; closeSide(); winRender(); return;
         case 'ps-open': showCard(el.dataset.av); return;
         case 'ps-ghosts': ui.hidden = !ui.hidden; winRender(); return;
+        // на айфоне иконка персон может открывать это окно (Веб-патч): на одно нажатие прошу его пропустить
+        case 'ps-stock': closeWin(); setTimeout(() => { globalThis.__lfStockPanel = Date.now(); document.querySelector('#persona-management-button > .drawer-toggle .drawer-icon')?.click(); }, 220); return;
         case 'ps-use': {
             const m = await personasMod();
             if (!m) throw new Error('эта версия ST не даёт расширениям выбирать персону');
@@ -602,6 +618,18 @@ function change(el) {
         if (k === 'ps-n-kind') { x.kind = el.value; delete x.forms; }
         if (k === 'ps-n-ok') { if (el.checked) delete x.ok; else x.ok = false; }
         save(); try { A.updatePrompt?.(); } catch { /* */ } winRender();
+        return true;
+    }
+    if ((k === 'ps-pic' || k === 'ps-new') && el.files?.[0]) {
+        const f = el.files[0], av = ui.av;
+        (async () => {
+            if (k === 'ps-pic') { await uploadAva(f, av); winRender(); if (ui.av === av) sideRender(); A.toast('success', 'Картинка новая', '✦ Персоны', { timeOut: 2000 }); return; }
+            const name = await askText('Как зовут персону?');
+            if (!name) return;
+            const id = await uploadAva(f), m = await personasMod();
+            if (m?.initPersona) await m.initPersona(id, name, '', ''); else { pu().personas[id] = name; writeDesc(id, ''); A.ctx().saveSettingsDebounced(); }
+            await loadFiles(); showCard(id);
+        })().catch(e => A.toast('warning', esc(String(e?.message || e)), '✦ Персоны', { timeOut: 7000 }));
         return true;
     }
     if (k === 'ps-ref') {

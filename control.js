@@ -540,6 +540,7 @@ function renderCC() {
     <div class="cc-label">Окна</div>
     <div class="cc-grid small">
         <button class="cc-tile" data-cc="win" data-v="personas">${icon('user')}<span>Персоны</span></button>
+        <button class="cc-tile" data-cc="win" data-v="cards">${icon('users')}<span>Карточки</span></button>
         <button class="cc-tile" data-cc="win" data-v="books">${icon('folder')}<span>Библиотека</span></button>
         <button class="cc-tile" data-cc="win" data-v="exts">${icon('puzzle')}<span>Расширения</span></button>
         <button class="cc-tile" data-cc="win" data-v="link">${icon('plug')}<span>Подключение</span></button>

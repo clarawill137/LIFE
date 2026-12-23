@@ -106,7 +106,7 @@ const TREE = [
     ] },
 ];
 
-const WINS = { personas: ['Персоны', 'idcard'], books: ['Лорбуки', 'book'], exts: ['Расширения', 'puzzle'], link: ['Подключение', 'plug'] };
+const WINS = { personas: ['Персоны', 'idcard'], cards: ['Карточки и группа', 'users'], books: ['Лорбуки', 'book'], exts: ['Расширения', 'puzzle'], link: ['Подключение', 'plug'] };
 
 const group = (id) => TREE.find(g => g.id === id);
 const esc = (v) => A.esc(v);
