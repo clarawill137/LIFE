@@ -198,7 +198,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt, duoLiveFor } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '1.16.2';
+const VERSION = '1.16.3';
 const PROMPT_KEY = 'life_move';
 // 0.90 (SunnyMemories «якорь глубины», «Берём»): «Последние дни» — на одном месте промпта, сдвигается раз в N ответов.
 // Начало промпта до этого места не меняется — кэш Opus (claude.cachingAtDepth в config.yaml таверны) не слетает.
@@ -5225,7 +5225,7 @@ jQuery(async () => {
     try {
         initGpt(extApi);      // 1.12: своё для GPT — до подгонки: та считает уже готовое
         initFit({ ...extApi, unswiped: (type, fn) => unswiped(type, fn) });
-        initRoll(extApi);     // 1.16.2: {{random}} в книгах — один раз на ход: у свайпов одно начало запроса, и за него не платят заново
+        initRoll(extApi);     // 1.16.3: случайное из книг не портит начало запроса; образцы голоса — под её постом, на каждый свайп новые
         initNutro({ ...extApi, piece: () => morePiece(), aliasesOf: (n) => aliasTable()[canonName(n)] || [], genActive: () => genActive, openPult: () => openPult(), sceneBrief: () => sceneBrief(-1), fightNow: () => fightNow(), duoWith: (S) => duoLiveFor(S), thick: (i, t) => noteRewrite(i, t, { src: 'nut' }),
             fitLine: () => [fitLine(), gptLine()].filter(Boolean).join(' · '), fitHtml: () => fitHtml(), fitClick: (a, el) => fitClick(a, el), gptHtml: () => gptHtml(), gptClick: (a, el) => gptClick(a, el) });
         painters.push((el, id) => paintNutro(el, id));
