@@ -97,6 +97,17 @@ export function addProse(mes, prose, glue = '\n\n') {
     return `${head}${head ? glue : ''}${p}${tail ? `\n\n${tail}` : ''}`;
 }
 
+const IMG = /<img\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
+const orderOf = (tag) => (tag.match(/data-iig-instruction\s*=\s*("[^"]*"|'[^']*')/i) || [])[1] || '';
+/** Текст готовился не одну секунду, а картинка в посте за это время дорисовалась: вместо заглушки — та, что уже стоит (1.16.1). */
+export function keepImgs(text, now) {
+    const t = String(text || '');
+    if (!t.includes('[IMG:')) return t;
+    const have = new Map();
+    for (const tag of String(now || '').match(IMG) || []) if (!tag.includes('[IMG:') && orderOf(tag)) have.set(orderOf(tag), tag);
+    return have.size ? t.replace(IMG, (tag) => (tag.includes('[IMG:') && have.get(orderOf(tag))) || tag) : t;
+}
+
 /** Заголовок свёрнутого блока. */
 export function sumOf(full) {
     const m = String(full || '').match(/<summary\b[^>]*>([\s\S]*?)<\/summary>/i);

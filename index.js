@@ -10,7 +10,7 @@ import { initInst, instPrompt, instTagPrompt, instTagTake, instTagStrip, paintIn
 import { bank, bankNow, bankState, moneyView, autopay, payBill, payLoan, addBill, delBill } from './money.js';
 import { chatImages, imageNear, imagesBetween, imagesWith, lightbox, playCut, periodOf, PERIODS, setSceneBg, Music, uploadTrack, resetImages } from './media.js';
 import { initSim, simCfg, simChronOpts, simAfterPost, simPrompt, simClick, simSetPetImg, renderLife, renderPet, petsRowHtml, renderRoom, roomButton, renderRumors, simSceneHtml, itemHistoryHtml, initChipFor , lifeKey as simLifeKey } from './sim.js';
-import { initErrors } from './errors.js';
+import { initErrors, whyOf } from './errors.js';
 import { peopleDedupe, peopleDropCards, peopleClaimEra, renderPeople, peopleClick, peoplePrompt, npcImg, peopleSetImg, findPerson, peopleList } from './people.js';
 import { agendaClick, agendaCfgHtml, agendaUpdate } from './agenda.js';
 import { initMood, MOOD_RULE, normalizeScene, moodPrompt, moodHtml, setMood, cycleIntim, moodNow, moodBrief, setTone, toggleIntimOpt, sceneLabel, cycleBond, setBondTone, bondOnlyHtml } from './mood.js';
@@ -118,8 +118,8 @@ import { initNutro, nutroPrompt, nutroClick, nutroHtml, paintNutro } from './nut
 import { initFit, fitStash, fitLine, fitHtml, fitClick } from './fit.js';
 import { initGpt, gptLine, gptHtml, gptClick } from './gpt.js';
 import { initMore, moreOk, moreBtn, moreBase, moreActive, moreBusy, moreIntercept, moreLast, moreClick, moreLayers, morePiece, moreTarget, paintMore } from './more.js';
-import { initOther, keepModel, otherBtn, otherClick, paintOther, panelOpen, penFor, moreBy, modelName, writers } from './other.js';
-import { initDim, dimAfter, dimClick, gapHere, paintDim } from './dim.js';
+import { initOther, keepModel, openOther, otherBtn, otherCan, otherClick, paintOther, panelOpen, penFor, moreBy, modelName, writers } from './other.js';
+import { initDim, dimAfter, dimBtn, dimCatch, dimClick, dimTap, gapHere, paintDim } from './dim.js';
 import { initTaste, tastePrompt, tasteOnce, tasteChron, tasteAfterPost, paintTaste, tasteClick, tasteHtml, polish, tasteSnap, tasteEdited, tasteGenEnd, paintOocBar, oocFor, oocPrompt, junkOf } from './taste.js';
 import { initArt, onArtClick, artOnReceived, artTidy, paintArt, onArtPick } from './art.js';
 import { initShots, paintShots, onShotClick, shoot as shootShot, styleChips, chatStyle, styleText, styleName, shotAct, SHOT_STYLES, shotsHeal } from './shots.js';
@@ -197,7 +197,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt, duoLiveFor } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '1.16.0';
+const VERSION = '1.16.1';
 const PROMPT_KEY = 'life_move';
 // 0.90 (SunnyMemories «якорь глубины», «Берём»): «Последние дни» — на одном месте промпта, сдвигается раз в N ответов.
 // Начало промпта до этого места не меняется — кэш Opus (claude.cachingAtDepth в config.yaml таверны) не слетает.
@@ -1388,13 +1388,13 @@ async function askModel(messages, maxTokens, label = '') {
     let a;
     try { a = await once(p, base); } catch (e) {
         // провайдер отказал («API request failed»: баланс, лимит, модель недоступна) — один раз запасным профилем
-        const why = String(e?.message || e);
+        const why = whyOf(e);
         console.warn(`[Life] Летописец: «${p.name}» — ${why}`);
         if (isNet(e)) throw new Error('связь с сервером таверны пропала', { cause: e });
-        if (alt === p) throw new Error(`${why} — профиль «${p.name}»: проверь баланс и модель, или задай запасной профиль (Мир → ⚙)`);
+        if (alt === p) throw new Error(`${why} — профиль «${p.name}»: проверь баланс и модель, или задай запасной профиль (Мир → ⚙)`, { cause: e });
         await new Promise(res => setTimeout(res, 1200));
         sameChat(was);
-        try { a = await once(alt, base); } catch (e2) { throw new Error(`${why} — и запасной «${alt.name}»: ${String(e2?.message || e2)}`, { cause: e2 }); }
+        try { a = await once(alt, base); } catch (e2) { throw new Error(`${why} — и запасной «${alt.name}»: ${whyOf(e2)}`, { cause: e2 }); }
     }
     sameChat(was);
     if (a.text.trim()) return a.text;
@@ -1443,7 +1443,7 @@ async function askDeep(messages, maxTokens, label = '') {
     let text = '';
     try { text = await once(base); } catch (e) {
         if (isNet(e)) throw new Error('связь с сервером таверны пропала', { cause: e });
-        throw new Error(`умная модель («${p.name}»${ch.deepModel ? `, ${ch.deepModel}` : ''}): ${String(e?.message || e)} — проверь имя модели и баланс (Мир → ⚙)`);
+        throw new Error(`умная модель («${p.name}»${ch.deepModel ? `, ${ch.deepModel}` : ''}): ${whyOf(e)} — проверь имя модели и баланс (Мир → ⚙)`, { cause: e });
     }
     sameChat(was);
     if (text.trim()) return text;
@@ -2517,6 +2517,8 @@ function hookChat() {
 
 async function onChatClick(ev) {
     try { if (onPromptClick(ev)) return; } catch (e) { console.warn('[Life] промты', e); }
+    // 1.16.1: «🌒 покажу место» — тап по абзацу, где модель проскочила
+    try { if (dimTap(ev)) return; } catch (e) { console.warn('[Life] раскрыть: место', e); }
     // режим правки поста: тап по абзацу
     try { if (fixTap(ev)) return; } catch (e) { console.warn('[Life] правка', e); }
     try { if (onArtPick(ev)) return; } catch (e) { console.warn('[Life] карточка', e); }
@@ -4955,6 +4957,7 @@ function onChatChanged() {
     // 0.18.12: исключение — пост, где картинка карточки висит второй раз (см. art.js), перерисовывается он один
     setTimeout(() => { try { artTidy(); } catch (e) { console.warn('[Life] карточки', e); } }, 2500);
     { const c0 = ctx().chatId; setTimeout(() => { if (hasChat() && ctx().chatId === c0 && !genActive) chronCatch(); }, 14000); }   // 1.10
+    { const c0 = ctx().chatId; setTimeout(() => { try { if (hasChat() && ctx().chatId === c0 && !genActive) dimCatch(); } catch (e) { console.warn('[Life] затемнение: готовый ответ', e); } }, 9000); }   // 1.16.1
     // 0.18.7: на открытии чата старые посты НЕ трогаем и не перерисовываем — после 0.18.4 Safari падал,
     // как только долистывали до конца чата (перерисованный последний пост). Огрызок чинится только у нового поста.
 }
@@ -5064,7 +5067,7 @@ globalThis.LifeBridge = {
     version: VERSION,
     // 0.93: соседи присоединяются к разбору её поста («Не пропусти»): f(u) → { system, input, tokens, take(json) } или null
     joins: Array.isArray(globalThis.LifeBridge?.joins) ? globalThis.LifeBridge.joins : [],
-    api: { ...simApi, icon, uploadImage, fileToJpeg, openHub, renderSoon, hasChat, decorateSoon,
+    api: { ...simApi, icon, uploadImage, fileToJpeg, openHub, renderSoon, hasChat, decorateSoon, whyOf,
         // 1.2: переписать абзац с цитатой по указанию (сторож Будуара) и перерисовать подписи под постами
         fix: { quote: (i, q, task, who) => rewriteQuote(i, q, task, who) },
         paintSoon: () => decorateSoon(80),
@@ -5166,6 +5169,7 @@ jQuery(async () => {
     initTwists({ ...simApi, plainText, peopleList, onArm: () => disarmOnce() });
     initHurt(simApi);
     const extApi = { ...simApi, icon, chronOf, plainText, hash, genIdle, imgs, imagesBetween, openHub, paintSoon: () => decorateSoon(80) };
+    extApi.whyOf = whyOf;                     // 1.16.1: настоящая причина отказа модели — словами
     extApi.hereNow = () => hereNow(extApi);   // 1.11: кто в сцене, и когда Horae молчит (новый чат): говорившие и названные, а не вся группа
     // 1.13: о каких праздниках уже говорит сосед (Hearthtide) — «Сезон» и «Календарь» их не повторяют
     extApi.daysTold = () => bridgeEach(x => x.daysTold?.(), 'праздники').flat().filter(Boolean);
@@ -5352,7 +5356,7 @@ jQuery(async () => {
     addRecs((i) => coreRecs(i), calRecs, stanceRecs, ritualRecs, stepsRecs, shardsRecs, johariRecs, trigRecs, hurtRecs, simRecs, innerRecs, replyRecs, echoRecs);
     addRecs(rulesRecs);
     hubMods.push({ pre: 'rec-', click: recsClick, label: 'Что записал пост' });
-    initFix({ ...extApi, moreOk, moreBtn, otherBtn, gapHere: (i, line, hint) => gapHere(i, line, hint), gapCan: (i) => moreOk(i) && writers(i).length > 0, openHub, closeHub, queueChron: (i) => queueChron(i), shootPost: (i, kind, at) => shootShot(i, { kind, at }), recsSheet: (i) => recsSheet(i), guideSheet: (k) => guideSheet(k), coreOf: (w) => coreOf(w),
+    initFix({ ...extApi, moreOk, moreBtn, dimBtn, otherBtn, gapHere: (i, line, hint) => gapHere(i, line, hint), gapCan: (i) => moreOk(i) && writers(i).length > 0, openHub, closeHub, queueChron: (i) => queueChron(i), shootPost: (i, kind, at) => shootShot(i, { kind, at }), recsSheet: (i) => recsSheet(i), guideSheet: (k) => guideSheet(k), coreOf: (w) => coreOf(w),
         // 1.2.1: кнопки соседей у абзаца (мост: line) — «🌹 В Будуар»
         lineActs: () => bridgeMods.filter(m => m.line && typeof m.line.run === 'function').map(m => ({ id: m.id, ico: m.line.ico || '✦', label: m.line.label || m.id, sub: m.line.sub || '' })),
         lineRun: (id, i, line, sent, who) => bridgeMods.find(m => m.id === id)?.line?.run?.(i, line, sent, who),
@@ -5654,7 +5658,7 @@ jQuery(async () => {
     } catch (e) { console.warn('[Life] другой моделью', e); }
     // 1.16: 🌒 затемнение — найти, где ответ проскочил сцену любви, и вписать её туда другой моделью; карта поста и сверка повторов (dim.js)
     try {
-        initDim({ ...extApi, genActive: () => genActive, moreOk, moreTarget, moreBusy, moreLayers, morePiece, moreBy: (i, id, o) => moreBy(i, id, o), writers, penFor, panelOpen, modelName });
+        initDim({ ...extApi, genActive: () => genActive, moreOk, moreTarget, moreBusy, moreLayers, morePiece, moreBy: (i, id, o) => moreBy(i, id, o), writers, penFor, panelOpen, otherCan, openOther, modelName });
         chatClicks.push((act, el) => dimClick(act, el));
         hubMods.push({ pre: 'dm-', click: dimClick, label: 'Раскрыть' });
     } catch (e) { console.warn('[Life] затемнение', e); }

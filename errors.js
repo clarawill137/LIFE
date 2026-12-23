@@ -75,6 +75,19 @@ const RULES = [
     },
 ];
 
+const BRIEF = { server: 'таверна не достучалась до своего сервера', auth: 'ключ не подошёл', money: 'кончились деньги у провайдера', rate: 'слишком много запросов подряд', block: 'ответ съел фильтр провайдера', context: 'не влезло в модель', busy: 'модель перегружена или не успела', empty: 'пустой ответ', model: 'такой модели нет', net: 'нет связи с провайдером', bad: 'провайдер не понял запрос' };
+/** Почему запрос не вышел — коротко и словами. Таверна прячет причину внутрь ошибки: наружу идёт одно «API request failed» (1.16.1). */
+export function whyOf(e) {
+    const all = [];
+    for (let x = e, k = 0; x && k < 6; x = x.cause, k++) { const t = String(x?.message ?? x ?? '').replace(/\s+/g, ' ').trim(); if (t) all.unshift(t); }
+    const raw = (all.find(t => !/^API request failed\.?$/i.test(t)) || '').replace(/^API request failed:\s*/i, '');
+    if (!raw) return 'провайдер отказал и не сказал почему';
+    if (/[а-яё]{3}/i.test(raw)) return raw;                                    // это уже наши слова
+    if (/load failed|failed to fetch|connection (?:was )?lost|network ?(?:error|connection)|offline/i.test(raw)) return 'связь прервалась';
+    const r = RULES.find(x => x.re.test(raw)), own = raw.length > 110 ? `${raw.slice(0, 109).trimEnd()}…` : raw;
+    return r ? `${BRIEF[r.id]} (${own})` : own;
+}
+
 function plain(v) {
     const d = document.createElement('div');
     d.innerHTML = String(v ?? '');

@@ -9,7 +9,7 @@
 // Чат сохраняется один раз, в конце починки (он ~40 МБ — каждое сохранение на айфоне ощутимо).
 
 import { cutTail, tidyMessage, tidyHold } from './tidy.js';
-import { topBlocks } from './postcut.js';
+import { keepImgs, topBlocks } from './postcut.js';
 
 let A = null;
 let stoppedAt = 0;
@@ -190,6 +190,7 @@ export async function setMesText(i, text) {
 export async function applyMes(i, m, text) {
     const c = A.ctx();
     const old = m.mes;
+    text = keepImgs(text, old);                 // пока текст готовился, картинка могла дорисоваться — заглушкой её не затирать
     if (old === text) return false;
     m.mes = text;
     if (Array.isArray(m.swipes) && m.swipe_id != null && m.swipes[m.swipe_id] === old) m.swipes[m.swipe_id] = text;

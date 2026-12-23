@@ -11,9 +11,14 @@
 //  • сверка — абзацы нового куска, которые повторяют пост другими словами, срезаются, а кусок целиком по второму кругу
 //    просится заново (один раз).
 // Пишет всё more.js (поток, обрыв связи, «другое», «убрать»), модель на один раз ставит other.js. Чистые функции гоняются в node.
+// 1.16.1: у неё карточки не было ни разу («Где оно?»). Через минуту после ответа SLAY вписывает в пост адрес дорисованной
+// картинки — ровно пока дешёвая модель ищет место, — а карта хранилась, только если текст поста остался тем же знак в знак.
+// Теперь сверяется проза. И ничего больше не молчит: кнопка «🌒 раскрыть» всегда в ряду, под ней видно «ищу», «не вышло —
+// почему» и «покажи место» (тап по абзацу); готовый ответ, на который ещё не смотрели, смотрится при открытии чата.
 
 import { splitPost, topBlocks } from './postcut.js';
 import { moodNow } from './mood.js';
+import { matchLine, tappedText } from './fix.js';
 
 let A = null;
 const esc = (v) => A.esc(v);
@@ -54,6 +59,9 @@ export function paras(mes) {
     }
     return out;
 }
+
+/** Отпечаток прозы: картинка дорисовалась, плашки пересобрались — отпечаток тот же. */
+const proseKey = (mes) => A.hash(paras(mes).map(x => x.text).join('\n'));
 
 const reEsc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** Фраза q в сыром абзаце — сквозь разметку и знаки; модель могла чуть переврать края. → { at, end } или null. */
@@ -334,7 +342,7 @@ const asking = new Map();
 export function scout(i, base, { place = 0 } = {}) {
     const m = A.chatArr()[i];
     if (!m) return Promise.resolve(null);
-    const h = A.hash(base), have = !place && mapOf(i);
+    const h = proseKey(base), have = !place && mapOf(i);
     if (have && have.h === h) return Promise.resolve(have);
     const key = `${vkey(i)}:${h}:${place}`;
     if (asking.has(key)) return asking.get(key);
@@ -343,43 +351,76 @@ export function scout(i, base, { place = 0 } = {}) {
         role: 'user', content: `ХОД ИГРОКА (${U}):\n${A.cut(herMove(i), 16000) || '—'}\n\nОТВЕТ (${N}):\n${ps.map(x => `[${x.n}] ${x.text}`).join('\n')}`,
     }], 3500, { check: (j) => Array.isArray(j.done) || Array.isArray(j.gaps), what: 'Карта поста' }).then((j) => {
         const r = { h, ...normScout(j, ps, place), at: Date.now() };
-        if (!place && vkey(i) === vk && A.chatArr()[i] === m && A.hash(m.mes) === h) keepMap(i, r);
+        const now = A.chatArr()[i];                              // чат могли перечитать с диска — пост тогда другой объект, а текст тот же
+        // правили сам текст (редактор, она) — находка в силе, пока фраза на месте
+        if (!place && now && vkey(i) === vk && (proseKey(now.mes) === h || r.gaps.some(g => spotOf(now.mes, g)))) keepMap(i, r);
         return r;
     }).finally(() => asking.delete(key));
     asking.set(key, p);
     return p;
 }
 
+// ───────────── поиск: что с ним сейчас ─────────────
+
+const look = new Map();      // vkey → { m, s: 'run' | 'here' | 'err', why, hint } — живёт в памяти страницы
+let pick = null;             // { m, k: vkey, hint, none } — жду, что она покажет место тапом
+/** Состояние поста i. m — сам пост: на том же месте мог появиться другой ответ (перегенерировала), чужое ему не достаётся. */
+const lookOf = (i) => { const x = look.get(vkey(i)); return x && x.m === A.chatArr()[i] ? x : null; };
+const waits = (i) => !!pick && pick.k === vkey(i) && pick.m === A.chatArr()[i];
+/** 'run' — ищу, 'here' — смотрю показанное место, 'err' — не вышло, 'pick' — жду тапа по абзацу, '' — ничего. */
+export const dimState = (i) => (waits(i) ? 'pick' : lookOf(i)?.s || '');
+const mark = (k, v) => { if (v) look.set(k, v); else look.delete(k); A.paintSoon?.(); };
+
+/** Причина в строку под постом: без подробностей провайдера и без совета про профиль. */
+const brief = (e) => one(A.whyOf?.(e) || e?.message || e, 220).replace(/^Карта поста:\s*/, '').split(/ — |; | и с запасом/)[0].replace(/\s*\([^()]*(?:\)|…)?$/, '');
+/** Найти затемнения в посте i, на глазах. → места (может, и ни одного); null — не вышло, причина — под постом (quiet — и не скажет). */
+export async function lookAt(i, { hint = '', quiet = false } = {}) {
+    const m = A.chatArr()[i], k = vkey(i);
+    if (!m || lookOf(i)?.s === 'run') return null;
+    if (waits(i)) pick = null;
+    mark(k, { m, s: 'run' });
+    try { await scout(i, m.mes); mark(k); return vkey(i) === k ? gapsOf(i) : null; } catch (e) {
+        if (e?.stale) { mark(k); return null; }
+        console.warn('[Life] затемнение: карта', e);
+        const g = vkey(i) === k ? fadeGuess(paras(A.chatArr()[i].mes)) : [];     // модель не ответила — хоть на глаз
+        if (g.length) keepMap(i, { h: proseKey(A.chatArr()[i].mes), done: [], now: '', open: [], gaps: g, edge: false, at: Date.now() });
+        mark(k, g.length || quiet ? null : { m: A.chatArr()[i], s: 'err', why: brief(e), hint });
+        return g.length ? gapsOf(i) : null;
+    }
+}
+
 // ───────────── после ответа: не затемнил ли ─────────────
 
 const hot = () => { try { const n = moodNow(); return n.intimMode !== 'off' && (n.intimOn || n.intimLevel >= 1); } catch { return false; } };
-/** Ответ готов и причёсан: в сцене любви посмотреть, не ушёл ли автор в затемнение (один дешёвый запрос на ответ). */
-export async function dimAfter(i) {
-    if (!dimOn() || !A.hasChat() || !hot() || i !== A.moreTarget() || !A.writers?.(i).length || mapOf(i)) return;
-    const m = A.chatArr()[i], sw = m.swipe_id ?? 0, mes = m.mes;
-    if (words(bare(mes)).length < 150) return;
-    let r = null;
-    try { r = await scout(i, mes); } catch (e) {
-        if (e?.stale) return;
-        console.warn('[Life] затемнение: карта', e);
-        r = { h: A.hash(mes), done: [], now: '', open: [], gaps: fadeGuess(paras(mes)), edge: false, at: Date.now() };
-        if (A.chatArr()[i] === m && r.gaps.length) keepMap(i, r);
-    }
-    if (A.chatArr()[i] !== m || (m.swipe_id ?? 0) !== sw || i !== A.moreTarget()) return;
-    A.paintSoon?.();
-    const by = S().auto ? dimBy(i) : '';
-    if (by && gapsOf(i).length && !A.genActive?.()) {
+/** Ответ готов и причёсан: в сцене любви посмотреть, не ушёл ли автор в затемнение (один дешёвый запрос на ответ).
+ *  open — пост не новый (открыла чат): показать место можно, а раскрывать самой — нет: за это платят. */
+export async function dimAfter(i, { open = false } = {}) {
+    if (!dimOn() || !A.hasChat() || !hot() || i !== A.moreTarget() || !A.writers?.(i).length || mapOf(i) || dimState(i)) return;
+    const k = vkey(i);
+    if (words(bare(A.chatArr()[i].mes)).length < 150) return;
+    const g = await lookAt(i, { quiet: open });                  // не просила — и о неудаче молчу, кнопка на месте
+    if (!g?.length || vkey(i) !== k || i !== A.moreTarget()) return;
+    const by = S().auto && !open ? dimBy(i) : '';
+    if (by && !A.genActive?.() && !A.moreBusy()) {
         A.toast('info', `Здесь затемнено — раскрывает ${esc(A.modelName(by))}. Не нужно — «⏹ хватит» под постом.`, '🌒 Раскрыть', { timeOut: 5000 });
         openGap(i, 0, by).catch(e => console.warn('[Life] раскрыть', e));
     }
 }
+/** Готовый ответ, на который ещё не смотрели: обновила страницу, вернулась в чат. Только свежий — старые смотрит кнопка. */
+export function dimCatch() {
+    const i = A.moreTarget();
+    if (i < 0 || A.genActive?.() || !A.moreOk(i) || !(Date.now() - Date.parse(A.chatArr()[i].send_date || '') < 36 * 36e5)) return;
+    dimAfter(i, { open: true }).catch(e => console.warn('[Life] затемнение', e));
+}
 
+let gmemo = null;            // последний разбор: спрашивают на каждой отрисовке, а пост — десятки тысяч знаков
 /** Места, которые ещё можно раскрыть. */
 export function gapsOf(i) {
     const r = mapOf(i), m = A.chatArr()[i];
-    if (!r || !m) return [];
-    const used = A.moreLayers?.(i).filter(x => x.gap).map(x => low(x.gap.q)) || [];
-    return arr(r.gaps).filter(g => !(g.q && used.includes(low(g.q))) && spotOf(m.mes, g));
+    if (!r?.gaps?.length || !m) return [];
+    const used = (A.moreLayers?.(i) || []).filter(x => x.gap).map(x => low(x.gap.q)), key = used.join('|');
+    if (gmemo?.r !== r || gmemo.mes !== m.mes || gmemo.key !== key) gmemo = { r, mes: m.mes, key, list: r.gaps.filter(g => !(g.q && used.includes(low(g.q))) && spotOf(m.mes, g)) };
+    return gmemo.list;
 }
 /** Кто раскрывает: выбранная в прошлый раз, иначе первая из тех, кто может. */
 export const dimBy = (i) => A.penFor?.(i, A.writers?.(i) || []) || '';
@@ -396,22 +437,83 @@ export async function gapHere(i, line, hint = '') {
     if (!m || !by) return false;
     const x = paras(m.mes).find(y => y.raw === line) || paras(m.mes).find(y => low(y.text) === low(bare(line)));
     if (!x) throw new Error('абзац уже поменялся — тапни заново');
+    const k = vkey(i);
     let g = null;
-    try { g = (await scout(i, m.mes, { place: x.n }))?.gaps?.[0] || null; } catch (e) { if (e?.stale) throw e; console.warn('[Life] раскрыть: место', e); }
+    mark(k, { m, s: 'here' });
+    try { g = (await scout(i, m.mes, { place: x.n }))?.gaps?.[0] || null; } catch (e) { if (e?.stale) throw e; console.warn('[Life] раскрыть: место', e); } finally { mark(k); }
     return openGap(i, 0, by, { hint, gap: g || { p: x.n, q: '', skip: '', now: '', rest: '', line: x.raw } });
+}
+
+// ───────────── место показывает она ─────────────
+
+/** Ждать тапа по абзацу. none — потому что сама не нашла. */
+export function askPlace(i, { hint = '', none = false } = {}) {
+    if (!dimBy(i)) { A.openOther?.(i); return; }                 // дописать некому — выбрать модель
+    look.delete(vkey(i));
+    pick = { m: A.chatArr()[i], k: vkey(i), hint, none };
+    A.paintSoon?.();
+}
+/** Тап по абзацу, пока ждём место (из onChatClick, раньше правки). true — тап наш. */
+export function dimTap(ev) {
+    if (!pick) return false;
+    const el = ev.target.closest?.('#chat .mes'), i = Number(el?.getAttribute('mesid')), p = ev.target.closest?.('.mes_text > p:not(.lf-duo-h), .mes_text > blockquote');
+    if (!el || !p || !waits(i) || !A.moreOk(i) || A.panelOpen?.(i)) return false;      // открыт выбор модели — тапы по тексту обычные
+    ev.preventDefault();
+    ev.stopPropagation();
+    const line = matchLine(A.chatArr()[i].mes, tappedText(p, ev));
+    if (!line) { A.toast('info', 'Не нашла этот кусок в тексте поста — тапни по обычному абзацу', '🌒 Раскрыть', { timeOut: 2200 }); return true; }
+    const { hint } = pick;
+    pick = null;
+    p.classList.add('lf-veil-at');                                // видно, что место взято: сам кусок пишется ниже, под постом
+    A.toast('info', `Смотрю, что здесь пропущено. Допишет ${esc(A.modelName(dimBy(i)))}`, '🌒 Раскрыть', { timeOut: 3500 });
+    gapHere(i, line, hint).catch(e => A.toast('warning', esc(A.whyOf?.(e) || String(e?.message || e)), '🌒 Раскрыть', { timeOut: 5000 })).finally(() => p.classList.remove('lf-veil-at'));
+    return true;
 }
 
 // ───────────── под постом ─────────────
 
+const cardAt = (i) => { const r = mapOf(i); return r && !r.x ? { g: gapsOf(i), edge: r.edge && !(A.moreLayers?.(i) || []).length } : { g: [], edge: false }; };
+/** Кнопка в ряду «✎ править» (fix.js): она есть всегда, нашлось место или нет. */
+export function dimBtn(id) {
+    if (!dimOn() || !A.otherCan?.(id)) return '';
+    const st = dimState(id), c = cardAt(id), on = st || c.g.length || c.edge;
+    return `<button class="lf-fix-btn lf-veil-btn${on ? ' on' : ''}" data-act="dm-look" data-mes="${id}" title="Место, где модель проскочила главное одной фразой, — впишет другая модель; остальной текст не изменится">🌒 <span>${st === 'run' ? 'ищу…' : 'раскрыть'}</span></button>`;
+}
+/** Тап по «🌒 раскрыть»: карточка видна — убрать; место известно — показать; не смотрели — посмотреть; не нашла — спросить место. */
+export async function dimAsk(i, hint = '') {
+    const st = dimState(i), k = vkey(i), c = cardAt(i);
+    if (st === 'run' || st === 'here') return;
+    A.openOther?.(i, false);
+    if (st) { pick = null; mark(k); return; }
+    const r = mapOf(i), seen = !!r && r.h === proseKey(A.chatArr()[i].mes);
+    if (c.g.length || c.edge) { r.x = true; A.saveMeta(); A.paintSoon?.(); return; }
+    if (!dimBy(i)) { A.openOther?.(i); return; }
+    if (r?.x) { delete r.x; A.saveMeta(); const x = cardAt(i); if (x.g.length || x.edge) { A.paintSoon?.(); return; } }
+    if (!seen) { const g = await lookAt(i, { hint }); if (!g || g.length || vkey(i) !== k || cardAt(i).edge) return; }
+    askPlace(i, { hint, none: true });
+}
+
+function cardHtml(id) {
+    const st = dimState(id), by = dimBy(id), name = esc(A.modelName(by));
+    const b = (act, t, k = 0) => `<button data-act="${act}" data-mes="${id}" data-k="${k}">${t}</button>`;
+    const box = (body, foot = []) => `<div class="lf-veil lf-own${st ? ` ${st}` : ''}">${body}${foot.length ? `<div class="lf-veil-f">${foot.join('')}</div>` : ''}</div>`;
+    const line = (t) => `<div class="lf-veil-s">🌒 <span>${t}</span></div>`;
+    if (st === 'run') return box(line('Ищу, где затемнено…'));
+    if (st === 'here') return box(line('Смотрю, что здесь пропущено…'));
+    if (st === 'err') return box(line(`Не посмотрела: ${esc(lookOf(id).why)}`), [b('dm-again', '↻ ещё раз'), b('dm-place', 'покажу место'), b('dm-x', '✕')]);
+    if (st === 'pick') return box(line(`${pick.none ? 'Затемнения не нашла. Если оно есть — тапни' : 'Тапни'} в посте абзац, где проскочено: ${name} допишет прямо туда.`), [b('ot-open', 'настроить'), b('dm-x', '✕ не надо')]);
+    const c = cardAt(id);
+    if (!by || !(c.g.length || c.edge)) return '';
+    return box((c.g.length ? c.g : [null]).map((x, k) => `<div class="lf-veil-r"><span>🌒 ${x ? `<q>${esc(one(x.q, 70))}</q>` : 'Сцена встала на пороге'}</span>${b(x ? 'dm-go' : 'dm-edge', `${x ? 'раскрыть' : 'продолжить'} · ${name}`, k)}</div>`).join(''), [b('dm-place', 'другое место'), b('ot-open', 'настроить'), b('dm-x', '✕ не надо')]);
+}
+
 export function paintDim(el, id) {
-    const old = el.querySelector(':scope .lf-dim');
+    const old = el.querySelector(':scope .lf-veil');
     const row = el.querySelector(':scope .lf-fix');
-    const r = dimOn() && row && id === A.moreTarget() && !A.moreBusy() && !A.panelOpen?.(id) && A.moreOk(id) ? mapOf(id) : null;
-    const g = r && !r.x ? gapsOf(id) : [];
-    const edge = !!r && !r.x && !g.length && r.edge && !(A.moreLayers?.(id) || []).length;
-    const by = g.length || edge ? dimBy(id) : '';
-    if (!by) { old?.remove(); return; }
-    const html = `<div class="lf-dim lf-own">${(g.length ? g : [null]).map((x, k) => `<div class="lf-dim-r"><span>🌒 ${x ? `<q>${esc(one(x.q, 70))}</q>` : 'Сцена встала на пороге'}</span><button data-act="dm-${x ? 'go' : 'edge'}" data-mes="${id}" data-k="${k}">${x ? 'раскрыть' : 'дописать'} · ${esc(A.modelName(by))}</button></div>`).join('')}<div class="lf-dim-f"><button data-act="ot-open" data-mes="${id}">настроить</button><button data-act="dm-x" data-mes="${id}">✕ не надо</button></div></div>`;
+    const ok = dimOn() && row && id === A.moreTarget() && !A.moreBusy() && !A.panelOpen?.(id) && A.moreOk(id);
+    const html = ok ? cardHtml(id) : '';
+    el.classList.toggle('lf-veil-pick', !!html && dimState(id) === 'pick');
+    if (!html) { old?.remove(); return; }
     const sig = A.hash(html);
     if (old?.dataset.sig === sig) { if (row.nextElementSibling !== old) row.after(old); return; }
     const tmp = document.createElement('div');
@@ -424,9 +526,13 @@ export function paintDim(el, id) {
 export async function dimClick(act, el) {
     if (!act.startsWith('dm-')) return false;
     const i = Number(el.dataset.mes), k = Number(el.dataset.k) || 0;
+    if (act === 'dm-look') { dimAsk(i).catch(e => console.warn('[Life] раскрыть', e)); return true; }
+    const { hint = '' } = lookOf(i) || {};
+    if (act === 'dm-again') { lookAt(i, { hint }).then(g => { if (g && !g.length && !cardAt(i).edge) askPlace(i, { hint, none: true }); }).catch(e => console.warn('[Life] раскрыть', e)); return true; }
+    if (act === 'dm-place') { askPlace(i, { hint }); return true; }
     if (act === 'dm-go') { openGap(i, k, dimBy(i)).catch(e => console.warn('[Life] раскрыть', e)); return true; }
-    if (act === 'dm-edge') { A.moreBy(i, dimBy(i)).catch(e => console.warn('[Life] дописать', e)); return true; }
-    if (act === 'dm-x') { const r = mapOf(i); if (r) { r.x = true; A.saveMeta(); } A.paintSoon?.(); return true; }
+    if (act === 'dm-edge') { A.moreBy(i, dimBy(i)).catch(e => console.warn('[Life] продолжить', e)); return true; }
+    if (act === 'dm-x') { if (dimState(i)) { pick = null; mark(vkey(i)); return true; } const r = mapOf(i); if (r) { r.x = true; A.saveMeta(); } A.paintSoon?.(); return true; }
     if (act === 'dm-auto') { S().auto = !S().auto; A.saveSettings(); A.paintSoon?.(); return true; }
     return false;
 }
@@ -435,6 +541,7 @@ export const dimAuto = () => S().auto === true;
 export function initDim(api) {
     A = api;
     const { eventSource, eventTypes: E } = A.ctx();
+    if (eventSource && E?.CHAT_CHANGED) eventSource.on(E.CHAT_CHANGED, () => { look.clear(); pick = null; });
     if (eventSource && E?.CHAT_COMPLETION_PROMPT_READY) eventSource.on(E.CHAT_COMPLETION_PROMPT_READY, (d) => {
         try { const kind = d?.dryRun || !Array.isArray(d?.chat) ? '' : A.morePiece?.(); if (kind) tidyPiece(d.chat, kind); } catch (e) { console.warn('[Life] подхват: запрос', e); }
     });

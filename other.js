@@ -1,23 +1,22 @@
 // ⇄ Другой моделью — на один раз (1.15). Её мысль: Астра ведёт сцену лучше всех, а постель не дописывает — «мб продолжить другой
 // моделью?». Одна модель остаётся основной, а один ответ (или его продолжение) пишет другая; потом основная возвращается сама.
-//   ⤓ дописать — «Продолжить» (more.js) другой моделью: текст поста остаётся, она пишет с его последней строки;
+//   ⤓ продолжить — «Продолжить» (more.js) другой моделью: текст поста остаётся, она пишет с его последней строки;
 //   ↻ заново — свайп другой моделью.
 // Подмена — в настройке таверны, только на время этого запроса: всё, что зависит от модели («Нутро», подгонка, своё для GPT), видит
 // уже ту, что пишет. Вкладку закрыли посреди ответа — прежняя модель вернётся при загрузке (settings.modelBack). Список — модели, которые
 // уже писали в этом чате, по частоте. Только OpenRouter: у прямых подключений модель другого вендора — это другой ключ.
-// 1.16: сперва выбираешь модель, потом — что ей делать: 🌒 раскрыть затемнение (dim.js), ⤓ дописать, ↻ заново. Поле «что дописать»;
+// 1.16: сперва выбираешь модель, потом — что ей делать: 🌒 раскрыть затемнение (dim.js), ⤓ продолжить, ↻ заново. Поле «что дописать»;
 // «+» — любая модель из списка таверны, она запоминается; если ответ писала не та, что стоит сейчас, нынешняя тоже может его дописать.
 
 import { modelNow } from './nutro.js';
 import { moreTarget, moreOk, moreBusy, moreRun, modelOf, serverWrites } from './more.js';
-import { dimAuto, dimOn, gapsOf, openGap, scout } from './dim.js';
+import { askPlace, dimAuto, dimOn, gapsOf, lookAt, openGap } from './dim.js';
 import { reroll } from './taste.js';
 
 let A = null;
 let held = null;             // { was, id } — чужая модель стоит прямо сейчас
 let openAt = '';             // у какого поста раскрыт выбор
 let finding = false;         // открыт поиск модели
-let looking = '';            // у какого поста ищем затемнение
 const esc = (v) => A.esc(v);
 
 // ───────────── чистая часть ─────────────
@@ -139,9 +138,13 @@ export const writers = (i) => { const by = modelOf(A.chatArr()[i]); return pens(
 /** Выбранная модель: та, что была в прошлый раз, иначе первая из тех, кто может. */
 export function penFor(i, list = pens(i)) { mine(); const by = A.settings().other.by; return list.find(x => same(x, by)) || list[0] || ''; }
 export const panelOpen = (i) => !held && openAt === key(i);
+/** У поста i можно позвать другую модель. */
+export const otherCan = (i) => !held && router() && i === moreTarget() && moreOk(i);
+/** Открыть или закрыть выбор модели у поста i. */
+export function openOther(i, v = true) { const was = openAt; openAt = v ? key(i) : openAt === key(i) ? '' : openAt; if (was !== openAt) { finding = false; A.paintSoon?.(); } }
 export function otherBtn(id) {
-    if (held || !router() || id !== moreTarget() || !moreOk(id)) return '';
-    return `<button class="lf-fix-btn lf-oth-btn" data-act="ot-open" data-mes="${id}" title="Один раз — другой моделью: раскрыть затемнение, дописать этот ответ или написать заново. Потом основная вернётся сама">⇄ <span>другой моделью</span></button>`;
+    if (!otherCan(id)) return '';
+    return `<button class="lf-fix-btn lf-oth-btn" data-act="ot-open" data-mes="${id}" title="Один раз — другой моделью: раскрыть затемнение, продолжить этот ответ или написать заново. Потом основная вернётся сама">⇄ <span>другой моделью</span></button>`;
 }
 const short = (t, n) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t);
 export function paintOther(el, id) {
@@ -158,8 +161,8 @@ export function paintOther(el, id) {
             <div class="lf-oth-r">${l.map(x => `<button data-act="ot-pen" data-mes="${id}" data-m="${esc(x)}" class="${x === pen ? 'on' : ''}">${esc(modelName(x))}</button>`).join('')}<button data-act="ot-find" data-mes="${id}" class="${finding ? 'on' : ''}" title="другая модель из списка таверны">+ модель</button></div>
             ${finding ? `<div class="lf-oth-find"><input type="text" class="lf-oth-q" data-mes="${id}" placeholder="название: sol, neon, opus…" autocomplete="off" autocapitalize="off"><div class="lf-oth-hits"></div></div>` : ''}
             ${pen ? `<input type="text" class="lf-oth-in" placeholder="что дописать — своими словами, можно пусто" autocomplete="off" enterkeyhint="done">
-            ${dimOn() && (g.length || looking === key(id)) ? `<div class="lf-oth-g">🌒 ${looking === key(id) ? 'ищу, где затемнено…' : `<q>${esc(short(g[0].q || g[0].skip, 90))}</q>`}</div>` : ''}
-            <div class="lf-oth-r go">${dimOn() ? act('ot-gap', '🌒 раскрыть', g.length > 0) : ''}${act('ot-more', '⤓ дописать', !g.length)}${same(pen, now) ? '' : act('ot-swipe', '↻ заново')}</div>
+            ${dimOn() && g.length ? `<div class="lf-oth-g">🌒 <q>${esc(short(g[0].q || g[0].skip, 90))}</q></div>` : ''}
+            <div class="lf-oth-r go">${dimOn() ? act('ot-gap', '🌒 раскрыть', g.length > 0) : ''}${act('ot-more', '⤓ продолжить', !g.length)}${same(pen, now) ? '' : act('ot-swipe', '↻ заново')}</div>
             ${dimOn() ? `<button data-act="dm-auto" data-mes="${id}" class="lf-oth-auto${dimAuto() ? ' on' : ''}">${dimAuto() ? '◉' : '○'} затемнения раскрывать самой</button>` : ''}` : '<small>Моделей, кроме нынешней, в этом чате ещё не было — добавь через «+ модель».</small>'}
             ${pen && !same(pen, now) ? `<small>Один раз. Потом снова ${esc(modelName(now))}.</small>` : ''}</div>`;
     const sig = A.hash(html);
@@ -176,17 +179,16 @@ export function paintOther(el, id) {
     if (q) q.addEventListener('input', () => { node.querySelector('.lf-oth-hits').innerHTML = findModels(pool(), q.value).map(x => `<button data-act="ot-add" data-mes="${id}" data-m="${esc(x)}">${esc(modelName(x))}</button>`).join('') || (q.value.trim() ? '<i>в списке таверны такой нет — можно вписать целиком: openai/gpt-…</i>' : ''); });
 }
 
-/** «🌒 раскрыть» из панели: место уже найдено — сразу, иначе сперва найти. */
+/** «🌒 раскрыть» из панели: место уже найдено — сразу, иначе сперва найти; не нашла или не вышло — скажет карточка «🌒» под постом. */
 async function openWith(i, id, hint) {
-    if (!gapsOf(i).length) {
-        const m = A.chatArr()[i];
-        looking = key(i);
-        A.paintSoon?.();
-        try { await scout(i, m.mes); } catch (e) { console.warn('[Life] раскрыть: искать', e); } finally { looking = ''; }
-        if (A.chatArr()[i] !== m) return;
-        if (!gapsOf(i).length) { A.toast('info', 'Затемнения не нашла. Если оно есть — «✎ править», тапни абзац и «🌒 Раскрыть здесь».', '🌒 Раскрыть', { timeOut: 7000 }); A.paintSoon?.(); return; }
-    }
+    mine();
+    A.settings().other.by = id;
     openAt = '';
+    if (!gapsOf(i).length) {
+        const k = key(i), g = await lookAt(i, { hint });
+        if (!g || key(i) !== k) return;
+        if (!g.length) { askPlace(i, { hint, none: true }); return; }
+    }
     const run = openGap(i, 0, id, { hint });
     A.paintSoon?.();
     await run;
@@ -194,7 +196,7 @@ async function openWith(i, id, hint) {
 export async function otherClick(act, el) {
     if (!act.startsWith('ot-')) return false;
     const i = Number(el.dataset.mes), id = el.dataset.m;
-    if (act === 'ot-open') { openAt = openAt === key(i) ? '' : key(i); finding = false; A.paintSoon?.(); return true; }
+    if (act === 'ot-open') { openOther(i, openAt !== key(i)); return true; }
     if (act === 'ot-find') { finding = !finding; A.paintSoon?.(); if (finding) setTimeout(() => document.querySelector('.lf-oth-q')?.focus(), 350); return true; }
     if (act === 'ot-pen') { try { document.activeElement?.blur?.(); } catch { /* из поля — иначе панель не перерисуется */ } mine(); A.settings().other.by = id; A.saveSettings(); A.paintSoon?.(); return true; }
     if (act === 'ot-add') { keepModel(id); A.settings().other.by = id; A.saveSettings(); finding = false; try { document.activeElement?.blur?.(); } catch { /* */ } A.paintSoon?.(); return true; }

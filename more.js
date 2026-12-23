@@ -491,18 +491,21 @@ async function piece(j, base, w0) {
         break;
     }
     if (!best || best.n < 40) { ack(); return { fail: 'пошла по второму кругу — повторила то, что в посте уже есть. Возьми другую модель или напиши, что дописать' }; }
+    // пока писалось, в посте могла дорисоваться картинка или смениться плашка: кусок встаёт в то, что в посте сейчас (1.16.1)
+    const cur = j.work(), here = spot ? spotOf(cur, j.gap) : null;
+    if (spot && !here) { ack(); return { fail: 'этого места в посте уже нет' }; }
     // строка под постом пустеет в ту же секунду, когда текст встаёт в пост; абзац, который она читает, — на месте
-    const at = readingAt(i), put = spot ? putGap(base, spot, best.text) : null;
-    const now = put ? put.text : joinMore(base, best.text);
+    const at = readingAt(i), put = here ? putGap(cur, here, best.text) : null;
+    const now = put ? put.text : joinMore(cur, best.text);
     if (j.old) { dropLayer(i); j.old = null; }
     Object.assign(j, { text: '', phase: 'save' });
     paintLive();
     await applyMes(i, m, now);
     if (at) keepPlace(i, at); else if (put) setTimeout(() => jump(i), 300);
     j.got = wordsOf(now) - w0;
-    putLayer(i, { base, start: best.text.slice(0, 90), w0, w1: j.got, at: Date.now(), hint: j.hint, ...(j.by ? { by: j.by } : {}), ...(best.cut.length ? { cut: best.cut.length } : {}), ...(put ? { gap: j.gap, was: spot.was, now: put.now, ins: best.text } : {}) });
+    putLayer(i, { base: cur, start: best.text.slice(0, 90), w0, w1: j.got, at: Date.now(), hint: j.hint, ...(j.by ? { by: j.by } : {}), ...(best.cut.length ? { cut: best.cut.length } : {}), ...(put ? { gap: j.gap, was: here.was, now: put.now, ins: best.text } : {}) });
     markBase(i, w0);
-    undoPut(i, base, put ? 'раскрыть' : 'продолжить');
+    undoPut(i, cur, put ? 'раскрыть' : 'продолжить');
     A.saveMeta();
     try { await A.ctx().saveChat(); } catch (e) { console.warn('[Life] подхват: сохранить', e); }
     ack();
@@ -652,9 +655,9 @@ async function placeLate(st, raw) {
     if (!m || m.is_user || i !== moreTarget() || (m.swipe_id ?? 0) !== st.sw) return 0;
     const last = st.r ? layers(i).at(-1) : null;                 // писалось «другое» — вместо прежнего продолжения
     const old = inText(m.mes, last) ? last : null;
-    const base = old ? without(m.mes, old).text : m.mes;
+    const clear = () => (old ? without(m.mes, old).text : m.mes);
+    let base = clear(), spot = st.g ? spotOf(base, st.g) : null;
     if (endSign(base) !== st.e) return 0;
-    const spot = st.g ? spotOf(base, st.g) : null;
     if (st.g && !spot) return 0;
     let text = dropEcho(splitPost(base).body, wholeSentences(cleanMore(raw, m.name))).text;
     if (quick(text) < 25 || junkText(text)) return 0;
@@ -663,6 +666,9 @@ async function placeLate(st, raw) {
         try { r = await checkPiece(base, text, spot); } catch { return 0; }
         if (A.chatArr()[i] !== m || (m.swipe_id ?? 0) !== st.sw || (!old && endSign(m.mes) !== st.e)) return 0;
         if (quick(r.text) >= 40) text = r.text;
+        base = clear();                                          // пока сверяли, дорисовалась картинка — встаём в нынешний текст
+        spot = st.g ? spotOf(base, st.g) : null;
+        if (st.g && !spot) return 0;
     }
     const w0 = wordsOf(base), put = spot ? putGap(base, spot, text) : null;
     if (old) dropLayer(i);
