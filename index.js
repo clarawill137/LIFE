@@ -117,8 +117,9 @@ import { initMend, mendWanted, mendPost, mendLast, setMesText } from './mend.js'
 import { initNutro, nutroPrompt, nutroClick, nutroHtml, paintNutro } from './nutro.js';
 import { initFit, fitStash, fitLine, fitHtml, fitClick } from './fit.js';
 import { initGpt, gptLine, gptHtml, gptClick } from './gpt.js';
-import { initMore, moreOk, moreBtn, moreBase, moreActive, moreIntercept, moreLast, moreClick, paintMore } from './more.js';
-import { initOther, otherBtn, otherClick, paintOther, moreBy, modelName } from './other.js';
+import { initMore, moreOk, moreBtn, moreBase, moreActive, moreBusy, moreIntercept, moreLast, moreClick, moreLayers, morePiece, moreTarget, paintMore } from './more.js';
+import { initOther, keepModel, otherBtn, otherClick, paintOther, panelOpen, penFor, moreBy, modelName, writers } from './other.js';
+import { initDim, dimAfter, dimClick, gapHere, paintDim } from './dim.js';
 import { initTaste, tastePrompt, tasteOnce, tasteChron, tasteAfterPost, paintTaste, tasteClick, tasteHtml, polish, tasteSnap, tasteEdited, tasteGenEnd, paintOocBar, oocFor, oocPrompt, junkOf } from './taste.js';
 import { initArt, onArtClick, artOnReceived, artTidy, paintArt, onArtPick } from './art.js';
 import { initShots, paintShots, onShotClick, shoot as shootShot, styleChips, chatStyle, styleText, styleName, shotAct, SHOT_STYLES, shotsHeal } from './shots.js';
@@ -196,7 +197,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt, duoLiveFor } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '1.15.2';
+const VERSION = '1.16.0';
 const PROMPT_KEY = 'life_move';
 // 0.90 (SunnyMemories «якорь глубины», «Берём»): «Последние дни» — на одном месте промпта, сдвигается раз в N ответов.
 // Начало промпта до этого места не меняется — кэш Opus (claude.cachingAtDepth в config.yaml таверны) не слетает.
@@ -3562,6 +3563,8 @@ function renderCfg() {
         ${sw('scene', 'Отправка с текстом — сразу отвечает тот, кто в сцене (иначе только пост, как в ручном режиме группы)', s.pick, 'pick.scene')}
         ${sw('on', 'Дописывать оборванный пост: модель оборвала заметки или текст на полуслове — Life допишет тихим запросом тем же подключением (вручную — /life fix)', s.mend, 'mend.on')}
         ${sw('on', '«⤓ продолжить» под последним ответом: ответ вышел коротким или не на всё ответил — дописать ещё минимум столько же той же моделью (или /life дальше)', s.more, 'more.on')}
+        ${sw('on', '🌒 Затемнения: в сцене любви смотреть, не проскочила ли модель самое главное одной фразой, и предлагать раскрыть это место другой моделью (один дешёвый запрос на ответ)', s.dim || {}, 'dim.on')}
+        ${sw('auto', '🌒 Раскрывать самой, сразу после ответа — моделью, которой раскрывала в прошлый раз (это ещё один полный запрос)', s.dim || {}, 'dim.auto')}
         ${sw('tail', 'После продолжения обновить плашки в конце поста: время и сцену Horae, матрицу, срок, «Заметки автора» — моделью Летописца', s.more, 'more.tail')}
         ${sw('tidy', 'Срезать обрезанный блок в конце поста, если дописать не вышло (иначе он глотает блоки ExtBlocks в «Подробнее»)', s, 'tidy')}
         ${sw('on', 'Плашки газет и писем в постах (старая бумага, сургуч)', s.plates, 'plates.on')}
@@ -5199,7 +5202,7 @@ jQuery(async () => {
     try {
         initGpt(extApi);      // 1.12: своё для GPT — до подгонки: та считает уже готовое
         initFit({ ...extApi, unswiped: (type, fn) => unswiped(type, fn) });
-        initNutro({ ...extApi, aliasesOf: (n) => aliasTable()[canonName(n)] || [], genActive: () => genActive, openPult: () => openPult(), sceneBrief: () => sceneBrief(-1), fightNow: () => fightNow(), duoWith: (S) => duoLiveFor(S), thick: (i, t) => noteRewrite(i, t, { src: 'nut' }),
+        initNutro({ ...extApi, piece: () => morePiece(), aliasesOf: (n) => aliasTable()[canonName(n)] || [], genActive: () => genActive, openPult: () => openPult(), sceneBrief: () => sceneBrief(-1), fightNow: () => fightNow(), duoWith: (S) => duoLiveFor(S), thick: (i, t) => noteRewrite(i, t, { src: 'nut' }),
             fitLine: () => [fitLine(), gptLine()].filter(Boolean).join(' · '), fitHtml: () => fitHtml(), fitClick: (a, el) => fitClick(a, el), gptHtml: () => gptHtml(), gptClick: (a, el) => gptClick(a, el) });
         painters.push((el, id) => paintNutro(el, id));
         chatClicks.push((act, el) => nutroClick(act, el));
@@ -5349,7 +5352,7 @@ jQuery(async () => {
     addRecs((i) => coreRecs(i), calRecs, stanceRecs, ritualRecs, stepsRecs, shardsRecs, johariRecs, trigRecs, hurtRecs, simRecs, innerRecs, replyRecs, echoRecs);
     addRecs(rulesRecs);
     hubMods.push({ pre: 'rec-', click: recsClick, label: 'Что записал пост' });
-    initFix({ ...extApi, moreOk, moreBtn, otherBtn, openHub, closeHub, queueChron: (i) => queueChron(i), shootPost: (i, kind, at) => shootShot(i, { kind, at }), recsSheet: (i) => recsSheet(i), guideSheet: (k) => guideSheet(k), coreOf: (w) => coreOf(w),
+    initFix({ ...extApi, moreOk, moreBtn, otherBtn, gapHere: (i, line, hint) => gapHere(i, line, hint), gapCan: (i) => moreOk(i) && writers(i).length > 0, openHub, closeHub, queueChron: (i) => queueChron(i), shootPost: (i, kind, at) => shootShot(i, { kind, at }), recsSheet: (i) => recsSheet(i), guideSheet: (k) => guideSheet(k), coreOf: (w) => coreOf(w),
         // 1.2.1: кнопки соседей у абзаца (мост: line) — «🌹 В Будуар»
         lineActs: () => bridgeMods.filter(m => m.line && typeof m.line.run === 'function').map(m => ({ id: m.id, ico: m.line.ico || '✦', label: m.line.label || m.id, sub: m.line.sub || '' })),
         lineRun: (id, i, line, sent, who) => bridgeMods.find(m => m.id === id)?.line?.run?.(i, line, sent, who),
@@ -5394,7 +5397,7 @@ jQuery(async () => {
     hubMods.push({ pre: 'oc-', click: oocClick, label: 'Не он' }, { pre: 'lg-', click: langClick, label: 'Языки' });
     hubInputs.push(oocInput, langInput);
     setTimeout(() => { try { oocEnsure(); } catch (e) { console.warn('[Life] ядро', e); } }, 14000);
-    painters.push((el, id) => paintFix(el, id), (el, id) => paintOther(el, id), (el, id) => paintMore(el, id), (el, id) => paintArt(el, id));
+    painters.push((el, id) => paintFix(el, id), (el, id) => paintDim(el, id), (el, id) => paintOther(el, id), (el, id) => paintMore(el, id), (el, id) => paintArt(el, id));
     // «Промты» (0.59): ✎ у картинок — промт, правка словами, версии, источники SLAY
     try {
         initDp({ ...extApi });   // «Оператор» (0.63): кадр как у фотографа — до окна промта, оно им пользуется
@@ -5639,7 +5642,7 @@ jQuery(async () => {
     // 1.8: «⤓ продолжить» — ещё столько же к ответу, который вышел коротким (more.js)
     try {
         initMore({ ...extApi, genActive: () => genActive, cancelChron: (i) => cancelChron(i), scheduleChron: (i) => scheduleChron(i), rereadChron: (i) => rereadChron(i),
-            polishing: (i) => polishing.has(i), hold: (i, v) => { if (v) polishing.add(i); else polishing.delete(i); }, moreBy: (i, id, o) => moreBy(i, id, o), modelName });
+            polishing: (i) => polishing.has(i), hold: (i, v) => { if (v) polishing.add(i); else polishing.delete(i); }, moreBy: (i, id, o) => moreBy(i, id, o), keepModel, modelName });
         chatClicks.push((act, el) => moreClick(act, el));
         hubMods.push({ pre: 'mr-', click: moreClick, label: 'Продолжить' });
     } catch (e) { console.warn('[Life] продолжить', e); }
@@ -5649,6 +5652,12 @@ jQuery(async () => {
         chatClicks.push((act, el) => otherClick(act, el));
         hubMods.push({ pre: 'ot-', click: otherClick, label: 'Другой моделью' });
     } catch (e) { console.warn('[Life] другой моделью', e); }
+    // 1.16: 🌒 затемнение — найти, где ответ проскочил сцену любви, и вписать её туда другой моделью; карта поста и сверка повторов (dim.js)
+    try {
+        initDim({ ...extApi, genActive: () => genActive, moreOk, moreTarget, moreBusy, moreLayers, morePiece, moreBy: (i, id, o) => moreBy(i, id, o), writers, penFor, panelOpen, modelName });
+        chatClicks.push((act, el) => dimClick(act, el));
+        hubMods.push({ pre: 'dm-', click: dimClick, label: 'Раскрыть' });
+    } catch (e) { console.warn('[Life] затемнение', e); }
     initArt({ ...simApi, icon, faceRef, namesInText, artImage: (info) => bridgeEach(m => m.artImage?.(info), 'картинка в карточке')[0] || null });
     // «Вкус» — после ляп-фикса и «не он»: их находки он применяет сам
     try {
@@ -5878,6 +5887,7 @@ jQuery(async () => {
                 polishing.delete(j);
                 if (r?.rerolled) return;                                   // вариант отвергнут — читать нечего
                 if (chatArr()[chatArr().length - 1]?.is_user) queueChron(j); else scheduleChron(j);   // она уже ответила — без паузы
+                dimAfter(j).catch(e => console.warn('[Life] затемнение', e));                         // 1.16: не проскочил ли сцену любви
             });
         };
         if (mending) mendPost(i, { auto: true, after: (j) => { later(); if (j === lastAiIndex()) read(j); } });

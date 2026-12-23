@@ -712,6 +712,7 @@ export function paintFix(el, id) {
                 <div class="lf-fix-own"><input type="text" class="lf-fix-in" placeholder="своё: что поправить — или как пойти дальше"><button data-act="fx-p" data-mes="${id}" data-how="own" title="поправить абзац по-своему">✓</button></div>
                 <div class="lf-fix-grid">
                     ${row('fx-rest', id, '⤵ Отсюда заново', sel.sent ? 'с этой фразы и до конца — переписать; подсказка — в поле' : 'с этого абзаца и до конца — переписать; подсказка — в поле')}
+                    ${A.gapCan?.(id) ? row('fx-gap', id, '🌒 Раскрыть здесь', 'другая модель допишет пропущенное прямо в этом месте; что именно — в поле, можно пусто') : ''}
                     ${A.shootPost ? row('fx-shot', id, '🎞 Кадр здесь', 'картинка этого момента прямо в посте') : ''}
                     ${lineActsHtml(id)}
                 </div>` : '<div class="lf-fix-hint">Тапни абзац в тексте — появятся правки абзаца, «отсюда заново» и кадр в этом месте. ↻ на плашке — заново только она.</div>'}
@@ -893,6 +894,17 @@ export async function fixClick(act, el) {
             if (!sel) return true;
             const hint = box?.querySelector('.lf-fix-in:not(.beat)')?.value?.trim() || '';
             await run(async () => { await restFrom(i, sel.line, sel.sent, hint); pick = null; }, 'Переписала дальше');
+            return true;
+        }
+        case 'fx-gap': {
+            const sel = pick?.mes === i ? pick : null;
+            if (!sel) return true;
+            const hint = box?.querySelector('.lf-fix-in:not(.beat)')?.value?.trim() || '';
+            try { document.activeElement?.blur?.(); } catch { /* */ }
+            on.delete(i); pick = null;
+            A.paintSoon?.();
+            A.toast('info', 'Смотрю, что здесь пропущено', '🌒 Раскрыть', { timeOut: 2500 });
+            try { await A.gapHere(i, sel.line, hint); } catch (e) { A.toast('warning', esc(String(e?.message || e)), '🌒 Раскрыть', { timeOut: 5000 }); }
             return true;
         }
         case 'fx-shot': {

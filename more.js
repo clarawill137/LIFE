@@ -13,6 +13,8 @@
 //    матрица, срок, заметки…), Horae перечитывает пост, Летописец — весь пост заново;
 //  · «↻ другое» — другое продолжение (прежнее стоит, пока не пришло новое), «✕ убрать» — как было. Всё — у своего варианта;
 //  · ушла из Safari: запрос идёт через серверную часть Веб-патча (она дочитывает ответ сама) — вернулась, и он встал на место.
+// 1.16: длинный пост, на всё в её ходе уже отвечено (или его писала другая модель) — не «догони её ход», а подхват: следующая минута,
+// без второго круга. И «🌒 раскрыть» — кусок не в конец, а на место затемнения. Задания, карта поста и сверка повторов — dim.js.
 // Чистые функции (planOf, contNotes, moreText, cleanMore, dropEcho, wholeSentences, sseText) гоняются в node.
 
 import { splitPost, addProse, topBlocks, liveTail, mergeTail } from './postcut.js';
@@ -23,6 +25,9 @@ import { replyOpen } from './reply.js';
 import { polishPart, polishAdd, deafWhy, junkText } from './taste.js';
 import { undoPut } from './fix.js';
 import { lenNorm } from './len.js';
+import { modelNow } from './nutro.js';
+import { scout, spotOf, putGap, beforeGap, afterGap, pickText, gapText, checkPiece } from './dim.js';
+import { moodNow } from './mood.js';
 
 let A = null;
 let live = null;            // идёт продолжение: { i, m, sw, chat, phase, text, … }
@@ -50,6 +55,8 @@ export const moreOn = () => { try { return !!A && A.settings().enabled !== false
 /** Идёт наш запрос: перехват Life собирает заметки как для «Продолжить». */
 export const moreActive = () => !!live?.asking;
 export const moreBusy = () => !!live;
+/** Сейчас уходит запрос на кусок («подхват» или вставка), а не «догони её ход»: заметки к новому ответу ему не указ. */
+export const morePiece = () => (live?.asking && live.kind !== 'catch' ? live.kind : '');
 
 const vkey = (i, m = A.chatArr()[i]) => (m ? `${i}:${m.swipe_id ?? 0}` : '');
 /** Что дописано у вариантов последнего ответа: { «i:sw»: [{ base, start, w0, w1, at, hint }] } — по слою на каждое нажатие. */
@@ -60,6 +67,9 @@ function M() {
     return cm.more.m;
 }
 const layers = (i) => { const l = M()[vkey(i)]; return Array.isArray(l) ? l : []; };
+export const moreLayers = (i) => { try { return A.hasChat() ? layers(i) : []; } catch { return []; } };
+/** Кто писал этот пост. */
+export const modelOf = (m) => String(m?.extra?.model || m?.swipe_info?.[m?.swipe_id ?? 0]?.extra?.model || '').toLowerCase();
 function putLayer(i, rec, k = vkey(i)) {
     const all = M();
     for (const x of Object.keys(all)) if (parseInt(x, 10) !== i) delete all[x];   // прошлые посты уже не дописывают
@@ -105,6 +115,11 @@ export function planOf(words, hi = 3500) {
     const need = clamp(r50(words), 500, Math.max(2000, Number(hi) || 3500));
     return { need, aim: r50(need * 1.25) };
 }
+
+/** Подхват: пост и так длинный — просим кусок, а не второй такой же. */
+export function pickPlan(words) { const need = clamp(r50(words * 0.35), 500, 1400); return { need, aim: r50(need * 1.3) }; }
+/** Вставка на место затемнения: сколько нужно одной минуте. */
+const GAP_PLAN = { need: 450, aim: 900 };
 
 /** Доля от «столько же», с которой ещё один запрос не нужен: недобор в пятую часть не стоит второго промпта целиком (1.9). */
 const ENOUGH = 0.8;
@@ -383,6 +398,7 @@ export function moreIntercept(chat) {
     for (let k = chat.length - 1; k >= 0 && k > chat.length - 6; k--) {
         const x = chat[k];
         if (!x || x.is_user || x.extra?.type || x.name !== live.m.name) continue;
+        if (live.upto) { x.mes = live.upto; return; }            // вставка: пост показан до пропущенного места
         const p = splitPost(x.mes);
         let head = p.body.length > 40 ? p.head : String(x.mes || '');
         if (live.old) { const at = head.lastIndexOf(live.old.start); head = at > 0 ? head.slice(0, at).replace(/\s+$/, '') : splitPost(live.work()).head; }
@@ -403,6 +419,7 @@ const endSign = (mes) => A.hash(splitPost(mes).body.replace(/<[^>]+>/g, '').repl
 
 /** Пост без последнего продолжения (её правки первой половины остаются) и само продолжение. */
 function without(mes, rec) {
+    if (rec?.gap) return { text: rec.now && String(mes).includes(rec.now) ? String(mes).replace(rec.now, () => rec.was) : rec.base || mes, part: rec.ins || '' };
     const { head } = splitPost(mes);
     const at = rec?.start ? head.lastIndexOf(rec.start) : -1;
     if (at <= 0) return { text: rec?.base || mes, part: '' };
@@ -418,16 +435,94 @@ export function joinMore(mes, text) {
     return addProse(mes, add, add.match(/^\s*/)[0]);
 }
 
+const hotNow = () => { try { const n = moodNow(); return n.intimMode !== 'off' && (n.intimOn || n.intimLevel >= 1); } catch { return false; } };
+const flat = (t, n) => A.cut(String(t || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(), n);
+
+/** Дождаться p или «⏹ хватит»: { v } — дождались, null — остановила. */
+async function orStop(j, p) {
+    let over = false;
+    const stop = (async () => { while (!over && !j.stop) await sleep(150); return null; })();
+    try { return await Promise.race([p.then(v => ({ v })), stop]); } finally { over = true; }
+}
+/** Подхват (kind «pick») или вставка на место затемнения («gap»): один кусок, без второго круга. → { part, fail } */
+async function piece(j, base, w0) {
+    const { i, m } = j, { S: SP, U } = names(m), moved = 'пост тем временем сменился';
+    j.phase = 'read';
+    paintLive();
+    let map = null;
+    try { map = (await orStop(j, scout(i, base)))?.v || null; } catch (e) { if (e?.stale) return { fail: moved }; console.warn('[Life] подхват: карта поста', e); }
+    if (j.stop) return {};
+    if (!same(j) || A.genActive?.()) return { fail: moved };
+    const spot = j.gap ? spotOf(base, j.gap) : null;
+    if (j.gap && !spot) return { fail: 'этого места в посте уже нет' };
+    const { head, body } = splitPost(base);
+    const plan = spot ? GAP_PLAN : pickPlan(w0);
+    j.upto = spot ? beforeGap(base, spot) : '';
+    j.need = plan.need;
+    const bad = j.old ? flat(without(m.mes, j.old).part, 800) : '';
+    const o = { S: SP, U, end: lastWords(spot ? j.upto : head), ...plan, map: map || {}, hint: j.hint, hot: hotNow(), duo: duoNames(head), cut: !spot && proseCut(head), bad };
+    let echo = [], best = null;
+    const ack = () => { if (j.wp) plugPost(`ack/${j.wp}`); };
+    for (let round = 1; round <= 2; round++) {
+        Object.assign(j, { text: '', phase: 'wait', finish: '', partial: '', stalled: false, reader: null, wp: '', stamp: { i, sw: j.sw, e: endSign(base), h: j.hint.slice(0, 200), k: j.kind, ...(j.by ? { b: j.by } : {}), ...(j.old ? { r: 1 } : {}), ...(j.gap ? { g: { p: j.gap.p, q: j.gap.q, rest: j.gap.rest } } : {}) } });
+        const raw = await ask(j, spot ? gapText({ ...o, echo, gap: j.gap, next: afterGap(base, spot) }) : pickText({ ...o, echo }));
+        let clean = cleanMore(raw, m.name);
+        if (j.stop || j.partial || /length|max_tokens/.test(j.finish || '')) clean = wholeSentences(clean);
+        if (!same(j)) return { fail: await strayed(j, clean) };
+        const fresh = dropEcho(body, clean);
+        const junk = fresh.text && !j.stop ? junkText(fresh.text) : null;
+        if (junk) { ack(); return { fail: `модель ответила браком: ${junk.t}${junk.q ? ` («${junk.q}»)` : ''}` }; }
+        if (quick(fresh.text) < 25) {
+            ack();
+            if (j.stop) return {};
+            if (fresh.share > 0.5 && round === 1) { echo = ['почти весь кусок — слово в слово то, что в посте уже есть']; continue; }
+            return { fail: whyEmpty(j) };
+        }
+        let got = { text: fresh.text, cut: [], share: 0, dim: false };
+        if (!j.stop && !j.partial) {
+            j.phase = 'check';
+            paintLive();
+            try { got = (await orStop(j, checkPiece(base, fresh.text, spot)))?.v || got; } catch { return { fail: moved }; }
+            if (!same(j)) return { fail: await strayed(j, got.text) };
+        }
+        const n = quick(got.text);
+        if (!best || n > best.n) best = { ...got, n };
+        if (round === 1 && !j.stop && !j.partial && (n < 120 || got.share > 0.5)) { ack(); echo = got.cut.map(x => x.why || flat(x.t, 90)); continue; }
+        break;
+    }
+    if (!best || best.n < 40) { ack(); return { fail: 'пошла по второму кругу — повторила то, что в посте уже есть. Возьми другую модель или напиши, что дописать' }; }
+    // строка под постом пустеет в ту же секунду, когда текст встаёт в пост; абзац, который она читает, — на месте
+    const at = readingAt(i), put = spot ? putGap(base, spot, best.text) : null;
+    const now = put ? put.text : joinMore(base, best.text);
+    if (j.old) { dropLayer(i); j.old = null; }
+    Object.assign(j, { text: '', phase: 'save' });
+    paintLive();
+    await applyMes(i, m, now);
+    if (at) keepPlace(i, at); else if (put) setTimeout(() => jump(i), 300);
+    j.got = wordsOf(now) - w0;
+    putLayer(i, { base, start: best.text.slice(0, 90), w0, w1: j.got, at: Date.now(), hint: j.hint, ...(j.by ? { by: j.by } : {}), ...(best.cut.length ? { cut: best.cut.length } : {}), ...(put ? { gap: j.gap, was: spot.was, now: put.now, ins: best.text } : {}) });
+    markBase(i, w0);
+    undoPut(i, base, put ? 'раскрыть' : 'продолжить');
+    A.saveMeta();
+    try { await A.ctx().saveChat(); } catch (e) { console.warn('[Life] подхват: сохранить', e); }
+    ack();
+    if (j.partial) A.toast('warning', `Оборвалось на ходу (${esc(j.partial)}) — оставила, что успело прийти.`, titleOf(j), { timeOut: 6000 });
+    else if (best.dim && hotNow()) A.toast('info', `${esc(A.modelName?.(j.by || modelNow()) || 'Модель')} тоже ушла в затемнение. «↻ другое» — ещё раз, или возьми другую в «⇄ другой моделью».`, titleOf(j), { timeOut: 8000 });
+    return { part: best.text };
+}
+const titleOf = (j) => (j?.gap ? '🌒 Раскрыть' : '⤓ Продолжить');
+const whyEmpty = (j) => (/content_filter|safety|prohibited|refusal/.test(j.finish || '') ? 'фильтр модели не дал дописать' : j.finish && /length|max_tokens/.test(j.finish) ? 'все токены ушли в размышления — прибавь «Макс. длину ответа» в пресете' : 'модель не продолжила — вернула пусто или пересказ');
+
 let doubt = null;   // «✕ убрать» только что: что Летописец записал об ответе, — ещё про пост с продолжением
 
 /**
  * Продолжить пост i. hint — её подсказка; redo — вместо последнего продолжения написать другое (прежнее стоит в посте,
  * пока не придёт новое: не вышло — ничего и не менялось). Каждый кусок сразу встаёт в пост: следующий запрос видит его,
- * и при обрыве связи он не теряется.
+ * и при обрыве связи он не теряется. gap — раскрыть это место поста (dim.js), а не писать с конца.
  */
-export async function moreRun(i, { hint = '', redo = false, by = '' } = {}) {
+export async function moreRun(i, { hint = '', redo = false, by = '', gap = null } = {}) {
     if (live) return false;
-    const T = '⤓ Продолжить';
+    let T = gap ? '🌒 Раскрыть' : '⤓ Продолжить';
     const chat = A.ctx().chat;
     const m = chat?.[i];
     if (!m || i !== moreTarget()) { A.toast('info', 'Продолжить можно только последний ответ персонажа.', T); return false; }
@@ -435,7 +530,11 @@ export async function moreRun(i, { hint = '', redo = false, by = '' } = {}) {
     if (serverWrites()) { A.toast('info', 'Этот ответ ещё дописывает сервер, встанет сам. Не нужен — «✕» на плашке внизу.', T, { timeOut: 4000 }); return false; }
     const last = redo ? layers(i).at(-1) : null;
     const old = inText(m.mes, last) ? last : null;
-    const j = live = { i, m, by, sw: m.swipe_id ?? 0, chat, hint: String(hint || old?.hint || '').trim().slice(0, 600), old, t0: Date.now(), text: '', phase: 'wait', got: 0, need: 0, stop: false, asking: false, key: chatKey(), stamp: null, wp: '', last: Date.now() };
+    if (old?.gap) { gap = old.gap; T = '🌒 Раскрыть'; }
+    // пост писала другая модель — дальше чужой рукой: подписать, кто дописал
+    const author = modelOf(m), pen = String(by || modelNow()).toLowerCase(), other = !!author && !!pen && author !== pen;
+    if (other && !by) A.keepModel?.(pen);                       // переключила модель руками — пусть будет и в «⇄ другой моделью»
+    const j = live = { i, m, by: by || (other ? pen : ''), kind: 'catch', gap, sw: m.swipe_id ?? 0, chat, hint: String(hint || old?.hint || '').trim().slice(0, 600), old, t0: Date.now(), text: '', phase: 'wait', got: 0, need: 0, stop: false, asking: false, key: chatKey(), stamp: null, wp: '', last: Date.now() };
     /** Текст, к которому пишем: пост как есть, а для «другого» — без прежнего продолжения. */
     j.work = () => (j.old ? without(m.mes, j.old).text : m.mes);
     startTick();
@@ -451,6 +550,14 @@ export async function moreRun(i, { hint = '', redo = false, by = '' } = {}) {
         if (stub) await applyMes(i, m, stub.fixed);
         const base = j.work();
         const w0 = wordsOf(base);
+        // «догони её ход» — только короткому ответу той же модели; в длинном на всё уже отвечено, и это был бы второй круг (1.16)
+        j.kind = gap ? 'gap' : other || w0 >= lenNorm().lo * 0.9 ? 'pick' : 'catch';
+        if (j.kind !== 'catch') {
+            const got = await piece(j, base, w0);
+            if (got.part) parts.push(got.part);
+            fail = got.fail || '';
+            return parts.length > 0;
+        }
         const plan = planOf(w0, lenNorm().hi);
         j.need = plan.need;
         const { S: SP, U } = names(m);
@@ -484,7 +591,7 @@ export async function moreRun(i, { hint = '', redo = false, by = '' } = {}) {
                 if (j.stop) break;
                 // повторила написанное: заново просим, только если ещё ничего не дописано — каждый запрос везёт весь промпт чата
                 if (fresh.share > 0.5 && !echo && !parts.length) { echo = true; continue; }
-                if (!parts.length) fail = /content_filter|safety|prohibited|refusal/.test(j.finish || '') ? 'фильтр модели не дал дописать' : j.finish && /length|max_tokens/.test(j.finish) ? 'все токены ушли в размышления — прибавь «Макс. длину ответа» в пресете' : 'модель не продолжила — вернула пусто или пересказ';
+                if (!parts.length) fail = whyEmpty(j);
                 break;
             }
             echo = false;
@@ -515,9 +622,9 @@ export async function moreRun(i, { hint = '', redo = false, by = '' } = {}) {
         const here = same(j);
         try { A.updatePrompt?.(); } catch { /* */ }
         if (fail) A.toast('warning', esc(fail), `${T} — не вышло${parts.length ? ' до конца' : ''}`, { timeOut: 7000 });
-        else if (parts.length && j.got < j.need * 0.6 && !j.stop && !j.partial) A.toast('info', `Модель остановилась на ${wordsRu(j.got)}. Нажми ещё раз — пойдёт дальше.`, T, { timeOut: 5000 });
+        else if (parts.length && j.kind === 'catch' && j.got < j.need * 0.6 && !j.stop && !j.partial) A.toast('info', `Модель остановилась на ${wordsRu(j.got)}. Нажми ещё раз — пойдёт дальше.`, T, { timeOut: 5000 });
         A.paintSoon?.();
-        if (here && parts.length) settle(i, m, j.sw, parts).catch(e => console.warn('[Life] продолжить: плашки', e));
+        if (here && parts.length) settle(i, m, j.sw, parts, j.kind !== 'gap').catch(e => console.warn('[Life] продолжить: плашки', e));
         else if (here) A.scheduleChron?.(i);
     }
     return parts.length > 0;
@@ -547,18 +654,26 @@ async function placeLate(st, raw) {
     const old = inText(m.mes, last) ? last : null;
     const base = old ? without(m.mes, old).text : m.mes;
     if (endSign(base) !== st.e) return 0;
-    const text = dropEcho(splitPost(base).body, wholeSentences(cleanMore(raw, m.name))).text;
+    const spot = st.g ? spotOf(base, st.g) : null;
+    if (st.g && !spot) return 0;
+    let text = dropEcho(splitPost(base).body, wholeSentences(cleanMore(raw, m.name))).text;
     if (quick(text) < 25 || junkText(text)) return 0;
-    const w0 = wordsOf(base);
+    if (st.k && st.k !== 'catch') {
+        let r = null;
+        try { r = await checkPiece(base, text, spot); } catch { return 0; }
+        if (A.chatArr()[i] !== m || (m.swipe_id ?? 0) !== st.sw || (!old && endSign(m.mes) !== st.e)) return 0;
+        if (quick(r.text) >= 40) text = r.text;
+    }
+    const w0 = wordsOf(base), put = spot ? putGap(base, spot, text) : null;
     if (old) dropLayer(i);
-    await applyMes(i, m, joinMore(base, text));
+    await applyMes(i, m, put ? put.text : joinMore(base, text));
     const got = wordsOf(m.mes) - w0;
-    putLayer(i, { base, start: text.slice(0, 90), w0, w1: got, at: Date.now(), hint: st.h || '' });
+    putLayer(i, { base, start: text.slice(0, 90), w0, w1: got, at: Date.now(), hint: st.h || '', ...(st.b ? { by: st.b } : {}), ...(put ? { gap: { skip: '', now: '', ...st.g }, was: spot.was, now: put.now, ins: text } : {}) });
     markBase(i, w0);
-    undoPut(i, base, 'продолжить');
+    undoPut(i, base, put ? 'раскрыть' : 'продолжить');
     A.saveMeta();
     try { await A.ctx().saveChat(); } catch { /* */ }
-    settle(i, m, m.swipe_id ?? 0, [text]).catch(e => console.warn('[Life] продолжить: плашки', e));
+    settle(i, m, m.swipe_id ?? 0, [text], !put).catch(e => console.warn('[Life] продолжить: плашки', e));
     return got;
 }
 
@@ -575,12 +690,14 @@ async function strayed(j, text) {
     const base = j.old ? without(sws[j.sw], j.old).text : sws[j.sw];
     const t = dropEcho(splitPost(base).body, text).text;
     if (quick(t) < 25 || junkText(t)) return gone;
-    const was = sws[j.sw];
-    sws[j.sw] = joinMore(base, t);
+    const spot = j.gap ? spotOf(base, j.gap) : null;
+    if (j.gap && !spot) return gone;
+    const was = sws[j.sw], put = spot ? putGap(base, spot, t) : null;
+    sws[j.sw] = put ? put.text : joinMore(base, t);
     const ex = j.m.swipe_info?.[j.sw]?.extra;                    // текст показа ExtBlocks у этого варианта — прежний
     if (typeof ex?.display_text === 'string') { if (ex.display_text.startsWith(was)) ex.display_text = sws[j.sw] + ex.display_text.slice(was.length); else delete ex.display_text; }
     if (j.old) delete M()[k];
-    putLayer(j.i, { base, start: t.slice(0, 90), w0: wordsOf(base), w1: wordsOf(sws[j.sw]) - wordsOf(base), at: Date.now(), hint: j.hint }, k);
+    putLayer(j.i, { base, start: t.slice(0, 90), w0: wordsOf(base), w1: wordsOf(sws[j.sw]) - wordsOf(base), at: Date.now(), hint: j.hint, ...(j.by ? { by: j.by } : {}), ...(put ? { gap: j.gap, was: spot.was, now: put.now, ins: t } : {}) }, k);
     A.saveMeta();
     try { await A.ctx().saveChat(); } catch { /* */ }
     A.toast('info', `Дописала в вариант ${j.sw + 1} — вернись к нему свайпом.`, '⤓ Продолжить', { timeOut: 5000 });
@@ -612,8 +729,8 @@ async function freshTail(m, part) {
     }], clamp(Math.ceil(src.length * 0.9), 2500, 9000), 'Плашки') || '');
 }
 
-/** Пост дописан (или продолжение убрано): привести в порядок всё, что считает по нему. */
-async function settle(i, m, sw, parts) {
+/** Пост дописан (или продолжение убрано): привести в порядок всё, что считает по нему. ends — конец поста сдвинулся (вставка в середину его не трогает). */
+async function settle(i, m, sw, parts, ends = true) {
     const ok = () => A.chatArr()[i] === m && (m.swipe_id ?? 0) === sw;
     const text = (parts || []).join('\n\n');
     A.hold?.(i, true);                                          // её следующий пост подождёт, пока всё сойдётся
@@ -623,7 +740,7 @@ async function settle(i, m, sw, parts) {
         if (text) {
             const [ed, tail] = await Promise.all([
                 Promise.all(parts.map(p => polishPart(i, p).catch(e => { console.warn('[Life] продолжить: редактор', e); return null; }))),
-                freshTail(m, text).catch(e => { console.warn('[Life] продолжить: плашки', e); return ''; }),
+                (ends ? freshTail(m, text) : Promise.resolve('')).catch(e => { console.warn('[Life] продолжить: плашки', e); return ''; }),
             ]);
             if (!ok()) return;
             let mes = m.mes;
@@ -651,7 +768,12 @@ async function settle(i, m, sw, parts) {
     }
 }
 /** Редактор поправил начало продолжения — искать его потом по новому началу. */
-function moveStart(i, was, now) { const r = layers(i).at(-1); if (r && was.startsWith(r.start)) r.start = now.slice(0, 90); }
+function moveStart(i, was, now) {
+    const r = layers(i).at(-1);
+    if (!r || !was.startsWith(r.start)) return;
+    r.start = now.slice(0, 90);
+    if (r.gap && r.now?.includes(was)) { r.now = r.now.replace(was, () => now); r.ins = now; }
+}
 
 /** «✕ убрать»: пост как был до последнего продолжения; правки первой половины остаются. */
 export async function moreUndo(i) {
@@ -673,9 +795,9 @@ export function moreStop() {
     const j = live;
     if (!j || j.stop) return;
     j.stop = true;
-    if (j.wp) plugPost(`abort/${j.wp}`);
-    if (j.reader && j.phase !== 'server') { try { j.reader.cancel(); } catch { /* */ } }
-    else if (j.phase !== 'server') { try { A.ctx().stopGeneration?.(); } catch { /* */ } }
+    if (j.wp && j.phase !== 'check') plugPost(`abort/${j.wp}`);
+    if (j.reader && !['server', 'check'].includes(j.phase)) { try { j.reader.cancel(); } catch { /* */ } }
+    else if (!['server', 'read', 'check'].includes(j.phase)) { try { A.ctx().stopGeneration?.(); } catch { /* */ } }
     paintLive();
 }
 
@@ -745,6 +867,8 @@ function status(j) {
     if (j.stop) return 'останавливаю…';
     if (j.phase === 'server') return `связь моргнула — дописывается на сервере · ${time}`;
     if (j.phase === 'save') return `${wordsRu(w)} · ${time}`;
+    if (j.phase === 'read') return `перечитывает пост… · ${time}`;
+    if (j.phase === 'check') return `${wordsRu(quick(j.text))} — сверяю, нет ли повторов… · ${time}`;
     if (!w) return `${j.phase === 'think' ? 'думает' : 'перечитывает сцену'}… · ${time}`;
     return `${num(w)} из ~${num(j.need || w)} слов · ${time}`;
 }
@@ -757,10 +881,10 @@ function paintLive() {
     const st = node.querySelector('.lf-more-st');
     const s = status(j);
     if (st && st.textContent !== s) st.textContent = s;
-    node.classList.toggle('on', j.got > 0 || ['write', 'server'].includes(j.phase));
+    node.classList.toggle('on', j.got > 0 || ['write', 'server', 'check'].includes(j.phase));
     const box = node.querySelector('.lf-more-live');
     if (!box) return;
-    const ps = j.phase === 'write' || j.phase === 'server' ? parasOf(cleanMore(j.text, j.m.name)) : [];
+    const ps = ['write', 'server', 'check'].includes(j.phase) ? parasOf(cleanMore(j.text, j.m.name)) : [];
     const had = node._ps || [];
     for (let k = 0; k < ps.length; k++) {
         if (had[k] === ps[k]) continue;
@@ -784,7 +908,7 @@ export function paintMore(el, id) {
         if (old?.classList.contains('run')) { put(old); return; }
         old?.remove();
         const tmp = document.createElement('div');
-        tmp.innerHTML = `<div class="lf-more lf-own run"><div class="lf-more-h"><i></i><b>Пишет дальше${live.by ? ` ${esc(A.modelName?.(live.by) || '')}` : ''}</b><span class="lf-more-st"></span><button data-act="mr-stop" data-mes="${id}" title="остановить — написанное останется">⏹ хватит</button></div><div class="lf-more-live"></div></div>`;
+        tmp.innerHTML = `<div class="lf-more lf-own run"><div class="lf-more-h"><i></i><b>${live.gap ? '🌒 Раскрывает' : 'Пишет дальше'}${live.by ? ` ${esc(A.modelName?.(live.by) || '')}` : ''}</b><span class="lf-more-st"></span><button data-act="mr-stop" data-mes="${id}" title="остановить — написанное останется">⏹ хватит</button></div><div class="lf-more-live"></div></div>`;
         put(tmp.firstElementChild);
         paintLive();
         return;
@@ -792,7 +916,7 @@ export function paintMore(el, id) {
     const r = moreOn() && id === moreTarget() ? layers(id).at(-1) : null;
     if (!r || !inText(m.mes, r)) { old?.remove(); return; }
     const busy = tailing === vkey(id, m);
-    const html = `<div class="lf-more lf-own"><button class="lf-more-n" data-act="mr-jump" data-mes="${id}" title="к началу продолжения">⤓ +${wordsRu(r.w1)}${r.by ? ` · ${esc(A.modelName?.(r.by) || '')}` : ''}${r.w0 ? ` <small>было ${num(r.w0)}</small>` : ''}</button>${busy ? '<span class="lf-more-st">обновляю плашки…</span>' : `<button data-act="mr-redo" data-mes="${id}" title="написать другое продолжение">↻ другое</button><button data-act="mr-undo" data-mes="${id}" title="как было до продолжения">✕ убрать</button>`}</div>`;
+    const html = `<div class="lf-more lf-own"><button class="lf-more-n" data-act="mr-jump" data-mes="${id}" title="${r.gap ? 'к раскрытому месту' : 'к началу продолжения'}">${r.gap ? '🌒 раскрыто' : '⤓'} +${wordsRu(r.w1)}${r.by ? ` · ${esc(A.modelName?.(r.by) || '')}` : ''}${r.cut ? ` <small>повторов срезано: ${r.cut}</small>` : r.w0 ? ` <small>было ${num(r.w0)}</small>` : ''}</button>${busy ? '<span class="lf-more-st">обновляю плашки…</span>' : `<button data-act="mr-redo" data-mes="${id}" title="${r.gap ? 'раскрыть по-другому' : 'написать другое продолжение'}">↻ другое</button><button data-act="mr-undo" data-mes="${id}" title="${r.gap ? 'вернуть как было' : 'как было до продолжения'}">✕ убрать</button>`}</div>`;
     const sig = A.hash(html);
     if (old && old.dataset.sig === sig) { put(old); return; }
     old?.remove();
@@ -842,7 +966,7 @@ export async function moreClick(act, el) {
         return true;
     }
     if (act === 'mr-redo') { const by = layers(i).at(-1)?.by; (by && A.moreBy ? A.moreBy(i, by, { redo: true }) : moreRun(i, { redo: true })).catch(e => console.warn('[Life] продолжить', e)); return true; }
-    if (act === 'mr-undo') { if (await moreUndo(i)) A.toast('success', 'Убрала продолжение — пост как был', '⤓ Продолжить', { timeOut: 1800 }); return true; }
+    if (act === 'mr-undo') { if (await moreUndo(i)) A.toast('success', 'Убрала — пост как был', '⤓ Продолжить', { timeOut: 1800 }); return true; }
     return false;
 }
 

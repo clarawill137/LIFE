@@ -6384,12 +6384,31 @@ html body.lf-theme.lf-pal-flowers #chat .mes_text details:is([style*="background
 /* 1.15: «⇄ другой моделью» — выбор под постом */
 .mes .lf-oth-btn { margin-left: 6px; opacity: .85; }
 .mes .lf-oth { display: flex; flex-direction: column; gap: 7px; margin: 8px 0 2px; padding: 9px 11px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--t-accent, var(--lf-rose2)) 30%, transparent); background: color-mix(in srgb, var(--t-accent, var(--lf-rose2)) 7%, transparent); font: 12.5px/1.4 -apple-system, 'Inter', sans-serif; color: var(--t-dim, var(--lf-dim)); }
-.mes .lf-oth-r { display: grid; grid-template-columns: 76px 1fr; gap: 6px; }
-.mes .lf-oth-r > div { display: flex; flex-wrap: wrap; gap: 6px; }
-.mes .lf-oth-r > small { padding-top: 7px; font-size: 12.5px; color: var(--t-text2, var(--lf-text2)); }
+.mes .lf-oth-r { display: flex; flex-wrap: wrap; gap: 6px; }
+.mes .lf-oth-r.go button { min-height: 38px; padding: 7px 14px; }
+.mes .lf-oth-r.go button.main { border-color: var(--t-accent, var(--lf-rose2)); color: var(--t-accent, var(--lf-rose2)); font-weight: 600; }
+.mes .lf-oth-g { font-size: 12.5px; line-height: 1.4; color: var(--t-dim, var(--lf-dim)); }
+.mes .lf-oth .lf-oth-auto { align-self: flex-start; border: 0; padding: 4px 2px; min-height: 30px; font-size: 12.5px; }
 .mes .lf-oth button { border: 1px solid color-mix(in srgb, currentColor 40%, transparent); background: transparent; color: var(--t-text2, var(--lf-text2)); border-radius: 999px; padding: 6px 12px; min-height: 32px; font: inherit; cursor: pointer; }
 .mes .lf-oth button:active { transform: scale(.97); }
 .mes .lf-oth > small { font-size: 11.5px; opacity: .8; }
+.mes .lf-oth input[type="text"] { width: 100%; box-sizing: border-box; margin: 0; padding: 8px 11px; min-height: 38px; border-radius: 10px; border: 1px solid color-mix(in srgb, currentColor 28%, transparent); background: color-mix(in srgb, #000 14%, transparent); color: var(--t-text, var(--lf-text)); font: 16px/1.3 -apple-system, 'Inter', sans-serif; }   /* 16px — иначе айфон приближает страницу */
+.mes .lf-oth-in::placeholder, .mes .lf-oth-q::placeholder { font-size: 13.5px; opacity: .6; }
+.mes .lf-oth-g q, .mes .lf-dim q { quotes: none; font-style: italic; }
+.mes .lf-oth-g q::before, .mes .lf-oth-g q::after, .mes .lf-dim q::before, .mes .lf-dim q::after { content: none; }
+.mes .lf-oth-hits button { font-size: 12.5px; }
+.mes .lf-oth button.on { border-color: var(--t-accent, var(--lf-rose2)); color: var(--t-accent, var(--lf-rose2)); }
+.mes .lf-oth-find { display: flex; flex-direction: column; gap: 6px; }
+.mes .lf-oth-hits { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; color: var(--t-dim, var(--lf-dim)); }
+.mes .lf-oth-hits:empty { display: none; }
+/* 🌒 Затемнение: место, которое модель проскочила одной фразой (dim.js) */
+.mes .lf-dim { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 2px; padding: 10px 12px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--t-accent, var(--lf-rose2)) 38%, transparent); background: color-mix(in srgb, var(--t-accent, var(--lf-rose2)) 9%, transparent); font: 13px/1.4 -apple-system, 'Inter', sans-serif; color: var(--t-text2, var(--lf-text2)); }
+.mes .lf-dim-r { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; }
+.mes .lf-dim button { border: 1px solid color-mix(in srgb, currentColor 40%, transparent); background: transparent; color: inherit; border-radius: 999px; padding: 6px 13px; min-height: 32px; font: inherit; cursor: pointer; }
+.mes .lf-dim-r button { border-color: var(--t-accent, var(--lf-rose2)); color: var(--t-accent, var(--lf-rose2)); min-height: 36px; font-weight: 600; }
+.mes .lf-dim button:active { transform: scale(.97); }
+.mes .lf-dim-f { display: flex; gap: 6px; }
+.mes .lf-dim-f button { font-size: 12px; opacity: .85; padding: 4px 11px; }
 .mes .lf-more { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 2px; font: 12.5px/1.4 -apple-system, 'Inter', sans-serif; color: var(--t-dim, var(--lf-dim)); }
 .mes .lf-more button { border: 1px solid color-mix(in srgb, currentColor 35%, transparent); background: transparent; color: inherit; border-radius: 999px; padding: 3px 10px; font: inherit; cursor: pointer; }
 .mes .lf-more button:active { transform: scale(.97); }
