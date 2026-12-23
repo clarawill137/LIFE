@@ -7,7 +7,7 @@
 // уже писали в этом чате, по частоте. Только OpenRouter: у прямых подключений модель другого вендора — это другой ключ.
 
 import { modelNow } from './nutro.js';
-import { moreTarget, moreOk, moreBusy, moreRun } from './more.js';
+import { moreTarget, moreOk, moreBusy, moreRun, serverWrites } from './more.js';
 import { reroll } from './taste.js';
 
 let A = null;
@@ -80,7 +80,7 @@ export async function moreBy(i, id, { hint = '', redo = false } = {}) {
 }
 /** Свайп другой моделью: держим её, пока таверна не закончит ровно этот ответ. */
 export function swipeBy(id) {
-    if (A.genActive?.() || moreBusy() || !takeModel(id)) return false;
+    if (A.genActive?.() || moreBusy() || serverWrites() || !takeModel(id)) return false;
     const { eventSource: es, eventTypes: E } = A.ctx();
     let began = false, over = false;
     const names = ['GENERATION_ENDED', 'GENERATION_STOPPED'].map(k => E?.[k]).filter(Boolean);

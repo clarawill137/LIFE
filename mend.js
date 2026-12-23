@@ -225,6 +225,7 @@ async function waitIdle(limitMs = 180000) {
 export function mendWanted(i, type) {
     if (!A || !cfg().on || type === 'impersonate' || type === 'quiet') return false;
     if (Date.now() - stoppedAt < 15000) return false;
+    try { if (globalThis.WebPatch?.pending?.()) return false; } catch { /* 1.15.2: этот же ответ ещё дописывает сервер */ }
     const m = A.ctx().chat?.[i];
     if (!m || busy.has(i) || tried.has(keyOf(i, m))) return false;
     const d = check(i);

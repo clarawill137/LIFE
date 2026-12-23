@@ -116,8 +116,13 @@ function stallHide() { const el = document.getElementById('lf-err'); if (el?.cla
 function stallStop() { gen = null; clearInterval(stallIv); stallIv = null; stallHide(); }
 /** Сколько ждать тишины, сек: до первого слова — из настроек, посреди ответа — 45, без стрима — 200. */
 export function stallLimit(g, first = 90) { return g.tokens ? STALL.gap : (g.stream ? first : STALL.flat); }
+// 1.15.2: до страницы не доходит, а сервер ответ пишет или уже дописал — этим занят Веб-патч (1.4), у него своя плашка.
+// Сторож в этот миг советовал «Стоп» — и убивал целый ответ (её случай 23.12, 02:33).
+const serverHas = () => { try { const w = globalThis.WebPatch?.state?.(); return !!w && w.phase !== 'live'; } catch { return false; } };
 function stallCheck() {
-    if (!gen || gen.shown) return;
+    if (!gen) return;
+    if (serverHas()) { gen.last = Date.now(); if (gen.shown) { gen.shown = false; stallHide(); } return; }
+    if (gen.shown) return;
     const quiet = (Date.now() - gen.last) / 1000;
     if (quiet < stallLimit(gen, stallCfg().sec)) return;
     gen.shown = true;

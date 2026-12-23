@@ -90,9 +90,11 @@ export function moreTarget() {
     }
     return -1;
 }
+/** Этот же ответ сейчас дописывает сервер (Веб-патч): продолжать рано, он вот-вот встанет целиком. */
+export const serverWrites = () => { try { return !!globalThis.WebPatch?.pending?.(); } catch { return false; } };
 /** Этот пост можно продолжить (OOC-ответ в пару строк — нечего). */
 export function moreOk(i) {
-    if (!moreOn() || live || !A.hasChat() || i !== moreTarget()) return false;
+    if (!moreOn() || live || serverWrites() || !A.hasChat() || i !== moreTarget()) return false;
     return wordsOf(A.chatArr()[i].mes) >= 40;
 }
 
@@ -430,6 +432,7 @@ export async function moreRun(i, { hint = '', redo = false, by = '' } = {}) {
     const m = chat?.[i];
     if (!m || i !== moreTarget()) { A.toast('info', 'Продолжить можно только последний ответ персонажа.', T); return false; }
     if (A.genActive?.() || generating()) { A.toast('info', 'Таверна ещё пишет — дождись конца.', T, { timeOut: 2200 }); return false; }
+    if (serverWrites()) { A.toast('info', 'Этот ответ ещё дописывает сервер, встанет сам. Не нужен — «✕» на плашке внизу.', T, { timeOut: 4000 }); return false; }
     const last = redo ? layers(i).at(-1) : null;
     const old = inText(m.mes, last) ? last : null;
     const j = live = { i, m, by, sw: m.swipe_id ?? 0, chat, hint: String(hint || old?.hint || '').trim().slice(0, 600), old, t0: Date.now(), text: '', phase: 'wait', got: 0, need: 0, stop: false, asking: false, key: chatKey(), stamp: null, wp: '', last: Date.now() };
