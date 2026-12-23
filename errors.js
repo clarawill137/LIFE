@@ -20,10 +20,16 @@ const RULES = [
         fix: ['Проверь ключ в «Подключении» (вилка сверху).', 'Модель может быть недоступна на твоём тарифе или в регионе.', 'Для Google: включён ли Generative Language API у проекта ключа.'],
     },
     {
-        id: 'money', re: /\b402\b|insufficient.{0,12}(credit|balance|fund|quota)|payment required|out of credits|billing/i,
-        title: 'Кончились деньги у провайдера',
-        what: 'На счёте провайдера (OpenRouter и т. п.) не хватает баланса на этот запрос.',
-        fix: ['Пополни баланс у провайдера.', 'Или переключи профиль на другую модель в пульте → Модель.'],
+        id: 'held', re: /in[-_ ]?flight/i,
+        title: 'Деньги на счёте заняты соседними запросами',
+        what: 'OpenRouter держит сумму под каждый запрос, пока тот идёт, и ещё немного после. На этот свободных денег уже не осталось.',
+        fix: ['Подожди минуту и повтори — освободятся сами.', 'Случается часто — пополни счёт: чем он больше, тем больше запросов помещается сразу.'],
+    },
+    {
+        id: 'money', re: /\b402\b|insufficient.{0,12}(credit|balance|fund|quota)|payment required|out of credits|billing|(?:available|more|add) credits|can only afford/i,
+        title: 'На счёте не хватает денег',
+        what: 'Провайдер не взял запрос: он дороже, чем можно потратить с этого счёта. Ничего не списалось, чат цел.',
+        fix: ['Пополни счёт — повторять до этого бесполезно.', 'Или возьми на этот ответ модель дешевле: ей хватит и того, что есть.'],
     },
     {
         id: 'rate', re: /\b429\b|rate.?limit|too many requests|resource.?exhausted|quota exceeded|exceeded your current quota/i,
@@ -75,7 +81,7 @@ const RULES = [
     },
 ];
 
-const BRIEF = { server: 'таверна не достучалась до своего сервера', auth: 'ключ не подошёл', money: 'кончились деньги у провайдера', rate: 'слишком много запросов подряд', block: 'ответ съел фильтр провайдера', context: 'не влезло в модель', busy: 'модель перегружена или не успела', empty: 'пустой ответ', model: 'такой модели нет', net: 'нет связи с провайдером', bad: 'провайдер не понял запрос' };
+const BRIEF = { server: 'таверна не достучалась до своего сервера', auth: 'ключ не подошёл', held: 'деньги на счёте заняты соседними запросами', money: 'на счёте провайдера не хватает денег', rate: 'слишком много запросов подряд', block: 'ответ съел фильтр провайдера', context: 'не влезло в модель', busy: 'модель перегружена или не успела', empty: 'пустой ответ', model: 'такой модели нет', net: 'нет связи с провайдером', bad: 'провайдер не понял запрос' };
 /** Почему запрос не вышел — коротко и словами. Таверна прячет причину внутрь ошибки: наружу идёт одно «API request failed» (1.16.1). */
 export function whyOf(e) {
     const all = [];
@@ -87,6 +93,9 @@ export function whyOf(e) {
     const r = RULES.find(x => x.re.test(raw)), own = raw.length > 110 ? `${raw.slice(0, 109).trimEnd()}…` : raw;
     return r ? `${BRIEF[r.id]} (${own})` : own;
 }
+
+/** Деньги на минуту заняты соседним запросом — это проходит само, стоит подождать и повторить (1.16.2). */
+export const heldOf = (e) => { for (let x = e, k = 0; x && k < 6; x = x.cause, k++) if (RULES.find(r => r.id === 'held').re.test(String(x?.message ?? x ?? ''))) return true; return false; };
 
 function plain(v) {
     const d = document.createElement('div');
@@ -106,6 +115,8 @@ export function initErrors(api) {
     t.error = wrap(t.error);
     t.__lifeErr = true;
     try { stallInit(); } catch (e) { console.warn('[Life] сторож генерации', e); }
+    const { eventSource, eventTypes: E } = A.ctx?.() || {};
+    if (eventSource && E?.CHAT_COMPLETION_SETTINGS_READY) eventSource.on(E.CHAT_COMPLETION_SETTINGS_READY, (d) => { last = { model: String(d?.model || ''), chars: sizeOf(d?.messages), max: Number(d?.max_tokens || d?.max_completion_tokens) || 0 }; });
 }
 
 // ───────────── 0.88: модель молчит (идея — lumiverse-auto-retry, код свой) ─────────────
@@ -199,7 +210,7 @@ function explain(text) {
     const rule = RULES.find(r => r.re.test(text));
     if (!rule) return;
     const now = Date.now();
-    if (now - (seen.get(rule.id) || 0) < 30000) return;
+    if (now - (seen.get(rule.id) || 0) < (document.getElementById('lf-err') ? 30000 : 4000)) return;      // закрыла и попробовала ещё раз — сказать снова (1.16.2)
     seen.set(rule.id, now);
     if (rule.id === 'server') { serverOrNot(rule, text).catch(() => show(rule, text)); return; }
     show(rule, text);
@@ -223,6 +234,36 @@ async function serverOrNot(rule, text) {
     A.toast?.('info', 'Связь моргнула — айфон рвёт её, когда ты выходишь из Safari. Сервер на месте, пересохраняю сам', '✦ Связь', { timeOut: 5000 });
 }
 
+// ───────────── 1.16.2: сколько на счёте и сколько просит этот ответ ─────────────
+// «This request's maximum cost exceeds your available credits» — а сколько не хватает, таверна не говорит. OpenRouter перед ответом
+// придерживает весь вход и самый длинный разрешённый ответ, причём одному запросу отдаёт только часть счёта.
+
+let last = null;             // последний главный запрос: { model, chars, max }
+const sizeOf = (list) => (Array.isArray(list) ? list : []).reduce((n, m) => n + (typeof m?.content === 'string' ? m.content.length : (Array.isArray(m?.content) ? m.content : []).reduce((k, x) => k + String(x?.text || '').length, 0)), 0);
+/** Сколько придержат за запрос, $: вход + самый длинный ответ. Русский текст — около 3,3 знака на токен. 0 — цены не знаю. */
+export function needOf(q, models) {
+    const p = (Array.isArray(models) ? models : []).find(x => x?.id === q?.model)?.pricing, inp = Number(p?.prompt), out = Number(p?.completion);
+    return q?.chars > 0 && inp > 0 && out > 0 ? q.chars / 3.3 * inp + (Number(q.max) || 0) * out : 0;
+}
+/** Строка в карточку. left — что на счёте (null — не узнала), need — сколько просит ответ (0 — не знаю). */
+export function purseText(left, need, name = '') {
+    const has = left != null && Number.isFinite(left), who = name || 'этой модели', acc = has ? `$${left.toFixed(2)}` : '', sum = `≈$${need.toFixed(need < 1 ? 2 : 1)}`;
+    if (!(need > 0)) return has ? `Сейчас на счёте ${acc}.` : '';
+    const why = 'Весь чат на входе и самый длинный ответ, какой разрешён.';
+    if (!has) return `${who} под этот ответ нужно до ${sum}. ${why}`;
+    return left < need ? `На счёте ${acc}, а ${who} под этот ответ нужно до ${sum}. ${why}`
+        : `На счёте ${acc}, а ${who} под этот ответ нужно до ${sum}. Одному запросу OpenRouter отдаёт только часть счёта, поэтому нужен запас.`;
+}
+const router = () => { try { return A.ctx().chatCompletionSettings?.chat_completion_source === 'openrouter'; } catch { return false; } };
+async function purse() {
+    if (!router()) return '';
+    const [left, models] = await Promise.all([
+        fetch('/api/openrouter/credits', { method: 'POST', headers: A.ctx().getRequestHeaders?.() || {} }).then(r => (r.ok ? r.json() : null)).then(j => (Number.isFinite(j?.remaining) ? Math.max(0, j.remaining) : null)).catch(() => null),
+        import('/scripts/openai.js').then(m => m.model_list).catch(() => []),
+    ]);
+    return purseText(left, last ? needOf(last, models) : 0, last ? A.modelName?.(last.model) || last.model : '');
+}
+
 function companion() {
     const pets = A.chatMeta()?.pets || [];
     const p = pets.find(x => x.img) || null;
@@ -239,12 +280,14 @@ function show(rule, raw) {
             <b>${A.esc(rule.title)}</b>
             <p>${A.esc(rule.what)}</p>
             <ol>${rule.fix.map(f => `<li>${A.esc(f)}</li>`).join('')}</ol>
+            ${rule.id === 'money' && router() ? '<div class="lf-err-acts"><a class="main" href="https://openrouter.ai/settings/credits" target="_blank" rel="noopener">Пополнить OpenRouter ↗</a></div>' : ''}
             <details><summary>Текст ошибки</summary><code>${A.esc(raw.trim().slice(0, 600))}</code></details>
         </div>
         <button class="lf-err-x" aria-label="Закрыть">${icon('x')}</button>
     </div>`;
     el.addEventListener('click', (e) => { if (e.target.closest('.lf-err-x')) el.remove(); });
     document.body.append(el);
+    if (rule.id === 'money') purse().then((t) => { if (!t || !el.isConnected) return; const p = document.createElement('p'); p.className = 'lf-err-sum'; p.textContent = t; el.querySelector('.lf-err-t p')?.after(p); }).catch(() => { /* без цифр */ });
     requestAnimationFrame(() => el.classList.add('on'));
     setTimeout(() => { if (el.isConnected && !el.matches(':hover')) el.classList.remove('on'); setTimeout(() => el.remove(), 400); }, 45000);
 }

@@ -103,7 +103,7 @@ export async function moreBy(i, id, { hint = '', redo = false, gap = null } = {}
 }
 /** Свайп другой моделью: держим её, пока таверна не закончит ровно этот ответ. */
 export function swipeBy(id) {
-    if (A.genActive?.() || moreBusy() || serverWrites() || !takeModel(id)) return false;
+    if (A.genActive?.() || A.mainRuns?.() || moreBusy() || serverWrites() || !takeModel(id)) return false;
     const { eventSource: es, eventTypes: E } = A.ctx();
     let began = false, over = false;
     const names = ['GENERATION_ENDED', 'GENERATION_STOPPED'].map(k => E?.[k]).filter(Boolean);

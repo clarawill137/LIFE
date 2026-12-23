@@ -15,6 +15,8 @@
 // картинки — ровно пока дешёвая модель ищет место, — а карта хранилась, только если текст поста остался тем же знак в знак.
 // Теперь сверяется проза. И ничего больше не молчит: кнопка «🌒 раскрыть» всегда в ряду, под ней видно «ищу», «не вышло —
 // почему» и «покажи место» (тап по абзацу); готовый ответ, на который ещё не смотрели, смотрится при открытии чата.
+// 1.16.2: «Ватафак» — «Ищу, где затемнено…» под пустым постом, пока таверна пишет новый вариант. На эти минуты под номером нового
+// варианта лежит старый текст, и поиск шёл по нему. Пока таверна пишет, ни кнопок, ни поиска нет (more.js → moreOk).
 
 import { splitPost, topBlocks } from './postcut.js';
 import { moodNow } from './mood.js';
@@ -326,10 +328,10 @@ function M() {
     return cm.dim;
 }
 export const mapOf = (i) => { try { const r = A.hasChat() ? M()[vkey(i)] : null; return r && typeof r === 'object' ? r : null; } catch { return null; } };
-function keepMap(i, r) {
+function keepMap(i, r, k0 = vkey(i)) {
     const all = M();
     for (const k of Object.keys(all)) if (parseInt(k, 10) !== i) delete all[k];
-    all[vkey(i)] = r;
+    all[k0] = r;
     const keys = Object.keys(all);
     for (const k of keys.slice(0, Math.max(0, keys.length - 5))) delete all[k];
     A.saveMeta();
@@ -342,7 +344,7 @@ const asking = new Map();
 export function scout(i, base, { place = 0 } = {}) {
     const m = A.chatArr()[i];
     if (!m) return Promise.resolve(null);
-    const h = proseKey(base), have = !place && mapOf(i);
+    const h = proseKey(base), have = !place && mapOf(i), sw = m.swipe_id ?? 0;
     if (have && have.h === h) return Promise.resolve(have);
     const key = `${vkey(i)}:${h}:${place}`;
     if (asking.has(key)) return asking.get(key);
@@ -352,8 +354,9 @@ export function scout(i, base, { place = 0 } = {}) {
     }], 3500, { check: (j) => Array.isArray(j.done) || Array.isArray(j.gaps), what: 'Карта поста' }).then((j) => {
         const r = { h, ...normScout(j, ps, place), at: Date.now() };
         const now = A.chatArr()[i];                              // чат могли перечитать с диска — пост тогда другой объект, а текст тот же
+        const text = !now ? '' : vkey(i) === vk ? now.mes : now.swipes?.[sw];      // свайпнула, пока искала, — находка ждёт у того варианта (1.16.2)
         // правили сам текст (редактор, она) — находка в силе, пока фраза на месте
-        if (!place && now && vkey(i) === vk && (proseKey(now.mes) === h || r.gaps.some(g => spotOf(now.mes, g)))) keepMap(i, r);
+        if (!place && text && (proseKey(text) === h || r.gaps.some(g => spotOf(text, g)))) keepMap(i, r, vk);
         return r;
     }).finally(() => asking.delete(key));
     asking.set(key, p);
@@ -376,7 +379,7 @@ const brief = (e) => one(A.whyOf?.(e) || e?.message || e, 220).replace(/^Кар�
 /** Найти затемнения в посте i, на глазах. → места (может, и ни одного); null — не вышло, причина — под постом (quiet — и не скажет). */
 export async function lookAt(i, { hint = '', quiet = false } = {}) {
     const m = A.chatArr()[i], k = vkey(i);
-    if (!m || lookOf(i)?.s === 'run') return null;
+    if (!m || A.mainRuns?.() || lookOf(i)?.s === 'run') return null;      // под номером нового варианта пока лежит старый текст
     if (waits(i)) pick = null;
     mark(k, { m, s: 'run' });
     try { await scout(i, m.mes); mark(k); return vkey(i) === k ? gapsOf(i) : null; } catch (e) {
@@ -395,7 +398,9 @@ const hot = () => { try { const n = moodNow(); return n.intimMode !== 'off' && (
 /** Ответ готов и причёсан: в сцене любви посмотреть, не ушёл ли автор в затемнение (один дешёвый запрос на ответ).
  *  open — пост не новый (открыла чат): показать место можно, а раскрывать самой — нет: за это платят. */
 export async function dimAfter(i, { open = false } = {}) {
-    if (!dimOn() || !A.hasChat() || !hot() || i !== A.moreTarget() || !A.writers?.(i).length || mapOf(i) || dimState(i)) return;
+    // пост уже на экране, а таверна ещё закрывает генерацию — чуть подождать; свайпнула дальше — смотреть нечего (1.16.2)
+    for (let n = 0, m = A.chatArr()[i], k0 = vkey(i); A.mainRuns?.(); n++) { if (n > 60 || A.chatArr()[i] !== m || vkey(i) !== k0) return; await new Promise(r => setTimeout(r, 500)); }
+    if (!dimOn() || !A.hasChat() || !hot() || !A.moreOk(i) || !A.writers?.(i).length || mapOf(i) || dimState(i)) return;      // moreOk: последний, и новый сейчас не пишется
     const k = vkey(i);
     if (words(bare(A.chatArr()[i].mes)).length < 150) return;
     const g = await lookAt(i, { quiet: open });                  // не просила — и о неудаче молчу, кнопка на месте
@@ -409,7 +414,7 @@ export async function dimAfter(i, { open = false } = {}) {
 /** Готовый ответ, на который ещё не смотрели: обновила страницу, вернулась в чат. Только свежий — старые смотрит кнопка. */
 export function dimCatch() {
     const i = A.moreTarget();
-    if (i < 0 || A.genActive?.() || !A.moreOk(i) || !(Date.now() - Date.parse(A.chatArr()[i].send_date || '') < 36 * 36e5)) return;
+    if (i < 0 || !A.moreOk(i) || !(Date.now() - Date.parse(A.chatArr()[i].send_date || '') < 36 * 36e5)) return;
     dimAfter(i, { open: true }).catch(e => console.warn('[Life] затемнение', e));
 }
 
@@ -482,7 +487,7 @@ export function dimBtn(id) {
 /** Тап по «🌒 раскрыть»: карточка видна — убрать; место известно — показать; не смотрели — посмотреть; не нашла — спросить место. */
 export async function dimAsk(i, hint = '') {
     const st = dimState(i), k = vkey(i), c = cardAt(i);
-    if (st === 'run' || st === 'here') return;
+    if (st === 'run' || st === 'here' || !A.moreOk(i)) return;
     A.openOther?.(i, false);
     if (st) { pick = null; mark(k); return; }
     const r = mapOf(i), seen = !!r && r.h === proseKey(A.chatArr()[i].mes);

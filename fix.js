@@ -14,7 +14,7 @@
 //    основной моделью (весь промпт, плашки заново), старый пост — тихим запросом той же модели, плашки и картинки на месте.
 // Правит дешёвая модель Летописца — дешевле реролла и не трогает удачное (кроме «по замечанию» — там основная модель).
 
-import { setMesText, chidOf } from './mend.js';
+import { setMesText, chidOf, quietMain } from './mend.js';
 import { whyLearn, reroll } from './taste.js';
 import { linesOf } from './voice.js';
 import { locate } from './slip.js';
@@ -662,7 +662,7 @@ async function noteRevise(i, t) {
 ${mid.trim()}]`;
     // 1.9: длина ответа — её из пресета (см. mend.js): 12 000 токенов вместе с мыслями не хватало на пост в 3000 слов
     const need = Math.max(6000, Math.min(24000, Math.ceil(mid.length * 0.6))), max = Number(c.chatCompletionSettings?.openai_max_tokens) || 0;
-    const out = await c.generateQuietPrompt({ quietPrompt: prompt, forceChId: chidOf(m), removeReasoning: true, ...(max >= Math.max(8000, need) ? {} : { responseLength: need }) });
+    const out = await quietMain(A.ctx, { quietPrompt: prompt, forceChId: chidOf(m), removeReasoning: true, ...(max >= Math.max(8000, need) ? {} : { responseLength: need }) });
     let text = String(out || '').replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, '').replace(/^[\s\S]*?<\/think(?:ing)?>/i, '');
     text = text.replace(/^\s*```[a-z]*\s*\n?/i, '').replace(/\n?```\s*$/i, '').replace(new RegExp(`^\\s*${who.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:\\s*`), '');
     text = text.replace(/<div\b[^>]*data-gc=["']top["'][\s\S]*?<\/div>\s*/gi, '').replace(/<details\b[\s\S]*?<\/details>\s*/gi, '').trim();

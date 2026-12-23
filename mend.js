@@ -119,13 +119,20 @@ function promptFor(d, name, notes) {
     return `${HEAD}\nThe provider cut off ${name}'s last reply above mid-sentence. It currently ends with:\n«…${tail}»\nContinue that reply from exactly where it stopped. Begin your output by repeating its last words verbatim («${words}»), then go straight on: finish the sentence and the scene in the same voice, tense and language — if it was cut early, write the rest of the scene; if it was nearly done, just close it${notes ? '; then end with the «Заметки автора» block as usual' : ''}.\nDo not restart, retell or repeat earlier parts; no top bar, no «В сцене», no image or art block; nothing before the continuation.]`;
 }
 
+/** Тихий запрос основной моделью, когда ответ уже стоит в чате. Таверна думает, что история ушла на пост вперёд, и «липкие» записи
+ *  лорбука доживают раньше срока: следующий свайп остался бы без них — и начало запроса было бы уже другим (1.16.2). Счёт — как был. */
+export async function quietMain(ctx, opts) {
+    const c = ctx(), cm = c.chatMetadata, was = cm?.timedWorldInfo ? structuredClone(cm.timedWorldInfo) : null;
+    try { return await c.generateQuietPrompt(opts); } finally { if (was && ctx().chatMetadata === cm) cm.timedWorldInfo = was; }
+}
+
 async function ask(prompt, chid, tokens) {
     const c = A.ctx();
     if (typeof c.generateQuietPrompt !== 'function') throw new Error('в этой таверне нет тихих запросов');
     // 1.9: длина ответа — её из пресета (в неё входят и мысли модели: своя, поменьше, резала ответ, а Таверна всё это время
     // не могла сохранить настройки); своя — только если там совсем мало
     const max = Number(c.chatCompletionSettings?.openai_max_tokens) || 0;
-    const out = await c.generateQuietPrompt({ quietPrompt: prompt, forceChId: chid, removeReasoning: true, ...(max >= Math.max(8000, tokens) ? {} : { responseLength: tokens }) });
+    const out = await quietMain(A.ctx, { quietPrompt: prompt, forceChId: chid, removeReasoning: true, ...(max >= Math.max(8000, tokens) ? {} : { responseLength: tokens }) });
     return String(out || '');
 }
 

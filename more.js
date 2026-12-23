@@ -18,7 +18,7 @@
 // Чистые функции (planOf, contNotes, moreText, cleanMore, dropEcho, wholeSentences, sseText) гоняются в node.
 
 import { splitPost, addProse, topBlocks, liveTail, mergeTail } from './postcut.js';
-import { applyMes, cleanOut, chidOf, generating, proseCut, stitch } from './mend.js';
+import { applyMes, cleanOut, chidOf, generating, proseCut, quietMain, stitch } from './mend.js';
 import { cutTail } from './tidy.js';
 import { wordsOf, camOpen, camAgain } from './camera.js';
 import { replyOpen } from './reply.js';
@@ -104,7 +104,7 @@ export function moreTarget() {
 export const serverWrites = () => { try { return !!globalThis.WebPatch?.pending?.(); } catch { return false; } };
 /** Этот пост можно продолжить (OOC-ответ в пару строк — нечего). */
 export function moreOk(i) {
-    if (!moreOn() || live || serverWrites() || !A.hasChat() || i !== moreTarget()) return false;
+    if (!moreOn() || live || serverWrites() || A.mainRuns?.() || !A.hasChat() || i !== moreTarget()) return false;   // 1.16.2: пишется новый — у прошлого делать нечего
     return wordsOf(A.chatArr()[i].mes) >= 40;
 }
 
@@ -387,7 +387,7 @@ async function ask(j, prompt) {
     j.asking = true;
     let out = '';
     try {
-        out = String(await c.generateQuietPrompt({ quietPrompt: prompt, forceChId: chidOf(j.m), removeReasoning: true, ...(max && max < 8000 ? { responseLength: 12000 } : {}) }) || '');
+        out = String(await quietMain(A.ctx, { quietPrompt: prompt, forceChId: chidOf(j.m), removeReasoning: true, ...(max && max < 8000 ? { responseLength: 12000 } : {}) }) || '');
     } catch (e) { if (!(j.stop && j.text.trim())) throw e; } finally { j.asking = false; release(); }
     return out.trim() || !j.stop ? out : j.text;   // «Стоп» самой таверны может выбросить ответ — написанное своё
 }

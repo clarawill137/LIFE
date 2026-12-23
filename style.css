@@ -5251,6 +5251,9 @@ body.lf-hold.lf-hold-ed #chat .mes.last_mes:not([is_user="true"]) .mes_block::af
 .lf-err-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .lf-err-acts button { border: 1px solid rgba(var(--lf-line-rgb, 255, 255, 255), .22); background: rgba(var(--lf-bg2-rgb, 30, 22, 26), .5); color: var(--lf-text, #f3e9ea); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
 .lf-err-acts button.main { border-color: rgba(var(--lf-rose-rgb, 210, 140, 160), .6); background: rgba(var(--lf-rose-rgb, 210, 140, 160), .18); }
+.lf-err-acts a { display: inline-block; border: 1px solid rgba(var(--lf-rose-rgb, 210, 140, 160), .6); background: rgba(var(--lf-rose-rgb, 210, 140, 160), .18); color: var(--lf-text, #f3e9ea); border-radius: 999px; padding: 8px 14px; font-size: 13px; text-decoration: none; }
+.lf-err-t .lf-err-sum { color: var(--lf-text, #f3e9ea); }
+.lf-err-acts + details { margin-top: 8px; }
 
 /* Шанс на попытку — 🎲 под постом */
 .mes .lf-risk { margin: 8px 0 2px; font-size: 12.5px; line-height: 1.35; color: #e6c98f; animation: lf-rise .4s cubic-bezier(.2, .8, .2, 1) both; }

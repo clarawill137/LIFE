@@ -10,7 +10,7 @@ import { initInst, instPrompt, instTagPrompt, instTagTake, instTagStrip, paintIn
 import { bank, bankNow, bankState, moneyView, autopay, payBill, payLoan, addBill, delBill } from './money.js';
 import { chatImages, imageNear, imagesBetween, imagesWith, lightbox, playCut, periodOf, PERIODS, setSceneBg, Music, uploadTrack, resetImages } from './media.js';
 import { initSim, simCfg, simChronOpts, simAfterPost, simPrompt, simClick, simSetPetImg, renderLife, renderPet, petsRowHtml, renderRoom, roomButton, renderRumors, simSceneHtml, itemHistoryHtml, initChipFor , lifeKey as simLifeKey } from './sim.js';
-import { initErrors, whyOf } from './errors.js';
+import { initErrors, heldOf, whyOf } from './errors.js';
 import { peopleDedupe, peopleDropCards, peopleClaimEra, renderPeople, peopleClick, peoplePrompt, npcImg, peopleSetImg, findPerson, peopleList } from './people.js';
 import { agendaClick, agendaCfgHtml, agendaUpdate } from './agenda.js';
 import { initMood, MOOD_RULE, normalizeScene, moodPrompt, moodHtml, setMood, cycleIntim, moodNow, moodBrief, setTone, toggleIntimOpt, sceneLabel, cycleBond, setBondTone, bondOnlyHtml } from './mood.js';
@@ -116,6 +116,7 @@ import { initTidy, tidyMessage, tidyEnt } from './tidy.js';
 import { initMend, mendWanted, mendPost, mendLast, setMesText } from './mend.js';
 import { initNutro, nutroPrompt, nutroClick, nutroHtml, paintNutro } from './nutro.js';
 import { initFit, fitStash, fitLine, fitHtml, fitClick } from './fit.js';
+import { initRoll } from './roll.js';
 import { initGpt, gptLine, gptHtml, gptClick } from './gpt.js';
 import { initMore, moreOk, moreBtn, moreBase, moreActive, moreBusy, moreIntercept, moreLast, moreClick, moreLayers, morePiece, moreTarget, paintMore } from './more.js';
 import { initOther, keepModel, openOther, otherBtn, otherCan, otherClick, paintOther, panelOpen, penFor, moreBy, modelName, writers } from './other.js';
@@ -197,7 +198,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt, duoLiveFor } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '1.16.1';
+const VERSION = '1.16.2';
 const PROMPT_KEY = 'life_move';
 // 0.90 (SunnyMemories «якорь глубины», «Берём»): «Последние дни» — на одном месте промпта, сдвигается раз в N ответов.
 // Начало промпта до этого места не меняется — кэш Opus (claude.cachingAtDepth в config.yaml таверны) не слетает.
@@ -1356,6 +1357,17 @@ function sameChat(was) {
     throw Object.assign(new Error('Пока модель думала, открылся другой чат — сюда не записала. Вернись и нажми ещё раз'), { stale: true });
 }
 
+/** OpenRouter держит сумму под дорогой ответ, пока тот пишется, и ещё немного после: помощникам, которые идут следом, свободных денег
+ *  может не хватить. Это проходит само — подождать и повторить (1.16.2). */
+async function whenFree(run, was) {
+    for (const ms of [15000, 30000]) {
+        try { return await run(); } catch (e) { if (!heldOf(e)) throw e; }
+        await new Promise(res => setTimeout(res, ms));
+        sameChat(was);
+    }
+    return run();
+}
+
 // 1.15.1: оборвалась связь (вышла из Safari, метро) — это не отказ модели: запасной профиль тут не поможет, только заплатит ещё раз.
 const isNet = (e) => { for (let x = e, k = 0; x && k < 5; x = x.cause, k++) if (x instanceof TypeError && /load failed|failed to fetch|network|connection|offline/i.test(String(x.message || ''))) return true; return false; };
 
@@ -1371,7 +1383,7 @@ async function askModel(messages, maxTokens, label = '') {
     const alt = find(s.chron.backup) || p;
     const override = s.chron.effort ? { reasoning_effort: s.chron.effort } : {};
     const base = Number(maxTokens) || 2000;
-    const once = async (prof, tokens) => {
+    const ask1 = async (prof, tokens) => {
         // не дождались — запрос отменяется (раньше модель дописывала в пустоту, а деньги шли)
         const ac = typeof AbortController === 'function' ? new AbortController() : null;
         let timer = null;
@@ -1385,6 +1397,7 @@ async function askModel(messages, maxTokens, label = '') {
             return { text, thought: !!String(r?.reasoning || '').trim() };
         } catch (e) { countCall(who, messages, ''); throw e; } finally { clearTimeout(timer); }
     };
+    const once = (prof, tokens) => whenFree(() => ask1(prof, tokens), was);
     let a;
     try { a = await once(p, base); } catch (e) {
         // провайдер отказал («API request failed»: баланс, лимит, модель недоступна) — один раз запасным профилем
@@ -1426,7 +1439,7 @@ async function askDeep(messages, maxTokens, label = '') {
     if (!p) throw new Error('Выбери профиль умной модели или Летописца: Мир → ⚙');
     const override = { ...(ch.deepModel ? { model: String(ch.deepModel).trim() } : {}), ...(ch.deepEffort ? { reasoning_effort: ch.deepEffort } : {}) };
     const wait = (Number(ch.deepTimeoutSec) || 420) * 1000;
-    const once = async (tokens) => {
+    const ask1 = async (tokens) => {
         const ac = typeof AbortController === 'function' ? new AbortController() : null;
         let timer = null;
         try {
@@ -1439,6 +1452,7 @@ async function askDeep(messages, maxTokens, label = '') {
             return text;
         } catch (e) { countCall(`${who}*`, messages, ''); throw e; } finally { clearTimeout(timer); }
     };
+    const once = (tokens) => whenFree(() => ask1(tokens), was);
     const base = Math.min(Number(maxTokens) || 4000, 32000);
     let text = '';
     try { text = await once(base); } catch (e) {
@@ -4957,17 +4971,22 @@ function onChatChanged() {
     // 0.18.12: исключение — пост, где картинка карточки висит второй раз (см. art.js), перерисовывается он один
     setTimeout(() => { try { artTidy(); } catch (e) { console.warn('[Life] карточки', e); } }, 2500);
     { const c0 = ctx().chatId; setTimeout(() => { if (hasChat() && ctx().chatId === c0 && !genActive) chronCatch(); }, 14000); }   // 1.10
-    { const c0 = ctx().chatId; setTimeout(() => { try { if (hasChat() && ctx().chatId === c0 && !genActive) dimCatch(); } catch (e) { console.warn('[Life] затемнение: готовый ответ', e); } }, 9000); }   // 1.16.1
+    { const c0 = ctx().chatId; setTimeout(() => { try { if (hasChat() && ctx().chatId === c0 && !mainRuns()) dimCatch(); } catch (e) { console.warn('[Life] затемнение: готовый ответ', e); } }, 9000); }   // 1.16.1
     // 0.18.7: на открытии чата старые посты НЕ трогаем и не перерисовываем — после 0.18.4 Safari падал,
     // как только долистывали до конца чата (перерисованный последний пост). Огрызок чинится только у нового поста.
 }
 
 // идёт главная генерация (не quiet) — тяжёлое (картинки) ждёт её конца
 let genActive = false;
+// 1.16.2: таверна говорит «кончилось» и про чужой тихий запрос, а Астра пишет минут десять — флаг гас посреди ответа, и под
+// пустым постом оживали «продолжить» и «🌒 ищу…» (её скрин 23.12). Пишет ли таверна на самом деле, видно по <body>.
+const tavernBusy = () => { try { return document.body?.dataset?.generating === 'true'; } catch { return false; } };
+/** Главный ответ пишется прямо сейчас (или таверна ещё возвращает вариант после неудачного свайпа). */
+const mainRuns = () => { try { return genActive || document.body?.dataset?.swiping === 'true'; } catch { return genActive; } };
 async function genIdle(maxMs = 180000) {
     const t0 = Date.now();
     while (genActive && Date.now() - t0 < maxMs) await new Promise(r => setTimeout(r, 1500));
-    if (genActive) genActive = false; // события конца не было — не ждать вечно
+    if (genActive && !tavernBusy()) genActive = false; // события конца не было — не ждать вечно
 }
 
 function lastAiIndex() {
@@ -5206,6 +5225,7 @@ jQuery(async () => {
     try {
         initGpt(extApi);      // 1.12: своё для GPT — до подгонки: та считает уже готовое
         initFit({ ...extApi, unswiped: (type, fn) => unswiped(type, fn) });
+        initRoll(extApi);     // 1.16.2: {{random}} в книгах — один раз на ход: у свайпов одно начало запроса, и за него не платят заново
         initNutro({ ...extApi, piece: () => morePiece(), aliasesOf: (n) => aliasTable()[canonName(n)] || [], genActive: () => genActive, openPult: () => openPult(), sceneBrief: () => sceneBrief(-1), fightNow: () => fightNow(), duoWith: (S) => duoLiveFor(S), thick: (i, t) => noteRewrite(i, t, { src: 'nut' }),
             fitLine: () => [fitLine(), gptLine()].filter(Boolean).join(' · '), fitHtml: () => fitHtml(), fitClick: (a, el) => fitClick(a, el), gptHtml: () => gptHtml(), gptClick: (a, el) => gptClick(a, el) });
         painters.push((el, id) => paintNutro(el, id));
@@ -5645,20 +5665,20 @@ jQuery(async () => {
     initMend(simApi);
     // 1.8: «⤓ продолжить» — ещё столько же к ответу, который вышел коротким (more.js)
     try {
-        initMore({ ...extApi, genActive: () => genActive, cancelChron: (i) => cancelChron(i), scheduleChron: (i) => scheduleChron(i), rereadChron: (i) => rereadChron(i),
+        initMore({ ...extApi, genActive: () => genActive, mainRuns, cancelChron: (i) => cancelChron(i), scheduleChron: (i) => scheduleChron(i), rereadChron: (i) => rereadChron(i),
             polishing: (i) => polishing.has(i), hold: (i, v) => { if (v) polishing.add(i); else polishing.delete(i); }, moreBy: (i, id, o) => moreBy(i, id, o), keepModel, modelName });
         chatClicks.push((act, el) => moreClick(act, el));
         hubMods.push({ pre: 'mr-', click: moreClick, label: 'Продолжить' });
     } catch (e) { console.warn('[Life] продолжить', e); }
     // 1.15: «⇄ другой моделью» — один ответ или его продолжение пишет другая модель, потом основная возвращается сама (other.js)
     try {
-        initOther({ ...extApi, genActive: () => genActive });
+        initOther({ ...extApi, genActive: () => genActive, mainRuns });
         chatClicks.push((act, el) => otherClick(act, el));
         hubMods.push({ pre: 'ot-', click: otherClick, label: 'Другой моделью' });
     } catch (e) { console.warn('[Life] другой моделью', e); }
     // 1.16: 🌒 затемнение — найти, где ответ проскочил сцену любви, и вписать её туда другой моделью; карта поста и сверка повторов (dim.js)
     try {
-        initDim({ ...extApi, genActive: () => genActive, moreOk, moreTarget, moreBusy, moreLayers, morePiece, moreBy: (i, id, o) => moreBy(i, id, o), writers, penFor, panelOpen, otherCan, openOther, modelName });
+        initDim({ ...extApi, genActive: () => genActive, mainRuns, moreOk, moreTarget, moreBusy, moreLayers, morePiece, moreBy: (i, id, o) => moreBy(i, id, o), writers, penFor, panelOpen, otherCan, openOther, modelName });
         chatClicks.push((act, el) => dimClick(act, el));
         hubMods.push({ pre: 'dm-', click: dimClick, label: 'Раскрыть' });
     } catch (e) { console.warn('[Life] затемнение', e); }
@@ -5847,7 +5867,7 @@ jQuery(async () => {
         if (ET.CHAT_CHANGED) es.on(ET.CHAT_CHANGED, () => { try { applyTheme(); } catch { /* */ } });
     } catch (e) { console.warn('[Life] 1.6: оформление', e); }
     setTimeout(() => { try { artTidy(); } catch (e) { console.warn('[Life] карточки', e); } }, 4000);
-    try { initErrors({ settings, chatMeta, esc, ctx, toast }); } catch (e) { console.warn('[Life] разбор ошибок', e); }
+    try { initErrors({ settings, chatMeta, esc, ctx, toast, modelName }); } catch (e) { console.warn('[Life] разбор ошибок', e); }
     try { chronBack(); } catch (e) { console.warn('[Life] Летописец: возвращение', e); }
     try { initControl(controlApi); } catch (e) { console.warn('[Life] пульт не поднялся', e); }
     renderSettingsDrawer();
@@ -5920,7 +5940,7 @@ jQuery(async () => {
     });
     if (E.GENERATION_STARTED) eventSource.on(E.GENERATION_STARTED, (type, _o, dry) => {
         if (!dry) { try { vfxGenStart(type); } catch (e) { console.warn('[Life] варианты: генерация', e); } }
-        if (!dry && type !== 'quiet') genActive = true;
+        if (!dry && type !== 'quiet') { genActive = true; decorateSoon(60); }
         if (!dry && (type === 'swipe' || type === 'regenerate')) { try { cancelChron(lastAiIndex()); } catch { /* */ } }
     });
     const endGen = () => {
@@ -5932,6 +5952,10 @@ jQuery(async () => {
         updateMovePrompt();
     };
     for (const ev of [E.GENERATION_ENDED, E.GENERATION_STOPPED]) if (ev) eventSource.on(ev, endGen);
+    // 1.16.2: слово пришло, а мы думаем, что никто не пишет, — «кончилось» было про чужой запрос
+    if (E.STREAM_TOKEN_RECEIVED) eventSource.on(E.STREAM_TOKEN_RECEIVED, () => { if (!genActive && tavernBusy()) genActive = true; });
+    // ряд под постом ждёт, пока таверна занята, и возвращается, как только она освободилась
+    try { new MutationObserver(() => decorateSoon(60)).observe(document.body, { attributes: true, attributeFilter: ['data-generating', 'data-swiping'] }); } catch { /* без документа (тесты) */ }
     if (E.APP_READY) eventSource.on(E.APP_READY, () => { addWandButton(); hookChat(); decorateSoon(); updateMovePrompt(); syncBody(); });
     decorateSoon(300);
     updateMovePrompt();
