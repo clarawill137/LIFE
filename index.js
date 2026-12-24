@@ -48,7 +48,7 @@ import { initRitual, ritualPrompt, ritualChron, ritualAfterPost, ritualHtml, rit
 import { initSteps, stepsPrompt, stepsChron, stepsAfterPost, stepsHtml, stepsClick } from './steps.js';
 import { initSee, seeWarm, seeReady, seePrompt, paintSee, seeClick } from './see.js';
 import { initSeason, seasonPrompt, seasonTold, applySeason, seasonHtml, seasonClick, seasonNow, holidays as seasonHolidays } from './season.js';
-import { initTriggers, trigPrompt, trigChron, trigAfterPost, trigHtml, trigClick } from './triggers.js';
+import { initTriggers, trigPrompt, trigChron, trigAfterPost, trigHtml, trigClick, trigHits } from './triggers.js';
 import { initShards, shardsPrompt, shardsChron, shardsAfterPost, shardsHtml, shardsClick } from './shards.js';
 import { initJohari, johariPrompt, johariChron, johariAfterPost, johariHtml, johariClick, johariJoin, johariRecs } from './johari.js';
 import { initCowriter, cowriterAfterPost, cowriterHtml, cowriterClick } from './cowriter.js';
@@ -127,7 +127,7 @@ import { initShots, paintShots, onShotClick, shoot as shootShot, styleChips, cha
 import { initPrompts, paintPrompts, onPromptClick, pmPrompt, openPromptManager, pmCommand } from './prompts.js';
 import { sameButSrc, bareText } from './pmtags.js';
 import { initDp, dpPrompt } from './dp.js';
-import { initFight, fightPrompt, fightChron, fightAfterPost, fightSceneHtml, fightClick, fightRecs, fightNow } from './fight.js';
+import { initFight, fightPrompt, fightChron, fightAfterPost, fightSceneHtml, fightClick, fightRecs, fightNow, fightAt } from './fight.js';
 import { initDuel, duelPrompt, duelChron, duelAfterPost, duelSceneHtml, duelClick, duelRecs } from './duel.js';
 import { initBets, betsPrompt, betsChron, betsAfterPost, betsSceneHtml, betsClick, betsRecs } from './bets.js';
 import { initUnder, underPrompt, underChron, underAfterPost, paintUnder, underClick, underHtml, underRecs } from './under.js';
@@ -198,7 +198,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt, duoLiveFor } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '1.17.0';
+const VERSION = '1.17.1';
 const PROMPT_KEY = 'life_move';
 // 0.90 (SunnyMemories «якорь глубины», «Берём»): «Последние дни» — на одном месте промпта, сдвигается раз в N ответов.
 // Начало промпта до этого места не меняется — кэш Opus (claude.cachingAtDepth в config.yaml таверны) не слетает.
@@ -5242,7 +5242,7 @@ jQuery(async () => {
     } catch (e) { console.warn('[Life] шанс', e); }
     // 0.93: кубики — бой, погоня, триггеры, узнавание, дорога, дозвон, память, реакция; лента бросков
     try {
-        initLuck({ ...extApi, fightNow: () => fightNow(), riskLine: (u) => riskLine(u) });
+        initLuck({ ...extApi, fightNow: () => fightNow(), fightAt: (u) => fightAt(u), trigHits: (u) => trigHits(u), riskLine: (u) => riskLine(u) });
         painters.push((el, id) => paintLuck(el, id));
         chatClicks.push((act, el) => luckClick(act, el));
         hubMods.push({ pre: 'lk-', click: luckClick, label: 'Кубики' });

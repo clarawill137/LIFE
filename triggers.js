@@ -217,6 +217,20 @@ function hitsIn(text, onlyWho = null) {
     return out;
 }
 
+const hitMemo = new Map();
+/** 1.17.1, кубикам: какие триггеры звучат в посте u по нынешнему списку — старый бросок мог остаться от слова, которое им уже не считается. */
+export function trigHits(u) {
+    if (!A?.hasChat?.() || !trigOn()) return [];
+    const mes = A.chatArr()[u]?.mes || '';
+    const k = `${u}:${A.hash(mes)}`;
+    const hit = hitMemo.get(k);
+    if (hit && Date.now() - hit.at < 15000) return hit.v;
+    const v = hitsIn(mes).map(h => ({ who: h.who, word: h.word }));
+    if (hitMemo.size > 60) hitMemo.clear();
+    hitMemo.set(k, { at: Date.now(), v });
+    return v;
+}
+
 function userIndexFor(type) {
     const chat = A.chatArr();
     let end = chat.length - 1;

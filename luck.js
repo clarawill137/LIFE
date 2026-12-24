@@ -9,6 +9,8 @@
 //  • 📞 Дозвон, 🧩 память Баки, 💥 сила и время реакции на сильный момент — тем же запросом «Не пропусти».
 //  • Лента бросков (трекер 🎲 «Кубики»). Бросок держится за её пост: свайпы — с тем же исходом.
 //    Под её постом исход виден после ответа (сюрприз) — или сразу, в настройках.
+//  • 1.17.1 (её «чтоб кубики на состояние можно было перебросить», 24.12): 🎲 у каждой строки в карточке под постом —
+//    новый бросок; прошлый снимается вместе с тем, что отложил «на потом». Ответ уже есть — новое сыграет свайп.
 
 import { userIndexFor } from './reply.js';
 import { pregnancies } from './zr.js';
@@ -49,9 +51,14 @@ function M() {
     return s;
 }
 const postKey = (u) => { const m = A.chatArr()[u]; return m ? `${u}:${A.hash(m.mes || '')}` : ''; };
-export function d20() {
-    try { const a = new Uint32Array(1); globalThis.crypto.getRandomValues(a); return (a[0] % 20) + 1; } catch { return Math.floor(Math.random() * 20) + 1; }
+/** d20; not — число, которое выпало в прошлый раз: переброс всегда даёт другое. */
+export function d20(not = 0) {
+    const one = () => { try { const a = new Uint32Array(1); globalThis.crypto.getRandomValues(a); return (a[0] % 20) + 1; } catch { return Math.floor(Math.random() * 20) + 1; } };
+    let n = one();
+    while (n === not) n = one();
+    return n;
 }
+const again = (prev) => (prev ? 'переброс — ' : '');
 const pick = (list, r = Math.random()) => list[Math.floor(r * list.length) % list.length];
 
 /** Лента бросков: { mes, kind, t } — последние 80. */
@@ -191,26 +198,36 @@ export function chaseStep(nat, mod = 0) {
 function pregSet() {
     try { return new Set(pregnancies().map(p => String(p.mother || '').toLowerCase()).filter(Boolean)); } catch { return new Set(); }
 }
+/** Обмен этого хода по расстановке s. */
+function swing(u, s) {
+    const user = userName();
+    const guard = (name, w) => { try { return A.sameName(name, user) ? globalThis.HedyPower?.guard?.(u, w) || null : null; } catch { return null; } };
+    return exchange(s, { user, pregnant: pregSet(), d20: () => d20(), same: (a, b) => A.sameName(a, b), guard });
+}
+/** Шаг погони; prev — прошлый бросок, если его перебрасывают. */
+function dash(s, prev = null) {
+    const own = (s?.who || []).filter(w => w.side === 'own');
+    const mod = s ? (own.some(w => w.state === 'hurt' || w.state === 'stunned') ? -2 : 0) + (own.length && own.every(w => (Number(w.adr) || 0) >= 60) ? 1 : 0) : 0;
+    const nat = d20(prev?.nat);
+    return { nat, ...chaseStep(nat, mod), dist: prev?.dist ?? s?.chase?.dist ?? 50 };
+}
+const chaseLine = (c) => `погоня: ${c.d > 0 ? '+' : ''}${c.d}${c.ev ? ` · ${c.ev}` : ''}`;
 function fightRec(type) {
     if (!luckOn('fight') && !luckOn('chase')) return null;
-    const s = A.fightNow?.();
-    if (!s || !['clash', 'chase'].includes(s.stage)) return null;
     const u = userIndexFor(type);
+    // на свайпе — расстановка до ответа (обычно её уже вернула «память вариантов», vfx.js; выключена — берём «до» сами)
+    const s = u >= 0 && A.fightAt ? A.fightAt(u) : A.fightNow?.();
+    if (!s || !['clash', 'chase'].includes(s.stage)) return null;
     const key = `fight:${u >= 0 ? postKey(u) : `ai${A.chatArr().length}`}`;
     return keep(key, () => {
         const rec = { u, stage: s.stage, at: Date.now() };
         if (s.stage === 'clash' && luckOn('fight')) {
-            const user = userName();
-            const guard = (name, w) => { try { return A.sameName(name, user) ? globalThis.HedyPower?.guard?.(u, w) || null : null; } catch { return null; } };
-            rec.ex = exchange(s, { user, pregnant: pregSet(), d20, same: (a, b) => A.sameName(a, b), guard });
+            rec.ex = swing(u, s);
             if (!rec.ex.length) return null;
             for (const x of rec.ex) logAdd(u, 'fight', exchangeLine(x, A.shortName));
         } else if (s.stage === 'chase' && luckOn('chase')) {
-            const own = (s.who || []).filter(w => w.side === 'own');
-            const mod = (own.some(w => w.state === 'hurt' || w.state === 'stunned') ? -2 : 0) + (own.length && own.every(w => (Number(w.adr) || 0) >= 60) ? 1 : 0);
-            const nat = d20();
-            rec.chase = { nat, ...chaseStep(nat, mod), dist: s.chase?.dist ?? 50 };
-            logAdd(u, 'chase', `погоня: ${rec.chase.d > 0 ? '+' : ''}${rec.chase.d}${rec.chase.ev ? ` · ${rec.chase.ev}` : ''}`);
+            rec.chase = dash(s);
+            logAdd(u, 'chase', chaseLine(rec.chase));
         } else return null;
         return rec;
     });
@@ -233,19 +250,21 @@ function fightNote(rec) {
 // ───────────── 🧠 триггеры (вызывает triggers.js) ─────────────
 
 const TRIG_OUT = { '-2': 'почти не тронуло', '-1': 'удержался — слабее обычного', 0: '', 1: 'накрыло сильнее обычного' };
+const trigShift = (t) => (t <= 4 ? 1 : t <= 15 ? 0 : t <= 19 ? -1 : -2);
+const trigSay = (who, word, r) => `${A.shortName(who)} — «${word}»: ${r.nat} — ${TRIG_OUT[r.shift] || 'как обычно'}`;
 /** Сила реакции вокруг ступени: d20 + поправки (support: рядом свой человек; raw: нервы сырые; hurt: раны). Стабильно на пост. */
 export function trigLuck(u, who, word, lvl, o = {}) {
     if (!luckOn('trig') || !lvl) return { lvl, why: '' };
     const key = `trig:${postKey(u)}:${A.canonName(who) || who}:${String(word || '').toLowerCase()}`;
+    const mod = (o.support ? 3 : 0) - (o.raw ? 3 : 0) - (o.hurt ? 2 : 0);
     const rec = keep(key, () => {
         const nat = d20();
-        const t = nat + (o.support ? 3 : 0) - (o.raw ? 3 : 0) - (o.hurt ? 2 : 0);
-        const shift = t <= 4 ? 1 : t <= 15 ? 0 : t <= 19 ? -1 : -2;
-        const r = { nat, shift, at: Date.now() };
-        logAdd(u, 'trig', `${A.shortName(who)} — «${word}»: ${nat}${TRIG_OUT[shift] ? ` — ${TRIG_OUT[shift]}` : ' — как обычно'}`);
+        const r = { nat, shift: trigShift(nat + mod), at: Date.now() };
+        logAdd(u, 'trig', trigSay(who, word, r));
         return r;
     });
     if (!rec) return { lvl, why: '' };
+    rec.mod = mod;   // чем бросок поправлен сейчас — для переброса
     return { lvl: Math.max(1, Math.min(3, lvl + rec.shift)), why: TRIG_OUT[rec.shift] ? `кубик: ${TRIG_OUT[rec.shift]}` : '' };
 }
 
@@ -319,15 +338,15 @@ export function luckJoin(u) {
 }
 
 export const CALL_OUT = ['не взял — не слышит или не может', 'сбросил — перезвонит позже', 'взял не сразу, после долгих гудков', 'взял сразу'];
-function callRoll(u, who) {
+function callRoll(u, who, prev = null) {
     let doing = '';
     try { doing = String(whereAll().find(x => A.sameName(x.who, who))?.doing || ''); } catch { /* */ }
     const busy = /миссия|задани|операци|бой|допрос|совещан|встреч|за рул|в дороге|самол[её]т|лаборатор|смен[аеуы]/i.test(doing);
     const sleep = /спит|сон|ночь/i.test(doing);
-    const nat = d20();
+    const nat = d20(prev?.nat);
     const t = nat - (busy ? 6 : 0) - (sleep ? 8 : 0);
     const lvl = nat === 20 ? 3 : t <= 4 ? 0 : t <= 7 ? 1 : t <= 9 ? 2 : 3;
-    logAdd(u, 'call', `${A.shortName(who)}${doing ? ` (${doing.slice(0, 40)})` : ''}: ${nat} — ${CALL_OUT[lvl]}`);
+    logAdd(u, 'call', `${again(prev)}${A.shortName(who)}${doing ? ` (${doing.slice(0, 40)})` : ''}: ${nat} — ${CALL_OUT[lvl]}`);
     return { who, nat, lvl, t: CALL_OUT[lvl] };
 }
 export const BEAT_OUT = { later: 'вслух почти ничего — внутри сносит, прорвётся позже', low: 'вслух тише, чем ждёшь, — внутри в полный рост', mid: 'как в характере', high: 'сильнее, чем ждёшь', burst: 'прорвало — то, что обычно прячет' };
@@ -349,20 +368,22 @@ function warmShift() {
     } catch { /* */ }
     return 0;
 }
-function beatRoll(u, who, what) {
-    const nat = d20();
+function beatRoll(u, who, what, prev = null) {
+    const nat = d20(prev?.nat);
     const up = warmShift();
     const t = Math.min(nat + up, nat === 20 ? 20 : 19);
     const k = t <= 3 ? 'later' : t <= 8 ? 'low' : t <= 15 ? 'mid' : t <= 19 ? 'high' : 'burst';
-    if (k === 'later') M().later.push({ who, what, from: A.chatArr().length, n: 2 + (nat % 3) });
-    logAdd(u, 'beat', `${A.shortName(who)} на «${what}»: ${nat}${up ? ` +${up}` : ''} — ${BEAT_OUT[k]}`);
+    const s = M();
+    if (prev) s.later = s.later.filter(x => !(x.what === what && A.sameName(x.who, who)));   // прошлый бросок отложил это «на потом» — больше не держит
+    if (k === 'later') s.later.push({ who, what, from: prev ? u + 1 : A.chatArr().length, n: 2 + (nat % 3) });
+    logAdd(u, 'beat', `${again(prev)}${A.shortName(who)} на «${what}»: ${nat}${up ? ` +${up}` : ''} — ${BEAT_OUT[k]}`);
     return { who, what, nat, k, t: BEAT_OUT[k], ...(up ? { up } : {}) };
 }
 export const CUE_OUT = ['ничего не всплыло — пусто, только тень знакомого', 'смутный обрывок — ощущение, запах или звук', 'ясный кусок — короткая сцена из прошлого', 'яркое воспоминание целиком'];
-function cueRoll(u, who, what) {
-    const nat = d20();
+function cueRoll(u, who, what, prev = null) {
+    const nat = d20(prev?.nat);
     const lvl = nat <= 10 ? 0 : nat <= 15 ? 1 : nat <= 19 ? 2 : 3;
-    logAdd(u, 'mem', `${A.shortName(who)} — «${what}»: ${nat} — ${CUE_OUT[lvl]}`);
+    logAdd(u, 'mem', `${again(prev)}${A.shortName(who)} — «${what}»: ${nat} — ${CUE_OUT[lvl]}`);
     return { who, what, nat, lvl, t: CUE_OUT[lvl] };
 }
 
@@ -418,37 +439,91 @@ export function luckFor(u) {
 // ───────────── под её постом ─────────────
 
 const answered = (u) => A.chatArr().slice(u + 1).some(m => m && !m.is_user && !m.is_system);
-export function luckLines(u) {
+/** Что выпало на её пост: [{ id, t: [строки], sub }]; id — что перебрасывать. */
+function luckItems(u) {
     const s = M();
     const key = postKey(u);
     const out = [];
     const f = s.roll[`fight:${key}`];
-    if (f?.ex?.length) out.push(...f.ex.map(x => `⚔ ${exchangeLine(x, A.shortName)}`));
-    if (f?.chase) out.push(`🏃 погоня: ${f.chase.d > 0 ? '+' : ''}${f.chase.d}${f.chase.ev ? ` · ${f.chase.ev}` : ''}`);
+    if (f?.ex?.length) out.push({ id: 'fight', t: f.ex.map(x => `⚔ ${exchangeLine(x, A.shortName)}`), sub: '' });
+    if (f?.chase) out.push({ id: 'fight', t: [`🏃 ${chaseLine(f.chase)}`], sub: `выпало ${f.chase.nat}` });
     const j = s.roll[`join:${key}`];
-    if (j?.call) out.push(`📞 ${A.shortName(j.call.who)}: ${j.call.t}`);
-    if (j?.beat) out.push(`💥 ${A.shortName(j.beat.who)}: ${j.beat.t}`);
-    if (j?.cue) out.push(`🧩 ${A.shortName(j.cue.who)}: ${j.cue.t}`);
-    for (const [k, r] of Object.entries(s.roll)) if (k.startsWith(`trig:${key}:`) && r.shift) out.push(`🧠 ${k.split(':').slice(-2, -1)[0] ? A.shortName(k.split(':').slice(-2, -1)[0]) : ''}: ${TRIG_OUT[r.shift]}`);
+    if (j?.call) out.push({ id: 'call', t: [`📞 ${A.shortName(j.call.who)}: ${j.call.t}`], sub: `выпало ${j.call.nat}` });
+    // 1.17.1: слова — нынешние: у бросков до 1.10 в записи лежит «внешне почти ничего», а модели уже уходит другое
+    if (j?.beat) out.push({ id: 'beat', t: [`💥 ${A.shortName(j.beat.who)}: ${BEAT_OUT[j.beat.k] || j.beat.t}`], sub: `на «${j.beat.what}» · выпало ${j.beat.nat}${j.beat.up ? ` +${j.beat.up}` : ''}` });
+    if (j?.cue) out.push({ id: 'cue', t: [`🧩 ${A.shortName(j.cue.who)}: ${j.cue.t}`], sub: `на «${j.cue.what}» · выпало ${j.cue.nat}` });
+    const pre = `trig:${key}:`;
+    const trigs = Object.entries(s.roll).filter(([k, r]) => k.startsWith(pre) && (r.shift || r.re));
+    // бросок лежит, а слово триггером уже не считается («девять» в обычной речи, до 1.11) — модели он не уходит
+    const hits = trigs.length ? A.trigHits?.(u) : null;
+    for (const [k, r] of trigs) {
+        const at = k.indexOf(':', pre.length);
+        const who = k.slice(pre.length, at), word = k.slice(at + 1);
+        if (hits && !hits.some(h => String(h.word || '').toLowerCase() === word && A.sameName(h.who, who))) continue;
+        out.push({ id: `trig:${who}:${word}`, trig: k, t: [`🧠 ${A.shortName(who)}: ${TRIG_OUT[r.shift] || 'как обычно'}`], sub: `на «${word}» · выпало ${r.nat}` });
+    }
     return out;
 }
+export const luckLines = (u) => luckItems(u).flatMap(x => x.t);
+/** Перебросить есть смысл, пока ответ можно свайпнуть: после её поста пусто или один ответ. */
+const canRe = (u) => { const L = A.chatArr().slice(u + 1).filter(m => m && !m.is_system); return !L.length || (L.length === 1 && !L[0].is_user); };
+/** Новый бросок на пост u: id — 'beat', 'call', 'cue', 'fight' или 'trig:…'. → вышло ли. */
+export function luckReroll(u, id) {
+    const s = M();
+    const key = postKey(u);
+    const j = s.roll[`join:${key}`];
+    if (id === 'beat' && j?.beat) j.beat = beatRoll(u, j.beat.who, j.beat.what, j.beat);
+    else if (id === 'call' && j?.call) j.call = callRoll(u, j.call.who, j.call);
+    else if (id === 'cue' && j?.cue) j.cue = cueRoll(u, j.cue.who, j.cue.what, j.cue);
+    else if (id === 'fight') {
+        const f = s.roll[`fight:${key}`];
+        const st = A.fightAt?.(u) || null;   // расстановка — какой была до ответа
+        if (f?.chase) { f.chase = dash(st, f.chase); logAdd(u, 'chase', `переброс — ${chaseLine(f.chase)}`); }
+        else {
+            const ex = f?.ex && st ? swing(u, st) : [];
+            if (!ex.length) return false;
+            f.ex = ex;
+            for (const x of ex) logAdd(u, 'fight', `переброс — ${exchangeLine(x, A.shortName)}`);
+        }
+    } else {
+        const it = luckItems(u).find(x => x.id === id && x.trig);
+        const r = it && s.roll[it.trig];
+        if (!r) return false;
+        r.nat = d20(r.nat);
+        r.shift = trigShift(r.nat + (r.mod ?? 3));
+        r.re = true;   // «как обычно» после переброса тоже показываем
+        const [who, ...w] = it.trig.slice(`trig:${key}:`.length).split(':');
+        logAdd(u, 'trig', `переброс — ${trigSay(who, w.join(':'), r)}`);
+    }
+    A.saveMeta();
+    return true;
+}
 const openSet = new Set();
+let fresh = '';   // только что переброшенная строка — подсветить один раз
+function cardHtml(id, items) {
+    const re = canRe(id);
+    const row = (x) => `<div class="lf-luck-row${fresh === `${id}|${x.id}` ? ' hit' : ''}"><div>${x.t.map(l => `<div>${esc(l)}</div>`).join('')}${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</div>${re ? `<button data-act="lk-re" data-mes="${id}" data-k="${esc(x.id)}" title="Перебросить" aria-label="Перебросить">🎲</button>` : ''}</div>`;
+    return `<div class="lf-luck-card">${items.map(row).join('')}${re ? `<small class="lf-luck-tip">🎲 — перебросить. ${answered(id) ? 'Ответ уже написан — свайпни его, и он сыграет новое.' : 'Ответ сыграет то, что выпало последним.'}</small>` : ''}</div>`;
+}
 export function paintLuck(el, id) {
     const old = el.querySelector(':scope .lf-luck');
     const m = A.chatArr()[id];
-    const lines = m?.is_user && luckOn() ? luckLines(id) : [];
-    if (!lines.length) { old?.remove(); return; }
-    const hide = luckShowAfter() && !answered(id);
+    const items = m?.is_user && luckOn() ? luckItems(id) : [];
+    if (!items.length) { old?.remove(); return; }
+    const n = items.reduce((a, x) => a + x.t.length, 0);
+    const hide = luckShowAfter() && !answered(id) && M().seen !== postKey(id);
     const html = hide
-        ? '<div class="lf-luck lf-own hid"><span>🎲 кубики брошены — узнаешь из ответа</span></div>'
-        : `<div class="lf-luck lf-own"><button class="lf-luck-chip" data-act="lk-open" data-mes="${id}">🎲 ${esc(lines[0])}${lines.length > 1 ? ` · ещё ${lines.length - 1}` : ''}</button>${openSet.has(id) ? `<div class="lf-luck-card">${lines.map(l => `<div>${esc(l)}</div>`).join('')}</div>` : ''}</div>`;
-    const sig = A.hash(html);
+        ? `<div class="lf-luck lf-own hid"><button class="lf-luck-chip" data-act="lk-peek" data-mes="${id}">🎲 кубики брошены — узнаешь из ответа</button></div>`
+        : `<div class="lf-luck lf-own"><button class="lf-luck-chip" data-act="lk-open" data-mes="${id}">🎲 ${esc(items[0].t[0])}${n > 1 ? ` · ещё ${n - 1}` : ''}</button>${openSet.has(id) ? cardHtml(id, items) : ''}</div>`;
+    const sig = A.hash(html.replace('lf-luck-row hit', 'lf-luck-row'));
     if (old && old.dataset.sig === sig) return;
     old?.remove();
     const host = el.querySelector('.mes_block') || el;
     const tmp = document.createElement('div');
     tmp.innerHTML = html;
     const node = tmp.firstElementChild;
+    if (old) node.classList.add('still');
+    if (fresh.startsWith(`${id}|`)) fresh = '';
     node.dataset.sig = sig;
     const anchor = host.querySelector(':scope > .mes_text');
     if (anchor) anchor.after(node); else host.append(node);
@@ -457,6 +532,16 @@ export function luckClick(act, el) {
     if (!act.startsWith('lk-')) return false;
     const c = cfg();
     if (act === 'lk-open') { const i = Number(el.dataset.mes); if (openSet.has(i)) openSet.delete(i); else openSet.add(i); A.paintSoon?.(); return true; }
+    if (act === 'lk-peek') { const i = Number(el.dataset.mes); M().seen = postKey(i); openSet.add(i); A.saveMeta(); A.paintSoon?.(); return true; }
+    if (act === 'lk-re') {
+        const i = Number(el.dataset.mes), id = String(el.dataset.k || '');
+        if (canRe(i)) {
+            if (luckReroll(i, id)) { fresh = `${i}|${id}`; A.updatePrompt?.(); A.render?.(); }
+            else A.toast?.('info', 'Бой уже кончился — перебросить нечего', '🎲 Кубики', { timeOut: 3000 });
+        }
+        A.paintSoon?.();
+        return true;
+    }
     if (act === 'lk-k') { const k = el.dataset.k; if (KINDS[k]) c[k] = !(c[k] !== false); }
     if (act === 'lk-show') c.show = c.show === 'now' ? 'after' : 'now';
     if (act === 'lk-on') c.on = !(c.on !== false);

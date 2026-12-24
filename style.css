@@ -5439,9 +5439,19 @@ body.lf-pal-paper #lf-wx { --lf-moon-lit: #f6f3ea; --lf-moon-dark: #5a6075; }
 #chat .lf-shot.g-horror .lf-shot-g { background: rgba(110, 10, 10, .72); }
 /* ───────────── 0.93: кубики ───────────── */
 .mes .lf-luck { margin: 8px 0 2px; font-size: 12.5px; line-height: 1.35; color: #e6c98f; animation: lf-rise .4s cubic-bezier(.2, .8, .2, 1) both; }
-.mes .lf-luck.hid span, .mes .lf-risk.hid .lf-risk-chip { display: inline-block; border: 1px dashed rgba(230, 201, 143, .45); background: rgba(230, 201, 143, .05); color: #d8c08f; border-radius: 10px; padding: 4px 10px; }
 .mes .lf-luck-chip { display: inline-flex; flex-wrap: wrap; gap: 4px; max-width: 100%; border: 1px solid rgba(230, 201, 143, .4); background: rgba(230, 201, 143, .07); color: inherit; border-radius: 10px; padding: 4px 10px; font: inherit; text-align: left; cursor: pointer; }
 .mes .lf-luck-card { margin-top: 6px; padding: 8px 10px; border-radius: 12px; border: 1px solid rgba(var(--lf-line-rgb, 255, 255, 255), .14); background: rgba(var(--lf-bg2-rgb, 30, 22, 26), .55); color: var(--lf-text, #f3e9ea); display: flex; flex-direction: column; gap: 4px; }
+.mes .lf-luck.hid .lf-luck-chip, .mes .lf-risk.hid .lf-risk-chip { display: inline-block; border: 1px dashed rgba(230, 201, 143, .45); background: rgba(230, 201, 143, .05); color: #d8c08f; border-radius: 10px; padding: 4px 10px; }
+/* 1.17.1: 🎲 у каждой строки — перебросить */
+.mes .lf-luck.still { animation: none; }
+.mes .lf-luck-row { display: flex; align-items: center; gap: 10px; min-height: 40px; border-radius: 10px; }
+.mes .lf-luck-row > div { flex: 1 1 auto; min-width: 0; }
+.mes .lf-luck-row small, .mes .lf-luck-tip { display: block; color: var(--lf-dim, #b9a9ad); font-size: 11.5px; line-height: 1.35; }
+.mes .lf-luck-tip { margin-top: 2px; }
+.mes .lf-luck-row button { flex: 0 0 auto; width: 40px; height: 40px; padding: 0; border-radius: 50%; border: 1px solid rgba(230, 201, 143, .4); background: rgba(230, 201, 143, .07); color: inherit; font-size: 18px; line-height: 1; cursor: pointer; }
+.mes .lf-luck-row button:active { background: rgba(230, 201, 143, .22); }
+.mes .lf-luck-row.hit { animation: lf-luck-hit 1s ease-out; }
+@keyframes lf-luck-hit { from { background-color: rgba(230, 201, 143, .3); } to { background-color: transparent; } }
 .lf-luck-page .lf-chips { margin-bottom: 8px; }
 .lf-luck-log { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 10px; }
 .lf-luck-log > div { display: grid; grid-template-columns: auto auto 1fr; gap: 8px; align-items: baseline; font-size: 13px; padding: 5px 0; border-bottom: 1px solid rgba(var(--lf-line-rgb, 255, 255, 255), .08); }
