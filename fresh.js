@@ -67,36 +67,42 @@ export function countWorn(posts, names = [], o = {}) {
 /** Тот же счёт по одному посту: сорок ответов по 20 000 знаков — это почти секунда, и считать их можно кусками между делом. */
 function wornCounter(names = []) {
     const nameSet = new Set(names.flatMap(n => String(n || '').toLowerCase().replace(/ё/g, 'е').split(/[\s.-]+/)).filter(x => x.length > 1).map(stemRu));
-    const grams = new Map();   // ключ основ → { n, posts:Set, first, last, form, at:[] }
+    const grams = new Map();   // ключ основ → { n, posts, first, last, run, k, len — откуда взять сам оборот, at: посты, own: последний пост }
+    const known = new Map();   // слово → { w, st, stop, full }: одни и те же слова идут сотнями
+    const wordOf = (w) => { let x = known.get(w); if (!x) { const st = stemRu(w), stop = STOP.has(w.toLowerCase()); known.set(w, x = { w, st, stop, full: !stop && st.length > 2 }); } return x; };
     const add = (p) => {
         const segs = String(p.text || '').replace(/ё/g, 'е').split(/[.!?…;:()«»"“”„\n]+|\s[—–-]\s/);
-        const seen = new Set();
         for (const seg of segs) {
             const words = seg.match(/[A-Za-zА-Яа-я][A-Za-zА-Яа-я-]*/g) || [];
             // имена — барьер: оборот не перешагивает через имя
             const runs = [[]];
-            for (const w of words) { const st = stemRu(w); if (nameSet.has(st)) runs.push([]); else runs[runs.length - 1].push({ w, st }); }
+            for (const w of words) { const x = wordOf(w); if (nameSet.has(x.st)) runs.push([]); else runs[runs.length - 1].push(x); }
             for (const run of runs) {
-                for (let len = 3; len <= 6; len++) {
+                // 1.17.3: ключ и счёт значимых слов наращиваются по слову, а не собираются заново на каждую длину; порядок обхода прежний
+                const keys = new Array(run.length), full = new Array(run.length);
+                for (let len = 1; len <= 6; len++) {
                     for (let k = 0; k + len <= run.length; k++) {
-                        const part = run.slice(k, k + len);
-                        const content = part.filter(x => !STOP.has(x.w.toLowerCase()) && x.st.length > 2).length;
-                        if (content < 2 || STOP.has(part[part.length - 1].w.toLowerCase())) continue;
-                        const key = part.map(x => x.st).join(' ');
-                        let g = grams.get(key);
-                        if (!g) { g = { n: 0, posts: new Set(), first: p.i, last: p.i, form: part.map(x => x.w).join(' ').toLowerCase(), at: [] }; grams.set(key, g); }
+                        const tail = run[k + len - 1];
+                        keys[k] = len === 1 ? tail.st : `${keys[k]} ${tail.st}`;
+                        full[k] = (len === 1 ? 0 : full[k]) + (tail.full ? 1 : 0);
+                        if (len < 3 || full[k] < 2 || tail.stop) continue;
+                        const key = keys[k];
+                        const g = grams.get(key);
+                        // большинство оборотов встречается один раз: для них не заводим ни списков, ни готового текста
+                        if (!g) { grams.set(key, { n: 1, posts: 1, first: p.i, last: p.i, run, k, len, at: null, own: p }); continue; }
                         g.n++;
-                        g.posts.add(p.i);
-                        g.last = Math.max(g.last, p.i);
-                        g.first = Math.min(g.first, p.i);
-                        if (!seen.has(key)) { g.at.push(p.i); seen.add(key); }
+                        if (g.own === p) continue;
+                        (g.at ||= [g.last]).push(p.i);
+                        g.own = p; g.posts++;
+                        if (p.i > g.last) g.last = p.i;
+                        if (p.i < g.first) g.first = p.i;
                     }
                 }
             }
         }
     };
     const done = ({ min = 3, top = 30 } = {}) => {
-        const cand = [...grams.entries()].filter(([, g]) => g.n >= min && g.posts.size >= 2);
+        const cand = [...grams.entries()].filter(([, g]) => g.n >= min && g.posts >= 2);
         // кусок длинного оборота — вон, если длинный встречается почти так же часто
         // 1.9: у каждого длинного — счёт его кускам, а не сравнение всех со всеми (на 40 постах по 20 000 знаков — секунда на заметку)
         const longer = new Map();
@@ -105,7 +111,7 @@ function wornCounter(names = []) {
             for (let len = 3; len < w.length; len++) for (let k = 0; k + len <= w.length; k++) { const sub = w.slice(k, k + len).join(' '); if ((longer.get(sub) || 0) < g2.n) longer.set(sub, g2.n); }
         }
         const keep = cand.filter(([k, g]) => !((longer.get(k) || 0) >= g.n * 0.8));
-        return keep.map(([key, g]) => ({ key, t: g.form, n: g.n, posts: g.posts.size, first: g.first, last: g.last, at: g.at }))
+        return keep.map(([key, g]) => ({ key, t: g.run.slice(g.k, g.k + g.len).map(x => x.w).join(' ').toLowerCase(), n: g.n, posts: g.posts, first: g.first, last: g.last, at: g.at }))
             .sort((a, b) => b.n * (1 + a.t.split(' ').length / 6) - a.n * (1 + b.t.split(' ').length / 6) || b.n - a.n).slice(0, top);
     };
     return { add, done };

@@ -664,6 +664,22 @@ export function tasteOnce(type) {
 
 const pkey = (i) => `${i}:${A.chatArr()[i]?.swipe_id ?? 0}`;
 const busy = new Set();
+/** 1.17.3: удалила посты — их записи редактора не должны достаться новым ответам на тех же местах: Контролёр, «Вкус» и Камера считали
+ *  такой ответ уже проверенным и молча пропускали. Так же и с вариантами, которых у поста уже нет: на её чате 24.12 у последнего ответа
+ *  один вариант, а записей двадцать — двадцать следующих свайпов прошли бы мимо. swiped, from — у этого поста удалили вариант from: он и
+ *  те, что за ним, съехали. */
+export function tasteTrim(swiped = -1, from = 0) {
+    if (!A?.hasChat?.()) return 0;
+    const P = CM().polish, chat = A.chatArr();
+    let n = 0;
+    for (const k of Object.keys(P)) {
+        const [i, s] = k.split(':').map(Number);
+        if (i < chat.length && s < (chat[i]?.swipes?.length || 1) && !(i === swiped && s >= from)) continue;
+        delete P[k]; n++;
+    }
+    if (n) A.saveMeta();
+    return n;
+}
 
 /** Длинное — голова и хвост, середина выкинута (а не всё после n-го знака). */
 function cutMid(t, n) {

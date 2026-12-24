@@ -12,6 +12,7 @@ let A = null;
 const kept = new Map();       // «книга.uid» → образцы, вынутые из записи: { label, head, lists }
 let live = [];               // чьи записи вошли в этот запрос — их образцы и вставить
 const times = new Map();     // «ход|вариант» → сколько раз уже просили (отказ, «ещё раз»): образцы каждый раз следующие
+let quiet = false;           // служебный запрос — не ответ: в счёт не идёт (1.17.3: два таких перед ответом — и третий свайп получал ту же пару, что первый)
 
 const num = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return (h ^ (h >>> 16)) >>> 0; };
 
@@ -96,7 +97,7 @@ function ready(d) {
     try {
         const c = A.ctx(), { key, n } = turnOf(A.chatArr(), c.chatId), again = times.get(`${key}|${n}`) || 0;
         if (times.size > 60) times.clear();
-        times.set(`${key}|${n}`, again + 1);
+        if (!quiet) times.set(`${key}|${n}`, again + 1);
         const text = mine.map(s => [s.label, s.head, s.lists.map((l, i) => nthOf(l, `${key}|${s.id}|${i}`, n + again)).join('\n\n')].filter(Boolean).join('\n')).join('\n\n');
         d.chat.splice(placeOf(d.chat), 0, { role: 'system', content: c.substituteParams?.(text) ?? text });
     } catch (e) { console.warn('[Life] образцы голоса', e); }
@@ -110,5 +111,5 @@ export function initRoll(api) {
     eventSource.on(E.WORLD_INFO_ACTIVATED, (list) => { live = (Array.isArray(list) ? list : []).map(e => kept.get(`${e?.world}.${e?.uid}`)).filter(Boolean); });
     eventSource.on(E.CHAT_COMPLETION_PROMPT_READY, ready);
     // после «Подгонки»: она переставляет переписку, а Хорай вставляет свой блок этим же событием
-    if (E.GENERATION_STARTED) eventSource.on(E.GENERATION_STARTED, (_t, _o, dry) => { if (dry) return; live = []; try { eventSource.makeLast?.(E.CHAT_COMPLETION_PROMPT_READY, ready); } catch { /* */ } });
+    if (E.GENERATION_STARTED) eventSource.on(E.GENERATION_STARTED, (t, _o, dry) => { if (dry) return; quiet = t === 'quiet'; live = []; try { eventSource.makeLast?.(E.CHAT_COMPLETION_PROMPT_READY, ready); } catch { /* */ } });
 }

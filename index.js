@@ -121,7 +121,7 @@ import { initGpt, gptLine, gptHtml, gptClick } from './gpt.js';
 import { initMore, moreOk, moreBtn, moreBase, moreActive, moreBusy, moreIntercept, moreLast, moreClick, moreLayers, morePiece, moreTarget, paintMore } from './more.js';
 import { initOther, keepModel, openOther, otherBtn, otherCan, otherClick, paintOther, panelOpen, penFor, moreBy, modelName, writers } from './other.js';
 import { initDim, dimAfter, dimBtn, dimCatch, dimClick, dimTap, gapHere, paintDim } from './dim.js';
-import { initTaste, tastePrompt, tasteOnce, tasteChron, tasteAfterPost, paintTaste, tasteClick, tasteHtml, polish, tasteSnap, tasteEdited, tasteGenEnd, paintOocBar, oocFor, oocPrompt, junkOf } from './taste.js';
+import { initTaste, tastePrompt, tasteOnce, tasteChron, tasteAfterPost, paintTaste, tasteClick, tasteHtml, polish, tasteSnap, tasteEdited, tasteGenEnd, paintOocBar, oocFor, oocPrompt, junkOf, tasteTrim } from './taste.js';
 import { initArt, onArtClick, artOnReceived, artTidy, paintArt, onArtPick } from './art.js';
 import { initShots, paintShots, onShotClick, shoot as shootShot, styleChips, chatStyle, styleText, styleName, shotAct, SHOT_STYLES, shotsHeal } from './shots.js';
 import { initPrompts, paintPrompts, onPromptClick, pmPrompt, openPromptManager, pmCommand } from './prompts.js';
@@ -198,7 +198,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt, duoLiveFor } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '1.17.2';
+const VERSION = '1.17.3';
 const PROMPT_KEY = 'life_move';
 // 0.90 (SunnyMemories «якорь глубины», «Берём»): «Последние дни» — на одном месте промпта, сдвигается раз в N ответов.
 // Начало промпта до этого места не меняется — кэш Opus (claude.cachingAtDepth в config.yaml таверны) не слетает.
@@ -1146,7 +1146,12 @@ const BRIDGE_NAMES = { brain: 'код-мозг', 'life-cowriter': 'соавто�
  * Раньше «сейчас» было временем смахнутого варианта, а то, что в нём случилось, уходило модели как уже бывшее («12:18, только что — …;
  * помни, не противоречь»): новый вариант либо продолжал отвергнутый, либо уползал вперёд — с каждым свайпом дальше.
  */
-function updateMovePrompt(type, consume = false) { return unswiped(type, () => buildNotes(type, consume)); }
+function updateMovePrompt(type, consume = false) { clearTimeout(notesT); notesT = 0; notesAt = Date.now(); return unswiped(type, () => buildNotes(type, consume)); }
+/** 1.17.3: заметку собирают полсотни модулей, а просят об этом по двадцать раз за ответ — кто что-то у себя записал, тот и просит.
+ *  Первая просьба — сразу, остальные за полсекунды — одной сборкой в конце. Перед любым запросом к модели недособранное дособирается. */
+let notesT = 0, notesAt = 0;
+function notesSoon() { if (Date.now() - notesAt > 500 && !notesT) updateMovePrompt(); else if (!notesT) notesT = setTimeout(updateMovePrompt, 500); }
+function notesNow() { if (notesT) updateMovePrompt(); }
 /** Свайп: пока идёт fn, у переписываемого ответа нет данных Horae — время, место, вещи и события такие, как были до него. */
 function unswiped(type, fn) {
     const c = chatArr(), m = type === 'swipe' ? c[c.length - 1] : null;
@@ -1245,6 +1250,7 @@ function buildNotes(type, consume = false) {
 }
 
 globalThis.life_intercept = async function (_chat, _size, _abort, type) {
+    try { notesNow(); } catch (e) { console.warn('[Life] заметка', e); }
     // «не пропусти»: дождаться разбора поста игрока (не дольше нескольких секунд)
     try { if (type !== 'quiet' && settings().enabled) await replyReady(type); } catch (e) { console.warn('[Life] не пропусти', e); }
     // «правила сцены»: обычно сверены тем же запросом; иначе — дождаться своего
@@ -1316,9 +1322,12 @@ function countCall(label, messages, out) {
         r.o += String(out || '').length;
         const days = Object.keys(s.calls).sort();
         for (const k of days.slice(0, Math.max(0, days.length - 7))) delete s.calls[k];
-        saveSettings();
+        // 1.17.3: ради одной цифры настройки писались на сервер после каждого запроса — по восемь раз за ответ. Она уедет со следующей
+        // записью, а не будет её — сама через полминуты
+        if (!callsT) callsT = setTimeout(() => { callsT = 0; ctx().saveSettingsDebounced(); }, 30_000);
     } catch { /* счётчик не важнее запроса */ }
 }
+let callsT = 0;
 
 /**
  * 1.6: ответ потоком (ассистент) — onText(текст_целиком) по мере прихода. Таверна не умеет поток через этот профиль
@@ -2425,10 +2434,47 @@ const pills = [];
 const HUD_KEYS = ['fight', 'duel', 'bets', 'under', 'scars', 'diary', 'heat', 'brew', 'fac', 'know', 'trace', 'aide', 'city', 'pair', 'home', 'powers', 'stats', 'peek', 'flags', 'inv', 'house', 'bills', 'bicker'];
 const hubInputs = [];
 
+/**
+ * 1.17.3: красим то, что видно, — последние посты и те, что на экране (с запасом в экран); остальные — кусочками, когда всё улеглось.
+ * Раньше любая запись любого модуля перекрашивала всю сотню постов разом, раз пятнадцать за ответ. Долистала до некрашеного —
+ * он красится, ещё не показавшись.
+ */
+let eye = null, eyeOf = null, seenPosts = new Set(), watched = new WeakSet(), restQ = [], restT = 0;
+function watchPosts(chatEl, all) {
+    if (!('IntersectionObserver' in window)) return false;
+    if (eyeOf !== chatEl) {
+        eye?.disconnect(); eyeOf = chatEl; seenPosts = new Set(); watched = new WeakSet();
+        eye = new IntersectionObserver((es) => {
+            for (const e of es) {
+                if (!e.isIntersecting) { seenPosts.delete(e.target); continue; }
+                seenPosts.add(e.target);
+                const k = restQ.indexOf(e.target);
+                if (k >= 0) { restQ.splice(k, 1); try { paintPost(e.target); } catch (err) { console.warn('[Life] пост', err); } }
+            }
+        }, { root: chatEl, rootMargin: '900px 0px' });
+    }
+    for (const el of all) if (!watched.has(el)) { watched.add(el); eye.observe(el); }
+    for (const el of seenPosts) if (!el.isConnected) seenPosts.delete(el);
+    return true;
+}
+function paintRest() {
+    clearTimeout(restT); restT = 0;
+    const t0 = performance.now(), chatEl = document.getElementById('chat');
+    while (restQ.length && performance.now() - t0 < 10) { const el = restQ.pop(); if (el.isConnected) try { paintPost(el); } catch (e) { console.warn('[Life] пост', e); } }
+    if (restQ.length) restT = setTimeout(paintRest, 40);
+    else if (chatEl) watchDetails(chatEl);
+}
 function paintChips() {
     const chatEl = document.getElementById('chat');
     if (!chatEl || !settings().enabled) return;
-    chatEl.querySelectorAll(':scope > .mes[mesid]').forEach(el => {
+    const all = [...chatEl.querySelectorAll(':scope > .mes[mesid]')];
+    const part = all.length > 14 && watchPosts(chatEl, all), near = part ? all.filter((el, k) => k >= all.length - 8 || seenPosts.has(el)) : all;
+    near.forEach(paintPost);
+    clearTimeout(restT);
+    if (part) { const now = new Set(near); restQ = all.filter(el => !now.has(el)); restT = setTimeout(paintRest, 1500); } else restQ = [];
+    watchDetails(chatEl);
+}
+function paintPost(el) {
         const id = Number(el.getAttribute('mesid'));
         try { paintShots(el, id); } catch (e) { console.warn('[Life] кадры в посте', e); }
         for (const p of painters) { try { p(el, id); } catch (e) { console.warn('[Life] пост', e); } }
@@ -2473,8 +2519,6 @@ function paintChips() {
         const host = el.querySelector('.mes_block') || el;
         old?.remove();
         host.insertAdjacentHTML('beforeend', html);
-    });
-    watchDetails(chatEl);
 }
 
 function decorate() {
@@ -2523,7 +2567,9 @@ function hookChat() {
     const chatEl = document.getElementById('chat');
     if (!chatEl || chatEl.dataset.lfHooked) return !!chatEl;
     chatEl.dataset.lfHooked = '1';
-    observer = new MutationObserver(() => { if (!decorating) decorateSoon(80); });
+    // 1.17.3: вставили или убрали пост — да; чужая полоска или «печатает…» — не повод
+    const post = (n) => n.nodeType === 1 && n.classList.contains('mes');
+    observer = new MutationObserver((rs) => { if (!decorating && rs.some(r => [...r.addedNodes].some(post) || [...r.removedNodes].some(post))) decorateSoon(80); });
     observer.observe(chatEl, { childList: true });
     chatEl.addEventListener('click', onChatClick);
     return true;
@@ -4937,7 +4983,7 @@ function onChatChanged() {
     cancelChronAll();
     // 1.4: память вариантов — то, что в памяти страницы, от прошлого чата; у нового — сверить с показанными свайпами
     try { vfxChat(); } catch { /* */ }
-    setTimeout(() => { try { if (hasChat()) vfxResync(); } catch (e) { console.warn('[Life] варианты: чат', e); } }, 1500);
+    setTimeout(() => { try { if (hasChat()) vfxResync(); } catch (e) { console.warn('[Life] варианты: чат', e); } try { tasteTrim(); } catch (e) { console.warn('[Life] вкус: чат', e); } }, 1500);
     try { radioChatChanged(); } catch { /* */ }
     polishing.clear();
     setTimeout(() => { try { paintOocBar(); } catch { /* */ } }, 800);
@@ -5039,13 +5085,13 @@ const controlApi = {
     rekeyMessage,
 };
 
-const moodApi = { chatMeta, saveMeta, chatArr, chronOf, chapters, updatePrompt: () => updateMovePrompt() };
+const moodApi = { chatMeta, saveMeta, chatArr, chronOf, chapters, updatePrompt: () => notesSoon() };
 
 const simApi = {
     settings, saveSettings, chatMeta, saveMeta, ctx, esc, norm, cut, cap, plural, uid, toast, ava, avatarUrl, canonName, sameName, shortName, plainText,
     castNames, groupMembers, chatCards, cardOf, isOwn, worldState, parseDate, weekday, placeKey, locTop, locLeaf, locParts, placeName, getPlace, placeCover, knownLocations,
     fitAttr, placeIcon, sec, seg, openSheet, closeSheet, withBusy, render, askModel, askJson, extractJson, normalizeResult, drawPicture, refData, style, lightbox,
-    lastAiIndex, chatArr, chronStore, chronOf, chronFresh, chronAdopt, relationsState, relOf, triangles, secretsState, horaeEvents, ui, chapters, updatePrompt: () => updateMovePrompt(), isPost,
+    lastAiIndex, chatArr, chronStore, chronOf, chronFresh, chronAdopt, relationsState, relOf, triangles, secretsState, horaeEvents, ui, chapters, updatePrompt: () => notesSoon(), isPost,
     askStream: (m, t, f, l) => askStream(m, t, f, l),
     // 0.59: умная модель и свод всей истории — для больших заполнений
     askDeep, askDeepJson, relSet, relPin: (a, b, v) => relPinSet(a, b, v), relUnpin: (a, b, f) => relUnpinSet(a, b, f), withStory: (m, o) => withStory(m, o),
@@ -5154,7 +5200,7 @@ globalThis.LifeBridge = {
         if (!mod?.id || bridgeMods.some(x => x.id === mod.id)) return false;
         bridgeMods.push(mod);
         try { mod.init?.(this.api); } catch (e) { console.warn(`[Life] ${mod.id}: старт`, e); }
-        try { updateMovePrompt(); } catch { /* */ }
+        try { notesSoon(); } catch { /* */ }
         if (ui.open) renderSoon();
         return true;
     },
@@ -5184,7 +5230,7 @@ jQuery(async () => {
     initPlates(simApi);
     platesSync().then(() => updateMovePrompt()).catch(e => console.warn('[Life] плашки', e));
     initMood(moodApi);
-    initModes({ chatMeta, saveMeta, hasChat, updatePrompt: () => updateMovePrompt() });
+    initModes({ chatMeta, saveMeta, hasChat, updatePrompt: () => notesSoon() });
     initTwists({ ...simApi, plainText, peopleList, onArm: () => disarmOnce() });
     initHurt(simApi);
     const extApi = { ...simApi, icon, chronOf, plainText, hash, genIdle, imgs, imagesBetween, openHub, paintSoon: () => decorateSoon(80) };
@@ -5882,7 +5928,7 @@ jQuery(async () => {
     try { window.addEventListener?.('sacred-timeline:changed', () => { coreRefresh(true).catch(() => { }); }); } catch { /* */ }
     // 1.4: свайп — записанное у своего варианта (первым: заметки модели дальше считаются уже без чужого варианта)
     if (E.MESSAGE_SWIPED) eventSource.on(E.MESSAGE_SWIPED, (id) => { try { vfxSwiped(id); } catch (e) { console.warn('[Life] варианты: свайп', e); } });
-    if (E.MESSAGE_SWIPE_DELETED) eventSource.on(E.MESSAGE_SWIPE_DELETED, () => { setTimeout(() => { try { vfxResync(); } catch (e) { console.warn('[Life] варианты: удалили свайп', e); } }, 0); });
+    if (E.MESSAGE_SWIPE_DELETED) eventSource.on(E.MESSAGE_SWIPE_DELETED, (x) => { setTimeout(() => { try { vfxResync(); } catch (e) { console.warn('[Life] варианты: удалили свайп', e); } try { if (Number.isFinite(x?.messageId)) tasteTrim(x.messageId, Number(x.swipeId) || 0); } catch (e) { console.warn('[Life] вкус: удалили свайп', e); } }, 0); });
     try { document.addEventListener?.('visibilitychange', () => { if (document.hidden) { try { vfxFold(); } catch { /* */ } } }); } catch { /* */ }
     const later = () => { invalidate(); decorateSoon(450); setTimeout(() => { invalidate(); decorateSoon(); }, 1600); };
     for (const ev of [E.MESSAGE_SWIPED, E.MESSAGE_EDITED, E.MESSAGE_DELETED, E.MESSAGE_UPDATED, E.MORE_MESSAGES_LOADED, E.USER_MESSAGE_RENDERED]) if (ev) eventSource.on(ev, later);
@@ -5892,7 +5938,7 @@ jQuery(async () => {
     for (const [ev, ms] of [[E.MESSAGE_SWIPED, 700], [E.MESSAGE_DELETED, 700], [E.MESSAGE_EDITED, 900], [E.MESSAGE_RECEIVED, 1500], [E.GENERATION_ENDED, 1600], [E.GENERATION_STOPPED, 1600]]) if (ev) eventSource.on(ev, () => { try { walletSoon(ms); } catch { /* */ } });
     // поправила пост модели руками — «Вкус» учится на правке
     if (E.MESSAGE_EDITED) eventSource.on(E.MESSAGE_EDITED, (id) => { try { tasteEdited(Number(id)); } catch (e) { console.warn('[Life] вкус: правка', e); } });
-    if (E.MESSAGE_DELETED) eventSource.on(E.MESSAGE_DELETED, () => { cancelChronAll(); chronForget(); try { vfxResync(); } catch (e) { console.warn('[Life] варианты: удалили пост', e); } setTimeout(() => { try { if (shotsHeal()) paintChips(); } catch (e) { console.warn('[Life] кадры после удаления', e); } }, 600); });
+    if (E.MESSAGE_DELETED) eventSource.on(E.MESSAGE_DELETED, () => { cancelChronAll(); chronForget(); try { tasteTrim(); } catch (e) { console.warn('[Life] вкус: удалили пост', e); } try { vfxResync(); } catch (e) { console.warn('[Life] варианты: удалили пост', e); } setTimeout(() => { try { if (shotsHeal()) paintChips(); } catch (e) { console.warn('[Life] кадры после удаления', e); } }, 600); });
     const onAi = (id, type) => {
         later();
         const i = Number(id);
@@ -5949,7 +5995,7 @@ jQuery(async () => {
         if (cm.director?.once && lastAiIndex() > (cm.director.after ?? -1)) { cm.director = null; saveMeta(); }
         try { noteGenEnd(); } catch (e) { console.warn('[Life] по замечанию', e); }
         try { tasteGenEnd(); } catch (e) { console.warn('[Life] вкус', e); }
-        updateMovePrompt();
+        notesSoon();
     };
     for (const ev of [E.GENERATION_ENDED, E.GENERATION_STOPPED]) if (ev) eventSource.on(ev, endGen);
     // 1.16.2: слово пришло, а мы думаем, что никто не пишет, — «кончилось» было про чужой запрос

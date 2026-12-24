@@ -136,7 +136,7 @@ function watchChatBottom() {
     if (!chat || !form) return;
     chatFixOn = true;
     let t = 0;
-    const soon = () => { clearTimeout(t); t = setTimeout(fixChatBottom, 120); };
+    const soon = () => { clearTimeout(t); t = setTimeout(() => requestAnimationFrame(fixChatBottom), 120); };
     try { const ro = new ResizeObserver(soon); ro.observe(form); ro.observe(chat); } catch { /* */ }
     window.addEventListener('resize', soon);
     window.visualViewport?.addEventListener('resize', soon);
@@ -203,11 +203,25 @@ export function applyTheme() {
 // ST кладёт в чат превьюшки 96×144 — для баннера во всю ширину они мыльные, подменяем на оригинал.
 
 let avaObs = null;
+/** Имя файла без кодировки, сколько бы раз его ни закодировали. */
+function bareName(v) { let s = String(v || ''); for (let k = 0; k < 24 && /%[0-9a-f]{2}/i.test(s); k++) { try { s = decodeURIComponent(s); } catch { break; } } return s; }
 function fullSrc(src) {
     const m = String(src || '').match(/^\/thumbnail\?type=(avatar|persona)&file=([^&]+)/);
     if (!m) return '';
-    const file = decodeURIComponent(m[2]);
-    return m[1] === 'avatar' ? `/characters/${encodeURIComponent(file)}` : `/User Avatars/${encodeURIComponent(file)}`;
+    // 1.17.3: пробелы и кириллицу браузер закодирует сам. Тема Moonlit берёт имя из адреса как есть и кодирует ещё раз — с готовым
+    // «%20» выходило «%2520», потом «%252520» и так без конца: несуществующие адреса, новый запрос на каждое изменение чата
+    const file = bareName(m[2]).replace(/[%#?]/g, encodeURIComponent);
+    return m[1] === 'avatar' ? `/characters/${file}` : `/User Avatars/${file}`;
+}
+/** Moonlit на каждое изменение чата ставит превьюшку обратно, Life — снова оригинал, и так по кругу. Ту же превьюшку — не пускаем. */
+function holdAva(img) {
+    if (img.lfHold) return;
+    img.lfHold = true;
+    const set = img.setAttribute;
+    img.setAttribute = function (k, v) {
+        if (k === 'src' && avaObs && this.dataset.lfThumb && !this.dataset.lfBad && String(v).startsWith('/thumbnail?') && bareName(v) === bareName(this.dataset.lfThumb)) return undefined;
+        return set.call(this, k, v);
+    };
 }
 function upgradeAvatars(root) {
     (root || document).querySelectorAll('#chat .mes .avatar img').forEach(img => {
@@ -215,6 +229,7 @@ function upgradeAvatars(root) {
         const thumb = fullSrc(cur) ? cur : (img.dataset.lfThumb || '');
         if (!thumb) return;
         img.dataset.lfThumb = thumb;
+        holdAva(img);
         // 0.23: лицо с эмоцией поста (если у персонажа есть набор), иначе оригинал аватарки
         const id = Number(img.closest('.mes')?.getAttribute('mesid'));
         let emo = '';

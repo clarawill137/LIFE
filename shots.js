@@ -205,7 +205,7 @@ function wanted(i) {
 /** Поле текста справа — одно на весь чат: спрашивать у каждого поста — пересчёт стилей страницы на каждый (1.9). */
 let padMemo = { at: 0, v: '0px' };
 function padRight(mt) {
-    if (Date.now() - padMemo.at > 3000) { let v = '0px'; try { v = getComputedStyle(mt).paddingRight || '0px'; } catch { /* */ } padMemo = { at: Date.now(), v }; }
+    if (Date.now() - padMemo.at > 30_000) { let v = '0px'; try { v = getComputedStyle(mt).paddingRight || '0px'; } catch { /* */ } padMemo = { at: Date.now(), v }; }
     return padMemo.v;
 }
 /** Расставить кадры по абзацам поста. Вызывается из paintChips на каждый пост. */

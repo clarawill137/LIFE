@@ -88,6 +88,11 @@ function scan() {
     document.documentElement.classList.remove('lf-trap-quiet');
 }
 
+/** 1.17.3: что бы ни вставили в страницу и сколько раз — один обход на кадр, перед самой отрисовкой: размеры браузер в этот миг
+ *  считает и так. Раньше каждое всплывшее окошко заставляло его пересчитать всю страницу заново. */
+let due = 0;
+const scanSoon = () => { if (!due) due = requestAnimationFrame(() => { due = 0; scan(); }); };
+
 const isOpen = () => document.documentElement.classList.contains('lf-trap-open');
 const setOpen = (v) => document.documentElement.classList.toggle('lf-trap-open', !!v);
 
@@ -188,9 +193,9 @@ function start() {
     document.addEventListener('pointerdown', onPress, true);
     document.addEventListener('pointerup', onRelease, true);
     window.addEventListener('resize', layout);
-    obs = new MutationObserver(() => scan());
+    obs = new MutationObserver(scanSoon);
     obs.observe(document.body, { childList: true });
-    timer = setInterval(scan, 2500);
+    timer = setInterval(scanSoon, 2500);
     scan();
 }
 
@@ -198,6 +203,7 @@ function stop() {
     if (!tray) return;
     obs?.disconnect();
     clearInterval(timer);
+    cancelAnimationFrame(due); due = 0;
     document.removeEventListener('pointerdown', onPress, true);
     document.removeEventListener('pointerup', onRelease, true);
     window.removeEventListener('resize', layout);

@@ -393,7 +393,7 @@ function avatarOf(el, i, who) {
 // скругление аватарки — одно на весь чат: спрашивать у каждого поста — пересчёт стилей всей страницы на каждый (1.9)
 let roundMemo = { at: 0, v: '' };
 function roundOf(img) {
-    if (Date.now() - roundMemo.at > 3000) { let v = ''; try { v = getComputedStyle(img).borderRadius; } catch { /* */ } roundMemo = { at: Date.now(), v }; }
+    if (Date.now() - roundMemo.at > 30_000) { let v = ''; try { v = getComputedStyle(img).borderRadius; } catch { /* */ } roundMemo = { at: Date.now(), v }; }
     return roundMemo.v;
 }
 
