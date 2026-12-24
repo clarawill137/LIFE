@@ -80,7 +80,7 @@ export function plan(fromT, toT) {
     } catch { /* без Зёрнышка */ }
     let events = [];
     try {
-        events = eventsBetween(ymd(from), ymd(to)).filter(e => e.st === 'open').filter(e => {
+        events = eventsBetween(ymd(from), ymd(to)).filter(e => e.st === 'open' && !e.hush).filter(e => {
             const t = fromYmd(e.d).getTime() + (e.time ? (+e.time.slice(0, 2) * 60 + +e.time.slice(3, 5)) * 6e4 : 12 * H);
             return t > fromT && t <= toT;
         });

@@ -3,6 +3,9 @@
 //   { "chat": "имя чата", "restoreDates": "smart" | "all",
 //     "days": { "ГГГГ-ММ-ДД": { "text": "что было", "open": ["что осталось открытым"] } } }
 //   { "feats": { "{{user}}" | "имя": [{ "year": 2014, "t": "что сделал(а)", "public": "как видели люди" }] } }
+//   1.17.2 — общее: даты рождения. secret — в истории её ещё никто не знает: модель молчит, пока дата не прозвучит в чате (born.js):
+//   { "born": { "имя" | "{{user}}": "ДД.ММ.ГГГГ" | { "date": "ДД.ММ.ГГГГ", "secret": true, "why": "что узнали и почему дата была другая",
+//       "first": "как назвать первый день рождения после этого" } } }
 //   0.64 — к чату (вместе с "chat"): «Узнавание» и «Жизнь» персонажа, написанные не по карточке, а по всему прочитанному:
 //   { "chat": "…", "johari": [{ "who": "имя" | "{{user}}", "by": "{{user}}" | "имя", "kind": "blind|hidden|unknown|past",
 //       "t": "суть", "tell": "признак", "when": "когда", "vs": "с чем спорит", "react": "как примет", "heavy": false }],
@@ -26,6 +29,7 @@ import { prefsSeed } from './sim.js';
 import { lustSeed } from './lust.js';
 import { coreSeed } from './ooc.js';
 import { walletSeed } from './wallet.js';
+import { bornSeed } from './born.js';
 
 let A = null;
 export function initSeed(api) { A = api; }
@@ -67,7 +71,7 @@ export async function seedApply() {
         const doneC = new Set(Array.isArray(cm.seedDone) ? cm.seedDone : []);
         const was = doneC.size + doneG.size;
         const chatId = String(A.ctx().chatId || A.ctx().getCurrentChatId?.() || '');
-        const res = { days: 0, feats: 0, dates: 0, life: 0, money: 0 };
+        const res = { days: 0, feats: 0, dates: 0, life: 0, money: 0, born: 0 };
         for (const { id, p } of list) {
             // общее (не к чату) — подвиги
             if (p.feats && typeof p.feats === 'object' && !doneG.has(id)) {
@@ -76,6 +80,10 @@ export async function seedApply() {
                     setFeats(who(n), feats);
                     res.feats++;
                 }
+                doneG.add(id);
+            }
+            if (p.born && typeof p.born === 'object' && !doneG.has(id)) {   // 1.17.2: даты рождения
+                try { res.born += bornSeed(Object.fromEntries(Object.entries(p.born).map(([n, v]) => [who(n), v]))); } catch (e) { console.warn('[Life] посев: даты рождения', e); }
                 doneG.add(id);
             }
             // к чату — дни и даты; чужой чат — подождёт, пока откроешь свой
@@ -112,8 +120,8 @@ export async function seedApply() {
         if (doneC.size + doneG.size === was) return null;
         A.saveMeta();
         A.saveSettings();
-        if (!res.days && !res.feats && !res.dates && !res.life && !res.money) return null;
-        A.toast('success', [res.dates ? `вернула даты Horae: ${res.dates}` : '', res.days ? `дни: ${res.days}` : '', res.feats ? `подвиги: ${res.feats}` : '', res.life ? `жизнь и узнавание: ${res.life}` : '', res.money ? `счета и платежи: ${res.money}` : ''].filter(Boolean).join(' · '), '✦ Life — от Claude', { timeOut: 6000 });
+        if (!res.days && !res.feats && !res.dates && !res.life && !res.money && !res.born) return null;
+        A.toast('success', [res.dates ? `вернула даты Horae: ${res.dates}` : '', res.days ? `дни: ${res.days}` : '', res.feats ? `подвиги: ${res.feats}` : '', res.life ? `жизнь и узнавание: ${res.life}` : '', res.money ? `счета и платежи: ${res.money}` : '', res.born ? `даты рождения: ${res.born}` : ''].filter(Boolean).join(' · '), '✦ Life — от Claude', { timeOut: 6000 });
         A.updatePrompt?.();
         A.render?.();
         return res;

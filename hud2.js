@@ -11,7 +11,7 @@ import { initLoreWrite, loreWrite, loreClick, lorePill, lorePillAct } from './lo
 import { initStar, starHead, paintStarBar } from './star.js';
 import { initInbox, inboxAdd, inboxCore, inboxHead, inboxClick } from './inbox.js';
 import { initFigure, figureHtml } from './figure.js';
-import { initBorn, bornChron, bornAfterPost, paintBorn, bornPrompt, bornHtml, bornClick, bornInbox } from './born.js';
+import { initBorn, bornChron, bornAfterPost, paintBorn, bornPrompt, bornHtml, bornClick, bornInbox, bornCalEvents } from './born.js';
 import { initBodyx, bodyxCfgHtml } from './bodyx.js';
 import { lightPrompt } from './weather.js';
 import { cueSet } from './cue.js';
@@ -52,7 +52,7 @@ export function initHud2(api, host) {
     reg({ id: 'life-mask', prompt: (type) => maskPrompt(type), chron: (i) => maskChron(i), afterPost: (i, j) => maskAfterPost(i, j) });
     reg({ id: 'life-turn', chron: () => turnChron(), afterPost: (i, j) => turnAfterPost(i, j), sceneHtml: () => turnSceneHtml() });
     reg({ id: 'life-closed', prompt: (type) => closedPrompt(type), afterPost: () => closedAfterPost(), sceneHtml: () => closedSceneHtml() });
-    reg({ id: 'life-born', prompt: (type) => bornPrompt(type), chron: () => bornChron(), afterPost: (i, j) => bornAfterPost(i, j) });
+    reg({ id: 'life-born', prompt: (type) => bornPrompt(type), chron: () => bornChron(), afterPost: (i, j) => bornAfterPost(i, j), calEvents: (from, to) => bornCalEvents(from, to) });
     reg({ id: 'life-light', prompt: (type) => lightPrompt(type) });
     try { setTimeout(() => paintStarBar(), 1500); } catch { /* тесты */ }
     for (const f of later) { try { f(A, host, api); } catch (e) { console.warn('[Life] 1.6', e); } }
@@ -76,6 +76,7 @@ export function hud2CfgHtml(s, sw) {
         sw('on', '🧍 Силуэт в «Психике»: что надето, следы, раны, протез, срок', s.figure, 'figure.on'),
         sw('on', '🎂 Возраст по дате рождения и знак зодиака; ⚠ под постом, если возраст не сходится', s.born, 'born.on'),
         sw('feed', '🎂 Возраст — модели (раз в 8 постов и перед днём рождения)', s.born, 'born.feed'),
+        sw('cal', '🎂 Дни рождения людей чата — в Календаре и в Праздниках', s.born, 'born.cal'),
         bodyxCfgHtml(s, sw),
     ];
     if (!s.wx || typeof s.wx !== 'object') s.wx = {};

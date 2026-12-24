@@ -198,7 +198,7 @@ import { initPick, pickCCHtml, pickCC } from './pick.js';
 import { duoCardPrompt, duoLiveFor } from './duo.js';
 
 const MODULE = 'life';
-const VERSION = '1.17.1';
+const VERSION = '1.17.2';
 const PROMPT_KEY = 'life_move';
 // 0.90 (SunnyMemories «якорь глубины», «Берём»): «Последние дни» — на одном месте промпта, сдвигается раз в N ответов.
 // Начало промпта до этого места не меняется — кэш Opus (claude.cachingAtDepth в config.yaml таверны) не слетает.
@@ -5090,7 +5090,7 @@ globalThis.LifeBridge = {
         // 1.2: переписать абзац с цитатой по указанию (сторож Будуара) и перерисовать подписи под постами
         fix: { quote: (i, q, task, who) => rewriteQuote(i, q, task, who) },
         paintSoon: () => decorateSoon(80),
-        cal: { today: () => calToday(), between: (from, to) => calBetween(from, to), add: (e) => calAdd(e) },
+        cal: { today: () => calToday(), between: (from, to) => calBetween(from, to).filter(e => !e.hush), add: (e) => calAdd(e) },   // 1.17.2: дня рождения, о котором в истории не знают, соседям не видно
         // 1.6 — Клинике: еда и питьё по дням истории (калории), «сейчас» по времени истории; тело — для советов близости
         chrono: { meals: (days) => { try { return mealsAll(days); } catch { return []; } }, now: () => { try { return chronoNow(); } catch { return null; } } },
         heatPast: () => { try { return (chatMeta().heat?.past || []).slice(-30); } catch { return []; } },
